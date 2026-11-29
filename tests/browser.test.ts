@@ -240,7 +240,8 @@ test('a new player builds a character step by step and rolls from the sheet', { 
   const revealed = page.locator('.dice-reveal').waitFor({ state: 'attached' })
   await sheet.getByRole('button', exact('INT check')).click()
   // The result shows in the table's dice tray; the sheet stays open instead of being squeezed by the dice panel.
-  await page.getByRole('complementary', { name: 'ถาดผลเต๋า' }).getByText(/INT check/).waitFor()
+  // 0.23: results show above the dice bar.
+  await page.getByRole('list', { name: 'ผลทอยล่าสุด' }).getByText(/INT check/).waitFor()
   assert.equal(await page.getByRole('region', exact('ลูกเต๋า')).count(), 0)
   await sheet.getByRole('tab', exact('Actions')).click()
   await sheet.getByRole('button', exact('Damage การโจมตีหลัก')).waitFor()
@@ -664,7 +665,7 @@ test('a character spends a Hit Die, uses a class resource and takes a Long Rest'
   await sheet.getByText('3/3', { exact: true }).waitFor()
   const after = await kael()
   assert.deepEqual([after.hp, after.hitDiceSpent, after.resources?.map(entry => entry.used)], [30, {}, [0, 0]])
-  await page.locator('.rolls, .dice-tray').getByText(/Hit Die · Kael/).first().waitFor()
+  await page.locator('.dice-latest').getByText(/Hit Die · Kael/).first().waitFor()
 })
 
 test('the DM opens token conditions from the board, sets Poisoned and steps Exhaustion', { timeout: 45000 }, async t => {
@@ -846,15 +847,15 @@ test('0.06: dice pool, signed quick HP, box selection, encounter end, and a mova
   await page.goto(base + '/room/' + room.id)
   await page.getByRole('button', exact('เมนูโต๊ะ')).waitFor()
 
-  // Dice: tap d6, d6, d4 and the modifier, then roll the whole pool.
-  await openPanel(page, 'ลูกเต๋า')
+  // Dice (0.23 dice bar): tap d6, d6, d4 and the modifier, then roll the whole pool.
   for (const die of ['d6', 'd6', 'd4']) await page.getByRole('button', exact('เพิ่ม ' + die)).click()
   await page.getByRole('button', exact('เพิ่มตัวปรับ')).click()
   await page.getByRole('button', exact('ทอย 2d6+1d4+1')).click()
   await waitInPage(page, async url => (await (await fetch(url)).json()).rolls.some((roll: { formula: string; faces: number[] }) => roll.formula === '2d6+1d4+1' && roll.faces.length === 3), path)
-  await page.getByRole('button', exact('d20 Advantage')).click()
+  await page.keyboard.press('d')
+  await page.getByRole('dialog', { name: 'เมนูลูกเต๋า' }).getByRole('button', exact('d20 Advantage')).click()
   await waitInPage(page, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string; faces: number[] }) => roll.label.endsWith('Advantage') && roll.faces.length === 2), path)
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', exact('ย่อเมนูลูกเต๋า')).click()
 
   // Press and hold on empty map, then drag around both monsters: a selection box.
   const canvas = page.locator(boardCanvas)
@@ -888,10 +889,10 @@ test('0.06: dice pool, signed quick HP, box selection, encounter end, and a mova
   await command({ type: 'end', sceneId })
   await page.getByText('การต่อสู้จบลง', { exact: true }).waitFor()
 
-  // Move the dice tray by its grip; the place survives a reload, and reset puts it back.
-  const tray = page.getByRole('complementary', { name: 'ถาดผลเต๋า' })
+  // Move the dice bar by its grip; the place survives a reload, and reset puts it back.
+  const tray = page.getByRole('region', { name: 'แถบลูกเต๋า' })
   const before = (await tray.boundingBox())!
-  const grip = (await page.getByRole('button', exact('ย้าย ถาดผลเต๋า')).boundingBox())!
+  const grip = (await page.getByRole('button', exact('ย้าย แถบลูกเต๋า')).boundingBox())!
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await page.mouse.down()
   await page.mouse.move(grip.x - 200, grip.y - 120, { steps: 8 })
@@ -903,9 +904,9 @@ test('0.06: dice pool, signed quick HP, box selection, encounter end, and a mova
   assert.ok(Math.abs((await tray.boundingBox())!.x - moved.x) < 2, 'the place is kept on this device')
   await openPanel(page, 'ตั้งค่าการแสดงผล')
   await page.getByRole('button', exact('รีเซ็ตตำแหน่ง UI')).click()
-  await page.waitForFunction(() => !(document.querySelector('.dice-tray') as HTMLElement).style.translate)
+  await page.waitForFunction(() => !(document.querySelector('.dice-bar') as HTMLElement).style.translate)
   await page.keyboard.press('Escape')
-  await page.waitForFunction(x => Math.abs(document.querySelector('.dice-tray')!.getBoundingClientRect().x - x) < 2, before.x)
+  await page.waitForFunction(x => Math.abs(document.querySelector('.dice-bar')!.getBoundingClientRect().x - x) < 2, before.x)
 })
 
 test('0.07: a player sets an SRD item on the map, drops a bag item to the floor, and a friend picks it up', { timeout: 60000 }, async t => {
@@ -1885,6 +1886,67 @@ test('0.22: rail names, the นำเสนอ panel, resizing a token by its ha
   await dm.locator('.hud-ping').waitFor()
 })
 
+test('0.23: the dice bar: one-click d20, a pool by keys, character rolls, saved formulas and the DM secret switch', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const mira = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.23', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await dm.request.get(path)).json() as Promise<Snapshot>
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Hall', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command(dm, { type: 'activate', sceneId })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Nim', abilities: { ...blankSheet().abilities, DEX: 16 } } })
+  const nim = (await state()).actors.find(actor => actor.name === 'Nim')!
+  await command(mira, { type: 'place', sceneId, actorId: nim.id, role: 'character', x: 2, y: 2 })
+  const rolls = async () => (await state()).rolls
+
+  await mira.goto(base + '/room/' + room.id)
+  const bar = mira.getByRole('region', { name: 'แถบลูกเต๋า' })
+  await bar.waitFor()
+  // The big d20 is one click.
+  await bar.getByRole('button', exact('ทอย 1d20')).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { formula: string }) => roll.formula === '1d20'), path)
+  await bar.getByRole('list', { name: 'ผลทอยล่าสุด' }).getByText(/ทอยเต๋า/).waitFor()
+  // D opens the menu; 2, 2 and Enter roll 2d6 from the keyboard.
+  await mira.locator('body').click({ position: { x: 5, y: 300 } })
+  await mira.keyboard.press('d')
+  const menu = mira.getByRole('dialog', { name: 'เมนูลูกเต๋า' })
+  await menu.waitFor()
+  await mira.keyboard.press('2')
+  await mira.keyboard.press('2')
+  await bar.getByRole('button', exact('ทอย 2d6')).waitFor()
+  await mira.keyboard.press('Enter')
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { formula: string; faces: number[] }) => roll.formula === '2d6' && roll.faces.length === 2), path)
+  // The character tab rolls Nim's DEX check without the sheet.
+  await menu.getByRole('tab', exact('ตัวละคร')).click()
+  await menu.getByRole('button', exact('DEX check')).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => /DEX check · Nim/.test(roll.label)), path)
+  // A saved formula stays with the sheet and rolls by name.
+  await menu.getByRole('tab', exact('สูตร')).click()
+  await menu.getByLabel('ชื่อสูตร').fill('Sneak Attack')
+  await menu.getByLabel('สูตรที่จะบันทึก').fill('1d6')
+  await menu.getByRole('button', exact('บันทึกสูตร')).click()
+  await menu.getByRole('button', { name: /^Sneak Attack/ }).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => roll.label === 'Sneak Attack · Nim'), path)
+  assert.deepEqual((await state()).actors.find(actor => actor.id === nim.id)!.savedRolls, [{ name: 'Sneak Attack', formula: '1d6' }])
+  assert.ok((await rolls()).length >= 4)
+
+  // The DM's secret switch sits on the bar: a secret roll never reaches Mira.
+  await dm.goto(base + '/room/' + room.id)
+  const dmBar = dm.getByRole('region', { name: 'แถบลูกเต๋า' })
+  await dmBar.getByRole('button', exact('ทอยลับ')).click()
+  await dmBar.getByRole('button', exact('ทอย 1d20')).click()
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).rolls.some((roll: { privateTo?: string }) => roll.privateTo), path)
+  assert.ok(!(await (await mira.request.get(path)).json() as Snapshot).rolls.some(roll => roll.privateTo), 'Mira gets no secret roll')
+})
+
 /** 0.20: every picture upload asks for its size first; keep the default 100 %. */
 async function confirmImageScale(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })
@@ -2250,7 +2312,8 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   await one.keyboard.press('Control+k')
   await one.getByRole('combobox', exact('ค้นหาคำสั่ง')).fill('ลูกเต๋า')
   await one.keyboard.press('Enter')
-  await one.getByRole('region', exact('ลูกเต๋า')).waitFor()
+  await one.getByRole('dialog', { name: 'เมนูลูกเต๋า' }).waitFor()
+  await one.getByRole('button', exact('ย่อเมนูลูกเต๋า')).click()
   await one.keyboard.press('Escape')
   await one.locator('#table-drawer').waitFor({ state: 'hidden' })
   const playerBoard = await one.locator(boardCanvas).boundingBox()
@@ -2299,13 +2362,10 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   assert.equal(await one.getByRole('button', exact('ปรับ HP')).count(), 0)
   await one.getByRole('button', exact('เปิดชีต')).click()
   await one.getByRole('button', exact('STR check')).click()
-  await openPanel(two, 'ลูกเต๋า')
-  await two.locator('.rolls').getByText(/STR check · Scout/).waitFor()
-  await dm.getByRole('complementary', { name: 'ถาดผลเต๋า' }).getByText(/STR check · Scout/).waitFor()
+  // 0.23: everyone sees the result above their dice bar.
+  await two.locator('.dice-latest').getByText(/STR check · Scout/).waitFor()
+  await dm.locator('.dice-latest').getByText(/STR check · Scout/).waitFor()
   await dm.keyboard.press('Escape')
-  await dm.getByRole('button', exact('ปิดถาดผลเต๋าของฉัน')).click()
-  assert.equal(await dm.getByRole('complementary', { name: 'ถาดผลเต๋า' }).count(), 0)
-  assert.equal(await two.getByRole('complementary', { name: 'ถาดผลเต๋า' }).count(), 1)
   const board = (await canvas.boundingBox())!
   async function drag(x: number, y: number, targetX: number, targetY: number) {
     await dm.mouse.move(board.x + x, board.y + y)

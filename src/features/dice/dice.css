@@ -178,3 +178,4 @@
   .dice-menu { width: calc(100vw - 16px); max-height: 50vh; }
   .dice-latest li:not(:first-child) { display: none; }
 }
+@media (max-width: 640px) { .dice-bar { bottom: 52px; } }
