@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { FileText, Pencil, Presentation, Trash2 } from 'lucide-react'
 import type { Snapshot } from '../../../shared/model.ts'
 import type { Handout } from '../../../shared/handouts.ts'
-import { canvaEmbed, handoutLimits } from '../../../shared/handouts.ts'
+import { canvaEmbed, handoutLimits, isCanvaShortLink } from '../../../shared/handouts.ts'
 import { Button, Dialog, EmptyState } from '../../ui/index.ts'
-import { api } from '../../lib/api.ts'
+import { api, json } from '../../lib/api.ts'
 import { refreshRoom } from '../../state/connection.ts'
 import { roomPath, useRoomStore } from '../../state/roomStore.ts'
 import { sendCommand } from '../../state/useCommand.ts'
@@ -56,13 +56,28 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
   const [everyone, setEveryone] = useState(!handout || handout.recipients === 'all')
   const [chosen, setChosen] = useState<string[]>(handout && handout.recipients !== 'all' ? handout.recipients : [])
   const [busy, setBusy] = useState(false)
-  const canvaProblem = canva.trim() ? ('error' in canvaEmbed(canva) ? (canvaEmbed(canva) as { error: string }).error : '') : ''
+  const short = isCanvaShortLink(canva)
+  const canvaProblem = canva.trim() && !short ? ('error' in canvaEmbed(canva) ? (canvaEmbed(canva) as { error: string }).error : '') : ''
   const ready = title.trim() && !canvaProblem && (everyone || chosen.length) && !busy
+  /** 0.18: a canva.link short link is followed by the server to the full design link, then checked like any other. */
+  async function expand(link: string) {
+    try {
+      const { url } = await api<{ url: string }>(roomPath(room.id) + '/canva-link', json({ url: link }))
+      setCanva(url)
+      return url
+    } catch (error) { useRoomStore.getState().setError((error as Error).message); return undefined }
+  }
   async function submit() {
+    let link = canva.trim()
+    if (short) {
+      const full = await expand(link)
+      if (!full || 'error' in canvaEmbed(full)) return
+      link = full
+    }
     setBusy(true)
     let handoutId = handout?.id
     const ok = await sendCommand({
-      type: 'handout', ...(handout ? { handoutId: handout.id } : {}), title: title.trim(), text: text.trim(), canva: canva.trim(),
+      type: 'handout', ...(handout ? { handoutId: handout.id } : {}), title: title.trim(), text: text.trim(), canva: link,
       recipients: everyone ? 'all' : chosen
     }, undefined, receipt => { if (typeof receipt.handoutId === 'string') handoutId = receipt.handoutId })
     if (ok && file && handoutId) {
@@ -81,9 +96,10 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
     <form className="handout-form" onSubmit={event => { event.preventDefault(); if (ready) void submit() }}>
       <label>หัวข้อ<input value={title} maxLength={handoutLimits.title} onChange={event => setTitle(event.target.value)} placeholder="เช่น จดหมายจากท่านเคานต์" required /></label>
       <label>ข้อความ<textarea value={text} rows={5} maxLength={handoutLimits.text} onChange={event => setText(event.target.value)} /></label>
-      <label>ลิงก์ Canva (ไม่บังคับ)<input value={canva} onChange={event => setCanva(event.target.value)} inputMode="url"
+      <label>ลิงก์ Canva (ไม่บังคับ)<input value={canva} onChange={event => setCanva(event.target.value)} onBlur={() => { if (short) void expand(canva.trim()) }} inputMode="url"
         placeholder="https://www.canva.com/design/…/view" aria-invalid={Boolean(canvaProblem)} />
-        <small className={canvaProblem ? 'field-error' : 'field-hint'}>{canvaProblem || 'ใน Canva กด แชร์ → คัดลอกลิงก์แบบ "ดูได้" (ทุกคนที่มีลิงก์)'}</small></label>
+        <small className={canvaProblem ? 'field-error' : 'field-hint'}>{canvaProblem || (short ? 'ลิงก์สั้น canva.link จะถูกแปลงเป็นลิงก์เต็มให้'
+          : 'ใน Canva กด แชร์ → ตั้ง "ทุกคนที่มีลิงก์" ให้ดูได้ แล้วคัดลอกลิงก์ ถ้าไม่ตั้ง ผู้เล่นจะเห็นกรอบว่าง')}</small></label>
       <label>ภาพ (ไม่บังคับ){handout?.image && !file && <small className="field-hint"> · มีภาพอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทน</small>}
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => setFile(event.target.files?.[0])} /></label>
       <fieldset className="handout-recipients"><legend>ส่งให้</legend>
@@ -102,7 +118,8 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
 /** One handout opened: its text, picture and Canva presentation. `presenting` makes it full screen. */
 export function HandoutViewer({ room, handout, presenting, close }: { room: Snapshot; handout: Handout; presenting?: boolean; close: () => void }) {
   const body = <div className={'handout-view' + (presenting ? ' handout-full' : '')}>
-    {handout.canva && <div className="handout-canva"><iframe src={handout.canva} title={'Canva · ' + handout.title} loading="lazy" allow="fullscreen" allowFullScreen /></div>}
+    {handout.canva && <div className="handout-canva"><iframe src={handout.canva} title={'Canva · ' + handout.title} loading="lazy" allow="fullscreen" /></div>}
+    {handout.canva && <p className="handout-canva-open">ภาพไม่ขึ้น? <a href={handout.canva.replace(/\?embed$/, '')} target="_blank" rel="noopener noreferrer">เปิดใน Canva</a></p>}
     {handout.image && <img className="handout-image" src={imageUrl(room.id, handout)} alt={handout.title} />}
     {handout.text && <p className="handout-text">{handout.text}</p>}
   </div>

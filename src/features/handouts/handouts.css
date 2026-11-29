@@ -35,3 +35,10 @@
 .handout-full .handout-canva { aspect-ratio: auto; height: min(calc(100vh - 90px), calc((100vw - 32px) * 9 / 16)); max-width: calc((100vh - 90px) * 16 / 9); justify-self: center; width: 100%; }
 .handout-full .handout-image { max-height: calc(100vh - 90px); }
 .handout-full .handout-text { max-width: 70ch; justify-self: center; font-size: var(--bh-text-md); }
+
+/* 0.18: radios and checkboxes keep their own size (form inputs are full width elsewhere). */
+.handout-form input[type=radio], .handout-form input[type=checkbox] { width: auto; min-height: 0; flex: none; margin: 0; }
+.handout-recipients > label, .handout-players label { justify-content: flex-start; }
+/* 0.18: when Canva shows nothing (private design, wrong link), a way out. */
+.handout-canva-open { margin: 0; font-size: var(--bh-text-sm); color: var(--bh-text-muted); text-align: center; }
+.handout-canva-open a { color: var(--bh-brass-bright); }

@@ -30,6 +30,11 @@ export function canSee(handout: Pick<Handout, 'recipients'>, member: { id: strin
  * the embed address is the same path with `?embed`. Edit links need a Canva
  * login, so they are refused with a hint to share a view link instead.
  */
+/** A Canva short link (canva.link/…): the server follows it to the design's address first (0.18). */
+export function isCanvaShortLink(input: string) {
+  try { const url = new URL(input.trim()); return url.protocol === 'https:' && url.hostname === 'canva.link' && /^\/[\w-]+$/.test(url.pathname) } catch { return false }
+}
+
 export function canvaEmbed(input: string): { url: string } | { error: string } {
   let url: URL
   try { url = new URL(input.trim()) } catch { return { error: 'ลิงก์ Canva ไม่ถูกต้อง' } }
