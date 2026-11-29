@@ -14,6 +14,7 @@ import './features/help/help.css'
 import './features/manual/manual.css'
 import './features/items/items.css'
 import './features/spells/spells.css'
+import './features/account/account.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App.tsx'
 

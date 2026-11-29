@@ -1,3 +1,6 @@
+import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
+import type { LibrarySection } from '../library/PersonalLibrary.tsx'
+import { StoragePanel } from '../account/StoragePanel.tsx'
 import { useEffect, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { blankSheet, sizes, objectDefinition, objectLabels, objectOwner, tokenRoleLabels } from '../../../shared/model.ts'
@@ -54,6 +57,7 @@ import { groupLabels, panelById, panelForShortcut, panelsFor } from '../shell/pa
 import type { PanelId, Role } from '../shell/panelRegistry.ts'
 import { api, json } from '../../lib/api.ts'
 import { EmptyState, MoveHandle, RollMenuHost, useMovable } from '../../ui/index.ts'
+import { askImageScale, ImageScaleHost } from '../../ui/ImageScale.tsx'
 import { readHpChange } from '../combat/hpChange.ts'
 import { currentRoom, roomPath, useRoomStore } from '../../state/roomStore.ts'
 import { refreshRoom, useRoomConnection } from '../../state/connection.ts'
@@ -113,7 +117,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [libraryDraft, setLibraryDraft] = useState<Sheet>()
   const [objectDraft, setObjectDraft] = useState<ObjectDefinition>()
-  const [librarySection, setLibrarySection] = useState<'sheets' | 'objects'>('sheets')
+  const [librarySection, setLibrarySection] = useState<LibrarySection>('sheets')
   const [hpTarget, setHpTarget] = useState<string>()
   const [conditionTarget, setConditionTarget] = useState<string>()
   const [objectImport, setObjectImport] = useState<{ sceneId: string; point: Point }>()
@@ -458,8 +462,10 @@ export function Table({ account, changeAccount }: AccountProps) {
   const focusMain = () => mainToken && setCameraFocus(current => ({ actorId: mainToken.actorId, sequence: (current?.sequence ?? 0) + 1 }))
 
   async function uploadMap(target: Scene, file: File) {
+    const scale = await askImageScale([file])
+    if (!scale) return
     try {
-      await api(base + '/scenes/' + target.id + '/map', { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
+      await api(base + '/scenes/' + target.id + '/map?scale=' + scale, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
       await refresh()
       closePanels()
     } catch (error) { setError((error as Error).message) }
@@ -534,6 +540,8 @@ export function Table({ account, changeAccount }: AccountProps) {
       dragMonster={scene ? sheet => tokenDragProps({ source: { sheet } }) : undefined} />,
     library: () => <PersonalLibrary key={account?.email} useAccount={Boolean(account)} roomName={room.me.name} dm={dm} draft={libraryDraft} clearDraft={() => setLibraryDraft(undefined)}
       accountForm={<AccountPanel account={account} change={changeAccount} initialMode="register" />}
+      placeMonster={scene ? value => chooseToken({ sheet: value }) : undefined}
+      dragMonster={scene ? value => tokenDragProps({ source: { sheet: value } }) : undefined}
       section={librarySection} selectSection={setLibrarySection} objectDraft={objectDraft} clearObjectDraft={() => setObjectDraft(undefined)}
       placeCharacter={scene ? value => chooseToken({ sheet: value }, value.name) : undefined}
       dragCharacter={scene ? value => tokenDragProps({ source: { sheet: value }, name: value.name }) : undefined}
@@ -543,7 +551,7 @@ export function Table({ account, changeAccount }: AccountProps) {
         closePanels()
       } : undefined}
       importSheet={value => send({ type: value.kind === 'monster' ? 'template' : 'sheet', kind: value.kind, sheet: value })} />,
-    account: () => <div className="account-settings"><AccountPanel account={account} change={changeAccount} /></div>,
+    account: () => <div className="account-settings"><AccountPanel account={account} change={changeAccount} />{account && <StoragePanel />}</div>,
     settings: () => <SettingsPanel role={role} replayTour={() => { closePanels(); setManageOpen(false); setTouring(true) }} />,
     combat: () => <>
       <div className="section-head"><h2>การต่อสู้</h2></div>
@@ -562,6 +570,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     log: () => <AdventureLog room={room} send={send} />,
     handouts: () => <HandoutsPanel room={room} send={send} open={handout => setReading(handout.id)} />,
     documents: () => <DocumentsPanel room={room} send={send} open={setReadingNote} />,
+    music: () => <MusicPanel room={room} send={send} refresh={refresh} />,
     world: () => <WorldMapPanel room={room} send={send} open={setViewingMap} />,
     encounters: () => <EncounterPanel room={room} sceneId={scene?.id} send={send} place={placement => {
       if (!scene) return
@@ -806,6 +815,8 @@ export function Table({ account, changeAccount }: AccountProps) {
         closePanels()
       } : undefined} />}
     <RollMenuHost />
+    <ImageScaleHost />
+    <MusicPlayer room={room} />
     <XpAward room={room} scene={scene} send={commandHere} />
     {sending && <div className="send-status" aria-live="polite">กำลังส่ง…{sending > 1 ? ` (${sending})` : ''}</div>}
     {(error || notice) && <div className="toast" role={error ? 'alert' : 'status'}>{error || notice}<button aria-label="ปิดข้อความ" onClick={clearMessages}>×</button></div>}

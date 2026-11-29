@@ -1,3 +1,4 @@
+import { askImageScale } from '../../ui/ImageScale.tsx'
 import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Pencil, Presentation, Trash2, X } from 'lucide-react'
 import type { Snapshot } from '../../../shared/model.ts'
@@ -77,6 +78,10 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
       if (!full || 'error' in canvaEmbed(full)) return
       link = full
     }
+    // 0.20: pictures go up at the size picked here (100 % unless lowered).
+    const pictures = [...(file ? [file] : []), ...slides]
+    const scale = pictures.length ? await askImageScale(pictures) : 100
+    if (!scale) return
     setBusy(true)
     let handoutId = handout?.id
     const ok = await sendCommand({
@@ -85,9 +90,9 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
     if (ok && handoutId) {
       try {
         const base = roomPath(room.id) + '/handouts/' + handoutId
-        if (file) await api(base + '/image', { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
+        if (file) await api(base + '/image?scale=' + scale, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
         // Slides go up one by one, in the order they were picked (file names sort the pages: 01.png, 02.png…).
-        for (const slide of slides) await api(base + '/slides', { method: 'POST', body: slide, headers: { 'Content-Type': slide.type } })
+        for (const slide of slides) await api(base + '/slides?scale=' + scale, { method: 'POST', body: slide, headers: { 'Content-Type': slide.type } })
         if (file || slides.length) await refreshRoom(room.id)
       } catch (error) { useRoomStore.getState().setError((error as Error).message) }
     }

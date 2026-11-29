@@ -421,6 +421,7 @@ test('DM reorders scene cards, lines the grid up on the map and tidies up in the
     name: 'hall.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP9sAAAAASUVORK5CYII=', 'base64')
   })
+  await confirmImageScale(page)
   assert.equal((await upload).status(), 204)
   // The panel folds away after an upload so the new map is in view.
   await page.locator('.scene-panel').waitFor({ state: 'detached' })
@@ -1599,6 +1600,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
     { name: '02.png', mimeType: 'image/png', buffer: await slidePng('#3a6a9a') }, { name: '01.png', mimeType: 'image/png', buffer: await slidePng('#9a3a3a') }])
   await form.getByText('จะเพิ่ม 2 หน้า', { exact: false }).waitFor()
   await form.getByRole('button', exact('สร้าง Cutscene')).click()
+  await confirmImageScale(dm)
   await form.waitFor({ state: 'detached' })
   await waitInPage(dm, async url => (await (await fetch(url)).json()).handouts?.[0]?.slides?.length === 2, path)
   assert.equal((await state(mira)).handouts?.length ?? 0, 0, 'players get no Cutscene until it is presented')
@@ -1643,6 +1645,13 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await mira.waitForTimeout(500)
   await mira.screenshot({ path: '.data/0.14-mira-map.png' })
 })
+
+/** 0.20: every picture upload asks for its size first; keep the default 100 %. */
+async function confirmImageScale(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })
+  await dialog.getByRole('button', { name: 'อัปโหลด', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+}
 
 async function startTable(page: Page, name: string) {
   const field = page.getByLabel('ชื่อห้อง')
@@ -1811,6 +1820,7 @@ test('0.15–0.16: the DM builds and places an encounter, a player buys from a s
   await panel.getByLabel('ชื่อ').fill('Sword Coast')
   await panel.getByLabel('ภาพแผนที่ (PNG, JPEG, WebP)').setInputFiles({ name: 'coast.png', mimeType: 'image/png', buffer: picture })
   await panel.getByRole('button', exact('+ แผนที่')).click()
+  await confirmImageScale(dm)
   await panel.getByRole('button', exact('เปิด Sword Coast')).waitFor()
   await waitInPage(dm, async url => Boolean((await (await fetch(url)).json()).worldMaps?.[0]?.image), path)
   await panel.getByRole('button', exact('แชร์ให้ผู้เล่น')).click()
@@ -2014,6 +2024,7 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
     name: 'test-map.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP9sAAAAASUVORK5CYII=', 'base64')
   })
+  await confirmImageScale(dm)
   assert.equal((await upload).status(), 204)
   await openPanel(one, 'ชีตในห้อง')
   await openPanel(two, 'ชีตในห้อง')

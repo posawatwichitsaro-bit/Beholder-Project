@@ -1,3 +1,4 @@
+import { TokenLibrary } from './TokenLibrary.tsx'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { passwordMaxLength, passwordMinLength } from '../../../shared/auth.ts'
@@ -11,12 +12,17 @@ import { ObjectEditor } from '../objects/Objects.tsx'
 
 const base = '/api/library'
 
+export type LibrarySection = 'sheets' | 'objects' | 'tokens'
+
 export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, useAccount, section, selectSection,
-  objectDraft, clearObjectDraft, placeObject, placeCharacter, dragCharacter, accountForm }: {
+  objectDraft, clearObjectDraft, placeObject, placeCharacter, dragCharacter, accountForm, placeMonster, dragMonster }: {
   roomName: string; dm: boolean; draft?: Sheet; clearDraft: () => void; importSheet: (sheet: Sheet) => Promise<boolean>; useAccount: boolean
   /** Sign-in form shown to guests, since the library belongs to an account. */
   accountForm?: ReactNode
-  section: 'sheets' | 'objects'; selectSection: (section: 'sheets' | 'objects') => void
+  section: LibrarySection; selectSection: (section: LibrarySection) => void
+  /** 0.20: a new monster from a Token library picture (click, or drag onto the board). */
+  placeMonster?: (sheet: Sheet) => void
+  dragMonster?: (sheet: Sheet) => TokenDragProps
   objectDraft?: ObjectDefinition; clearObjectDraft: () => void; placeObject?: (value: ObjectDefinition) => void
   placeCharacter?: (sheet: Sheet) => void
   /** Drag props so a saved character can be dropped straight onto the board. */
@@ -121,8 +127,9 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
       <div className="inline library-tools" aria-label="ประเภทในคลัง">
         <button aria-pressed={section === 'sheets'} onClick={() => { setFilter(''); selectSection('sheets') }}>ตัวละครและมอนสเตอร์</button>
         <button aria-pressed={section === 'objects'} onClick={() => { setFilter(''); selectSection('objects') }}>Object</button>
+        {useAccount && <button aria-pressed={section === 'tokens'} onClick={() => { setFilter(''); selectSection('tokens') }}>คลัง Token</button>}
       </div>
-      {section === 'sheets' ? <>
+      {section === 'tokens' && useAccount ? <TokenLibrary placeMonster={placeMonster} dragMonster={dragMonster} /> : section !== 'objects' ? <>
       {draft && <div className="library-draft">
         <p>คัดลอก <b>{draft.name}</b> จากห้องมาที่คลัง</p>
         <div className="inline"><button className="primary" onClick={() => openSheet(draft)}>บันทึกเป็นชีตใหม่</button>

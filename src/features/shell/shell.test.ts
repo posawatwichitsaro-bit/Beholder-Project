@@ -41,13 +41,15 @@ test('since 0.07 players get the Monster Manual and the SRD item panel too, with
     assert.equal(panelForShortcut('i', role)?.id, 'items')
   }
   assert.equal(panelForShortcut('t', 'player')?.id, 'sheets')
-  // Every panel is shared except the Encounter builder (0.15) and Cutscenes (0.19), which are the DM's.
-  assert.deepEqual(panelsFor('player').map(panel => panel.id), panelsFor('dm').map(panel => panel.id).filter(id => id !== 'encounters' && id !== 'handouts'))
+  // Every panel is shared except the Encounter builder (0.15), Cutscenes (0.19) and Music (0.20), which are the DM's.
+  assert.deepEqual(panelsFor('player').map(panel => panel.id), panelsFor('dm').map(panel => panel.id).filter(id => id !== 'encounters' && id !== 'handouts' && id !== 'music'))
   // 0.19: เอกสาร (notes) for everyone on J; Cutscene (H) only for the DM.
   for (const role of ['dm', 'player'] as const) assert.equal(panelForShortcut('j', role)?.id, 'documents')
   assert.equal(panelForShortcut('h', 'dm')?.id, 'handouts')
   assert.equal(panelForShortcut('h', 'player'), undefined)
   assert.equal(panelForShortcut('e', 'dm')?.id, 'encounters')
+  assert.equal(panelForShortcut('u', 'dm')?.id, 'music')
+  assert.equal(panelForShortcut('u', 'player'), undefined)
   assert.equal(panelForShortcut('e', 'player'), undefined)
   for (const role of ['dm', 'player'] as const) assert.equal(panelForShortcut('w', role)?.id, 'world')
 })

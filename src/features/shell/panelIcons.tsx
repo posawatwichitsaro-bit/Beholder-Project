@@ -1,4 +1,4 @@
-import { Backpack, Castle, Clapperboard, Earth, BookOpenText, FileText, Library, Map as MapIcon, Package, ScrollText, Settings, SlidersHorizontal, Skull, Swords, UserRound } from 'lucide-react'
+import { Backpack, Music, Castle, Clapperboard, Earth, BookOpenText, FileText, Library, Map as MapIcon, Package, ScrollText, Settings, SlidersHorizontal, Skull, Swords, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { D20Icon } from '../../ui/index.ts'
 import type { PanelId } from './panelRegistry.ts'
@@ -15,6 +15,7 @@ export const panelIcons: Record<PanelId, ReactNode> = {
   log: <BookOpenText size={size} />,
   handouts: <Clapperboard size={size} />,
   documents: <FileText size={size} />,
+  music: <Music size={size} />,
   world: <Earth size={size} />,
   encounters: <Castle size={size} />,
   manual: <Skull size={size} />,
@@ -35,6 +36,7 @@ export const panelTabs: Record<PanelId, string> = {
   log: '#6a4a2a',
   handouts: '#5a4a6a',
   documents: '#7a6a3a',
+  music: '#4a5a7a',
   world: '#3a5a4a',
   encounters: 'var(--bh-crimson)',
   manual: 'var(--bh-tab-3)',
