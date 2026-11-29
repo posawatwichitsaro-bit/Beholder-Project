@@ -2,12 +2,16 @@
 
 /* ---------- Dice reveal (0.23: no backdrop; dice land on the map, the total bounces up above them) ---------- */
 .dice-reveal {
-  position: absolute; z-index: 3; left: 50%; bottom: 170px; transform: translateX(-50%);
+  /* 0.23 feedback: off to the side, at the board's lower-right edge (left of the rail), then it fades. */
+  position: absolute; z-index: 3; right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px)); bottom: 90px;
   display: flex; flex-direction: column; align-items: center; gap: 0; pointer-events: none;
   animation: dice-out .45s ease-in 1.5s forwards;
 }
 .dice-reveal[data-outcome=critical], .dice-reveal[data-outcome=fumble] { animation: dice-out .45s ease-in 2.4s forwards; }
-.table:has(> .hud-dock:not([hidden])) .dice-reveal { left: calc((100% - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2); }
+.table:has(> .hud-dock:not([hidden])) .dice-reveal { right: calc(var(--hud-rail) + var(--hud-dock-width) + 3 * var(--hud-gap)); }
+/* Beside the right-edge dice column. */
+.table:has(.dice-bar.edge-right) .dice-reveal { right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px) + 70px); bottom: 24px; }
+.table:has(> .hud-dock:not([hidden])):has(.dice-bar.edge-right) .dice-reveal { right: calc(var(--hud-rail) + var(--hud-dock-width) + 3 * var(--hud-gap) + 70px); }
 .dice-reveal-die { position: relative; width: 84px; height: 84px; display: grid; place-items: center; filter: drop-shadow(6px 10px 6px #0009); animation: dice-tumble .75s cubic-bezier(.2, .9, .25, 1.15) both; }
 .dice-reveal-die polygon { fill: #3a2418; stroke: var(--bh-brass-bright); stroke-width: 3; stroke-linejoin: round; }
 .dice-reveal-face::after {
@@ -48,7 +52,7 @@
 .dice-reveal[data-outcome=fumble] .dice-reveal-banner::after { color: #ff8f80; }
 .dice-reveal[data-outcome=fumble] polygon { fill: #4a1410; stroke: #e0473a; }
 .dice-reveal[data-outcome=fumble] .dice-reveal-die { animation: dice-tumble .75s cubic-bezier(.2, .9, .25, 1.15) both, dice-shake .45s ease-in-out .78s; }
-@keyframes dice-out { to { opacity: 0; transform: translate(-50%, -18px); } }
+@keyframes dice-out { to { opacity: 0; transform: translateY(-18px); } }
 @keyframes dice-tumble { 0% { transform: translateY(90px) rotate(-560deg) scale(.5); opacity: 0; } 40% { opacity: 1; } 70% { transform: translateY(-10px) rotate(-30deg) scale(1.05); } 100% { transform: none; } }
 @keyframes dice-face { from { opacity: 0; transform: scale(1.4); } to { opacity: 1; transform: none; } }
 @keyframes dice-pop { 0% { opacity: 0; transform: translateY(34px) scale(.4); } 55% { opacity: 1; transform: translateY(-12px) scale(1.18); } 100% { opacity: 1; transform: none; } }
@@ -61,7 +65,7 @@
   .dice-reveal-face::after, .dice-reveal-total::after, .dice-reveal-banner::after, .dice-reveal-who::after { animation: none; opacity: 1; }
   .dice-reveal[data-outcome] .dice-reveal-text::before, .dice-reveal[data-outcome] .dice-reveal-text::after { display: none; }
 }
-@media (max-width: 760px) { .dice-reveal { bottom: 150px; } .table:has(> .hud-dock:not([hidden])) .dice-reveal { left: 50%; } }
+@media (max-width: 760px) { .dice-reveal, .table:has(> .hud-dock:not([hidden])) .dice-reveal { right: 8px; bottom: 120px; transform: scale(.8); transform-origin: bottom right; } }
 
 /* ---------- Adventure Log ---------- */
 .adventure-log { display: flex; flex-direction: column; gap: 8px; min-height: 100%; }
@@ -176,10 +180,6 @@
 .dice-bar .dice-go { min-width: 92px; font-weight: 800; }
 .dice-secret { display: inline-flex; align-items: center; gap: 3px; }
 .dice-secret[aria-pressed=true] { background: #9b6bd6; color: #fff; border-color: #c9a6f2; }
-.dice-latest { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; justify-items: center; pointer-events: none; }
-.dice-latest li { display: flex; gap: 10px; align-items: center; padding: 3px 12px; border-radius: var(--bh-radius-pill); background: #150e0bdd; color: #fbefd8; font-size: var(--bh-text-xs); border: 1px solid #c79a5b55; }
-.dice-latest li:first-child { font-size: var(--bh-text-sm); border-color: var(--bh-brass); }
-.dice-latest strong { font-size: 1.25em; color: #ffd08a; }
 .dice-menu {
   width: min(620px, calc(100vw - 32px)); max-height: min(60vh, 520px); overflow: auto; display: grid; gap: 8px; padding: 10px 12px;
   background: var(--bh-surface); color: var(--bh-text); border: 1px solid var(--bh-brass); border-radius: 14px; box-shadow: 0 12px 32px #000c;
@@ -204,7 +204,6 @@
   .dice-bar.open { left: 8px; right: 8px; transform: none; max-width: none; }
   .dice-bar.open .dice-row { flex-wrap: wrap; justify-content: center; }
   .dice-menu { width: calc(100vw - 16px); max-height: 50vh; }
-  .dice-latest li:not(:first-child) { display: none; }
 }
 @media (max-width: 640px) { .dice-bar { bottom: 52px; } }
 
@@ -219,9 +218,7 @@
 /* ---------- 0.23 feedback: the bar tucks away to one small die until the mouse comes near ---------- */
 .dice-bar { pointer-events: none; }
 .dice-bar > * { pointer-events: auto; }
-.dice-bar > .dice-latest { pointer-events: none; }
 .dice-bar.tucked .dice-row { opacity: 0; visibility: hidden; transform: translateY(70%); pointer-events: none; transition: opacity .2s ease, transform .25s ease, visibility 0s .25s; }
-.dice-bar.tucked .dice-latest { display: none; }
 .dice-peek {
   position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 1;
   display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer;
@@ -256,8 +253,6 @@
 .table .dice-bar.edge-right .dice-secret { padding: 0; width: 34px; }
 .dice-bar.edge-right .dice-tools { flex-direction: column; }
 .dice-bar.edge-right .move-handle { transform: rotate(90deg); }
-.dice-bar.edge-right .dice-latest { position: absolute; right: calc(100% + 10px); bottom: 0; justify-items: end; width: max-content; }
-.dice-bar.edge-right .dice-latest li { white-space: nowrap; }
 .dice-bar.edge-right .dice-menu { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
 .dice-bar.edge-right.tucked .dice-row { transform: translateX(70%); }
 .dice-bar.edge-right .dice-peek { left: auto; right: 0; bottom: 50%; transform: translateY(50%); animation: none; }
@@ -278,3 +273,6 @@
   .table .dice-bar.edge-bottom .dice-secret { padding: 0; width: 34px; }
 }
 @media (max-width: 640px) { .dice-bar.edge-bottom { left: 50%; } }
+
+/* The latest roll, for screen readers only (the reveal shows it on screen; the Log keeps the list). */
+.dice-bar .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

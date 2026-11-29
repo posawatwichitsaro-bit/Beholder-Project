@@ -55,6 +55,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
   const host = useRef<HTMLElement>(null)
   const [near, setNear] = useState(false)
   const [keyboard, setKeyboard] = useState(false)
+  const lastPointer = useRef(0)
   const [pool, setPool] = useState<Partial<Record<number, number>>>({})
   const [modifier, setModifier] = useState(0)
   const [tab, setTab] = useState<Tab>('dice')
@@ -66,7 +67,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
     if (await send({ type: 'roll', formula: value, ...extra })) clear()
   }
   const d20Menu = rollMenuProps(mode => void roll(d20, mode === 'advantage' ? { advantage: true } : mode === 'disadvantage' ? { disadvantage: true } : {}), { title: 'd20' })
-  const latest = rolls.slice(-3).reverse()
+  const latest = rolls.at(-1)
   const shown = pinned || open || near || keyboard || Boolean(formula) || modifier !== 0
   const right = edge === 'right'
 
@@ -84,7 +85,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
       if (within(event, 56)) { window.clearTimeout(timer); timer = undefined; setNear(true) }
       else if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; setNear(false) }, 500)
     }
-    const down = (event: PointerEvent) => { if (!within(event, 8)) setNear(false) }
+    const down = (event: PointerEvent) => { lastPointer.current = Date.now(); if (!within(event, 8)) setNear(false) }
     window.addEventListener('pointermove', move, { passive: true })
     window.addEventListener('pointerdown', down, true)
     return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerdown', down, true); window.clearTimeout(timer) }
@@ -113,13 +114,13 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
 
   return <section ref={host} className={'dice-bar edge-' + edge + (open ? ' open' : '') + (privateRoll && dm ? ' secret' : '') + (shown ? ' shown' : ' tucked')}
     aria-label="แถบลูกเต๋า" data-pinned={pinned ? 'true' : undefined} {...movable}
-    onFocus={event => { if (event.target.matches(':focus-visible')) setKeyboard(true) }}
+    onPointerDown={() => { lastPointer.current = Date.now() }}
+    onFocus={event => { if (Date.now() - lastPointer.current > 400 && event.target.matches(':focus-visible')) setKeyboard(true) }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setKeyboard(false) }}>
     {!shown && <button type="button" className="dice-peek" aria-label="แสดงแถบลูกเต๋า" title="แถบลูกเต๋า · เลื่อนเมาส์มาใกล้ ๆ หรือแตะเพื่อเปิด" onClick={() => setNear(true)}>
       <DieShape sides={20} size={34} /><span>d20</span></button>}
-    <ol className="dice-latest" aria-label="ผลทอยล่าสุด" aria-live="polite">{latest.map(entry => <li key={entry.id}>
-      <span><b>{entry.name}</b> · {entry.label}{entry.privateTo ? ' · เห็นแค่ DM' : ''}{entry.outcome ? ' · ' + entry.outcome : ''}{entry.applied === false ? ' · รอ DM ยืนยัน' : ''}</span>
-      <strong>{entry.total}</strong></li>)}</ol>
+    {/* On screen each roll shows for a moment (DiceReveal) and the full list lives in the Log; this line is for screen readers. */}
+    <p className="sr-only" role="status" aria-label="ผลทอยล่าสุด">{latest ? latest.name + ' · ' + latest.label + (latest.privateTo ? ' · เห็นแค่ DM' : '') + (latest.outcome ? ' · ' + latest.outcome : '') + ' = ' + latest.total : ''}</p>
     {open && <div className="dice-menu" role="dialog" aria-label="เมนูลูกเต๋า">
       <div className="dice-tabs" role="tablist">
         {([['dice', 'ลูกเต๋า'], ['character', 'ตัวละคร'], ['saved', 'สูตร'], ['history', 'ประวัติ']] as const).map(([id, label]) =>

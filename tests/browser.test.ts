@@ -28,6 +28,11 @@ async function waitInPage<A>(page: Page, check: (arg: A) => Promise<unknown>, ar
   }
 }
 
+/** 0.23: the latest roll as the dice bar announces it (on screen it only flashes by in the reveal). */
+async function lastRoll(page: Page, text: string) {
+  await page.waitForFunction(value => document.querySelector('.dice-bar [role=status]')?.textContent?.includes(value), text)
+}
+
 /**
  * A browser seat that has already seen the first-run tour, so the tour card
  * never sits over what a test clicks. The tour itself has its own test.
@@ -241,8 +246,8 @@ test('a new player builds a character step by step and rolls from the sheet', { 
   const revealed = page.locator('.dice-reveal').waitFor({ state: 'attached' })
   await sheet.getByRole('button', exact('INT check')).click()
   // The result shows in the table's dice tray; the sheet stays open instead of being squeezed by the dice panel.
-  // 0.23: results show above the dice bar.
-  await page.getByRole('list', { name: 'ผลทอยล่าสุด' }).getByText(/INT check/).waitFor()
+  // 0.23: the roll flashes by in the reveal; the bar announces it.
+  await lastRoll(page, 'INT check')
   assert.equal(await page.getByRole('region', exact('ลูกเต๋า')).count(), 0)
   await sheet.getByRole('tab', exact('Actions')).click()
   await sheet.getByRole('button', exact('Damage การโจมตีหลัก')).waitFor()
@@ -666,7 +671,7 @@ test('a character spends a Hit Die, uses a class resource and takes a Long Rest'
   await sheet.getByText('3/3', { exact: true }).waitFor()
   const after = await kael()
   assert.deepEqual([after.hp, after.hitDiceSpent, after.resources?.map(entry => entry.used)], [30, {}, [0, 0]])
-  await page.locator('.dice-latest').getByText(/Hit Die · Kael/).first().waitFor()
+  await waitInPage(page, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => /Hit Die · Kael/.test(roll.label)), path)
 })
 
 test('the DM opens token conditions from the board, sets Poisoned and steps Exhaustion', { timeout: 45000 }, async t => {
@@ -1914,7 +1919,7 @@ test('0.23: the dice bar: one-click d20, a pool by keys, character rolls, saved 
   // The big d20 is one click.
   await bar.getByRole('button', exact('ทอย 1d20')).click()
   await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { formula: string }) => roll.formula === '1d20'), path)
-  await bar.getByRole('list', { name: 'ผลทอยล่าสุด' }).getByText(/ทอยเต๋า/).waitFor()
+  await lastRoll(mira, 'ทอยเต๋า')
   // D opens the menu; 2, 2 and Enter roll 2d6 from the keyboard.
   await mira.locator('body').click({ position: { x: 5, y: 300 } })
   await mira.keyboard.press('d')
@@ -2383,9 +2388,9 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   assert.equal(await one.getByRole('button', exact('ปรับ HP')).count(), 0)
   await one.getByRole('button', exact('เปิดชีต')).click()
   await one.getByRole('button', exact('STR check')).click()
-  // 0.23: everyone sees the result above their dice bar.
-  await two.locator('.dice-latest').getByText(/STR check · Scout/).waitFor()
-  await dm.locator('.dice-latest').getByText(/STR check · Scout/).waitFor()
+  // 0.23: everyone gets the result (it flashes by in the reveal).
+  await lastRoll(two, 'STR check · Scout')
+  await lastRoll(dm, 'STR check · Scout')
   await dm.keyboard.press('Escape')
   const board = (await canvas.boundingBox())!
   async function drag(x: number, y: number, targetX: number, targetY: number) {
