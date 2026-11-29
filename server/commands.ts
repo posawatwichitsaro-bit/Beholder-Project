@@ -1,95 +1,46 @@
-import { randomUUID } from 'node:crypto'
 import { abilities, blankSheet, damageKinds, nextLivingTurn, objectOwner, sizes } from '../shared/model.ts'
-import type { Actor, Combat, DamageKind, InventoryItem, KnownSpell, LogEntry, LootSkill, Member, ObjectDefinition, Roll, Room, Scene, SceneObject, Sheet, Snapshot, Token, TokenRole } from '../shared/model.ts'
+import type { Actor, DamageKind, InventoryItem, LootSkill, Member, ObjectDefinition, Roll, Room, Scene, SceneObject, Sheet, Snapshot, Token, TokenRole } from '../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../shared/area.ts'
 import type { Area } from '../shared/area.ts'
 import { d20, deathSave, die, harm, heal, Invalid, parseDice, rollDice, rollPool } from './rules.ts'
 import { center, isNear, structureCover } from './cover.ts'
 import { createRoadsideEncounter } from './encounter.ts'
 import { bonusForCheck, calculatedSheet, commonSkills } from '../shared/characterStats.ts'
-import { conditionBase, formatConditions, formatSlots, parseConditions, parseSlots, tickConditions } from '../shared/conditions.ts'
-import { advanceEffects, concentrationDc, d20Penalty, effectName, hasCondition, incapacitating, tiedTo } from '../shared/effects.ts'
+import { conditionBase, formatConditions, parseConditions, tickConditions } from '../shared/conditions.ts'
+import { advanceEffects, concentrationDc, d20Penalty, effectName, hasCondition, incapacitating } from '../shared/effects.ts'
 import { hitDiceLeft, hitDieHealing, restedSheet } from '../shared/rest.ts'
 import type { ClassResource, Effect, HitDie as RestDie } from '../shared/model.ts'
 import type { CharacterCalculations, CheckBonus, HitDie, Skill } from '../shared/characterStats.ts'
 import { attackOdds, chooseMode, chosenMode, rollOdds } from '../shared/advantage.ts'
 import type { Odds } from '../shared/advantage.ts'
-import { characterLevel, criticalFrom, magicalCunning, monsterXp, srdFeats, srdSubclasses } from '../shared/progression.ts'
+import { criticalFrom, magicalCunning, monsterXp, srdFeats, srdSubclasses } from '../shared/progression.ts'
 import { facingOf, key, lightsOf, playerView, seenBy, tokenCenter, tokenSeen, visionOf, wallsForPlayer } from '../shared/vision.ts'
-import type { ActorVision, Ambient, Door, LightSource, SceneVision, Wall } from '../shared/vision.ts'
+import type { Wall } from '../shared/vision.ts'
 import { gridFeet, moveCost, speedNow } from '../shared/movement.ts'
 import { afterCommand, beforeCommand, isUndoable, redoLast, undoLast } from './undo.ts'
 import { freshUse, gapBetween, reachOf } from '../shared/economy.ts'
 import type { TurnUse } from '../shared/economy.ts'
 import { itemLights } from '../shared/vision.ts'
-import { serverSpell } from './spellCatalog.ts'
-import { canSee, canvaEmbed, handoutLimits } from '../shared/handouts.ts'
-import type { Handout } from '../shared/handouts.ts'
-import { scaledDice } from '../shared/spells.ts'
-import { bardicDie, featureResource, inspirationDie, isRaging, levelIn, plusModifier, rageDamage, resists } from '../shared/classFeatures.ts'
-import { boardArt, isCatalogArt, itemIcon, monsterPortrait, sceneArtByImage } from '../shared/catalogArt.ts'
-import { encounterLimits, spreadAround, xpForCr } from '../shared/encounters.ts'
+import { canSee } from '../shared/handouts.ts'
+import { inspirationDie, isRaging, levelIn, plusModifier, rageDamage, resists } from '../shared/classFeatures.ts'
+import { boardArt, itemIcon, monsterPortrait, sceneArtByImage } from '../shared/catalogArt.ts'
 import type { Encounter } from '../shared/encounters.ts'
-import { coinKinds, collectCoins, formatCopper, maxCoins, pay, shopLimits, shopPrice } from '../shared/shop.ts'
-import type { Coins, ShopItem } from '../shared/shop.ts'
-import { monsterSheet } from '../shared/monsterManual.ts'
-import { serverMonster } from './monsterCatalog.ts'
-import { canEditPin, pinKinds, worldLimits, worldMapFor } from '../shared/worldMaps.ts'
-import type { PinKind, WorldPin } from '../shared/worldMaps.ts'
+import { shopLimits } from '../shared/shop.ts'
+import { worldMapFor } from '../shared/worldMaps.ts'
+import { Forbidden, Conflict, id, text, number, record, get, requireDM, image, description, parseItem, modifier, damageKind, sceneOf, addLog, breakConcentration, unhandled } from './commandKit.ts'
+import type { Command } from './commandKit.ts'
+import { visionCommand, parseActorVision, cellKey } from './commands/vision.ts'
+import { shopCommand, parseShopItem, parseMarkup, parseCoins } from './commands/shop.ts'
+import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
+import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
+import { worldCommand } from './commands/world.ts'
 
-export class Forbidden extends Error {}
-export class Conflict extends Error {}
-export type Command = Record<string, unknown>
-const id = randomUUID
-/** A spot on a world map: a fraction of the picture, 0–1. */
-function fraction(value: unknown) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw new Invalid('ตำแหน่งบนแผนที่ไม่ถูกต้อง')
-  return Math.round(value * 10000) / 10000
-}
-/** A fresh name for one more of a monster: the first Goblin becomes "Goblin 1" once a second arrives as "Goblin 2". */
-function monsterName(room: Room, base: string) {
-  const same = room.actors.filter(item => item.kind === 'monster' && (item.name === base || new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\d+$').test(item.name)))
-  if (!same.length) return base
-  const first = same.find(item => item.name === base)
-  if (first) first.name = base + ' 1'
-  const used = new Set(room.actors.map(item => item.name))
-  let ordinal = same.length + 1
-  while (used.has(base + ' ' + ordinal)) ordinal += 1
-  return base + ' ' + ordinal
-}
-/** Roll initiative for everyone named and start the fight on this scene (shared by `combat` and `placeEncounter`). */
-function startCombat(room: Room, target: Scene, list: unknown[], surprisedIds: unknown) {
-  if (target.combat) throw new Conflict('กำลังต่อสู้อยู่')
-  if (!list.length) throw new Invalid('เลือกผู้ร่วมต่อสู้')
-  const participants = [...new Set(list)]
-  const initiativeByGroup = new Map<string, number>()
-  const order = participants.map(key => {
-    const creature = get(room.actors, key)
-    if (!target.tokens.some(token => token.actorId === key)) throw new Invalid('ผู้ร่วมต่อสู้ต้องอยู่ในฉาก')
-    const surprised = Array.isArray(surprisedIds) && surprisedIds.includes(creature.id)
-    const group = creature.templateId && [creature.templateId, creature.initiative, surprised].join(':')
-    const grouped = group ? initiativeByGroup.get(group) : undefined
-    const initiative = grouped ?? d20(creature.initiative, false, surprised).total
-    if (group) initiativeByGroup.set(group, initiative)
-    return { actorId: creature.id, initiative }
-  })
-  target.combat = { order: order.sort((a, b) => b.initiative - a.initiative), round: 1, turn: 0 }
-  target.lastParticipants = participants as string[]
-  addLog(room, { kind: 'combat', sceneId: target.id, text: 'เริ่มการต่อสู้ · ' + target.combat.order.map(entry =>
-    get(room.actors, entry.actorId).name + ' ' + entry.initiative).join(', ') })
-}
-/** Encounter groups from a command: catalog monsters only, names and CR taken from the catalog. */
-function parseEncounterGroups(value: unknown) {
-  if (!Array.isArray(value) || !value.length || value.length > encounterLimits.groups) throw new Invalid('Encounter มีมอนสเตอร์ได้ 1–' + encounterLimits.groups + ' ชนิด')
-  const groups = value.map(entry => {
-    const input = record(entry)
-    const monster = serverMonster(input.monsterId)
-    if (!monster) throw new Invalid('ไม่พบมอนสเตอร์นี้ใน Monster Manual')
-    return { monsterId: monster.id, name: monster.name, cr: monster.cr, count: number(input.count, 1, encounterLimits.count) }
-  })
-  if (groups.reduce((sum, group) => sum + group.count, 0) > encounterLimits.placed) throw new Invalid('Encounter หนึ่งมีมอนสเตอร์ได้สูงสุด ' + encounterLimits.placed + ' ตัว')
-  return groups
-}
+// Kept for older importers (app, account, tests).
+export { Forbidden, Conflict, text, addLog, breakConcentration } from './commandKit.ts'
+export type { Command } from './commandKit.ts'
+export { parseCoins } from './commands/shop.ts'
+export { parseSpellbook } from './commands/spells.ts'
+
 /** A moved token turns the way it went (0.14), so a carried Bullseye Lantern points ahead. East is left unset. */
 function turnToward(token: Token, dx: number, dy: number) {
   const facing = facingOf(dx, dy)
@@ -98,28 +49,6 @@ function turnToward(token: Token, dx: number, dy: number) {
   else delete token.facing
 }
 
-export function text(value: unknown, max = 120) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Invalid('กรุณากรอกข้อความให้ถูกต้อง')
-  return value.trim()
-}
-function number(value: unknown, min: number, max: number, step = 1) {
-  if (typeof value !== 'number' || !Number.isInteger(value / step) || value < min || value > max) {
-    throw new Invalid('ตัวเลขอยู่นอกช่วงที่รองรับ')
-  }
-  return value
-}
-function record(value: unknown): Command {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Invalid('ข้อมูลไม่ถูกต้อง')
-  return value as Command
-}
-function get<T extends { id: string }>(items: T[], key: unknown): T {
-  const item = items.find(item => item.id === key)
-  if (!item) throw new Invalid('ไม่พบรายการ')
-  return item
-}
-function requireDM(member: Member) {
-  if (member.role !== 'dm') throw new Forbidden('สงวนให้ DM')
-}
 function readTokenRole(value: unknown): TokenRole {
   if (value !== 'character' && value !== 'companion') throw new Invalid('เลือก Character Token หรือ Companion Token')
   return value
@@ -134,66 +63,6 @@ function withTokenRoles(scene: Scene, actors: Actor[]) {
     main.add(owner)
     return { ...token, role }
   })
-}
-function image(value: unknown) {
-  if (value === undefined || value === '') return undefined
-  if (typeof value === 'string' && isCatalogArt(value)) return value
-  if (typeof value !== 'string' || value.length > 32000 || !/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) {
-    throw new Invalid('รูปต้องเป็น PNG, JPEG หรือ WebP ที่ระบบย่อแล้ว')
-  }
-  return value
-}
-function description(value: unknown) {
-  return value ? text(value, 2000) : ''
-}
-const rarities = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Varies']
-/** Facts copied from the SRD item catalog. Optional, so hand-made items and older rooms stay as they are. */
-function parseActorVision(value: unknown): ActorVision {
-  const input = record(value)
-  const feet = (item: unknown) => item === undefined || item === null || item === '' ? undefined : number(item, 0, 1000)
-  const light = input.light === undefined || input.light === null ? undefined : record(input.light)
-  return {
-    range: feet(input.range), darkvision: feet(input.darkvision),
-    light: light && { bright: number(light.bright, 0, 300), dim: number(light.dim, 0, 300), on: light.on === true }
-  }
-}
-const cellPoint = (value: unknown): { x: number; y: number } => {
-  const point = record(value)
-  return { x: number(point.x, -1000, 1000, .5), y: number(point.y, -1000, 1000, .5) }
-}
-const cellKey = (value: unknown) => {
-  const match = /^(-?\d{1,4}),(-?\d{1,4})$/.exec(String(value))
-  if (!match) throw new Invalid('ช่องไม่ถูกต้อง')
-  return key(Number(match[1]), Number(match[2]))
-}
-function baseRef(value: unknown) {
-  const ref = String(value)
-  if (!/^srd-5\.2\.1:equipment:[a-z0-9-]+$/.test(ref)) throw new Invalid('ไอเทมพื้นฐานไม่ถูกต้อง')
-  return ref
-}
-function catalogFields(item: Record<string, unknown>): Partial<InventoryItem> {
-  if (item.ref === undefined) return {}
-  const ref = text(item.ref)
-  if (!/^srd-5\.2\.1:(equipment|magic):[a-z0-9-]+$/.test(ref)) throw new Invalid('รหัสไอเทมจากคลัง SRD ไม่ถูกต้อง')
-  if (item.rarity !== undefined && !rarities.includes(item.rarity as string)) throw new Invalid('Rarity ไม่ถูกต้อง')
-  const weight = item.weight === undefined ? undefined : Number(item.weight)
-  if (weight !== undefined && !(Number.isFinite(weight) && weight >= 0 && weight <= 100000)) throw new Invalid('น้ำหนักไม่ถูกต้อง')
-  return {
-    ref, category: item.category === undefined ? undefined : text(item.category, 40),
-    rarity: item.rarity as string | undefined, attunement: item.attunement === true ? true : undefined, weight,
-    bonus: item.bonus === undefined || item.bonus === 0 ? undefined : number(item.bonus, 1, 3),
-    base: item.base === undefined ? undefined : baseRef(item.base)
-  }
-}
-function parseItem(value: unknown, monster: boolean): InventoryItem {
-  const item = record(value)
-  return {
-    id: id(), name: text(item.name), description: description(item.description), image: image(item.image),
-    quantity: number(item.quantity ?? 1, 1, 999), tool: item.tool === 'thievesTools' ? 'thievesTools' : undefined,
-    lootTier: monster ? item.lootTier === 'bonus' ? 'bonus' : 'basic' : undefined,
-    lit: item.lit === true ? true : undefined,
-    ...catalogFields(item)
-  }
 }
 export function parseObjectDefinition(value: unknown): ObjectDefinition {
   const input = record(value)
@@ -228,20 +97,6 @@ export function parseObjectDefinition(value: unknown): ObjectDefinition {
   throw new Invalid('ประเภท Object ไม่ถูกต้อง')
 }
 
-/** A shop ware (0.15): an item and its price in copper; no price means the table agrees one. */
-function parseShopItem(value: unknown): ShopItem {
-  const input = record(value)
-  const { lootTier: _tier, ...item } = parseItem(input, false)
-  return { ...item, ...(input.price === undefined || input.price === null ? {} : { price: number(input.price, 0, maxCoins * 1000) }) }
-}
-const parseMarkup = (value: unknown) => value === undefined || value === null || value === 100 ? undefined : number(value, shopLimits.markup[0], shopLimits.markup[1])
-export function parseCoins(value: unknown): Coins {
-  const input = record(value)
-  return Object.fromEntries(coinKinds.flatMap(kind => {
-    const count = input[kind] === undefined || input[kind] === '' ? 0 : number(input[kind], 0, maxCoins)
-    return count ? [[kind, count]] : []
-  }))
-}
 
 function placeObject(definition: ObjectDefinition, position: Command): SceneObject {
   const { kind, name, description, image, width, height } = definition
@@ -291,7 +146,6 @@ function lootSettings(dc: unknown, skill: unknown) {
   if (skill !== 'investigation' && skill !== 'perception') throw new Invalid('เลือกทักษะค้นหา')
   return { lootDc: number(dc, 1, 30), lootSkill: skill as LootSkill }
 }
-function modifier(score: number) { return Math.floor((score - 10) / 2) }
 function readAbility(value: unknown) {
   if (!abilities.includes(value as typeof abilities[number])) throw new Invalid('ค่าความสามารถไม่ถูกต้อง')
   return value as typeof abilities[number]
@@ -334,30 +188,6 @@ function parseResources(value: unknown): ClassResource[] {
     return { name: text(entry.name, 40), max, used: number(entry.used ?? 0, 0, max), short }
   })
 }
-/** Spend one spell slot of `level` (1–9) for a cast; 0 or none means a cantrip or a free cast. */
-/** Spend one slot of a level: from Pact Magic when `pact` is set (a Warlock multiclass picks which pool), else the ordinary slots. */
-function spendSlot(caster: Actor, level: unknown, pact = false) {
-  if (level === undefined || level === 0) return
-  const wanted = number(level, 1, 9)
-  const field = pact && caster.pactSlots !== undefined ? 'pactSlots' : 'slots'
-  const slots = parseSlots(caster[field] ?? '')
-  const slot = slots?.find(entry => entry.level === wanted)
-  if (!slots || !slot || slot.left < 1) throw new Invalid('ไม่มีช่องเวท' + (field === 'pactSlots' ? ' Pact ' : '') + 'ระดับ ' + wanted + ' เหลือ')
-  caster[field] = formatSlots(slots.map(entry => entry === slot ? { ...entry, left: entry.left - 1 } : entry))
-}
-/** A sheet's SRD spells: catalog ids only, at most 150, each once. */
-export function parseSpellbook(value: unknown): KnownSpell[] {
-  if (!Array.isArray(value) || value.length > 150) throw new Invalid('เวทบนชีตได้สูงสุด 150 บท')
-  const seen = new Set<string>()
-  return value.map(entry => {
-    const item = record(entry)
-    const spell = serverSpell(item.id)
-    if (!spell) throw new Invalid('ไม่พบเวทนี้ในคลัง SRD')
-    if (seen.has(spell.id)) throw new Invalid(spell.name + ' อยู่ในชีตแล้ว')
-    seen.add(spell.id)
-    return { id: spell.id, ...(item.always === true ? { always: true } : item.prepared === true ? { prepared: true } : {}) }
-  })
-}
 function parseChecks<K extends string>(value: unknown, keys: readonly K[]) {
   const source = record(value)
   const result: Partial<Record<K, CheckBonus>> = {}
@@ -367,11 +197,6 @@ function parseChecks<K extends string>(value: unknown, keys: readonly K[]) {
     result[key] = { ability: readAbility(check.ability), training: check.training as number, adjustment: number(check.adjustment, -999, 999) }
   }
   return result
-}
-function damageKind(value: unknown): DamageKind {
-  if (value === undefined) return 'untyped'
-  if (typeof value !== 'string' || !Object.hasOwn(damageKinds, value)) throw new Invalid('เลือกประเภทความเสียหาย')
-  return value as DamageKind
 }
 function applyDamage(scene: Scene, actor: Actor, amount: number, kind: DamageKind, critical = false, room?: Room) {
   const before = actor.hp + actor.tempHp
@@ -395,7 +220,6 @@ function applyDamage(scene: Scene, actor: Actor, amount: number, kind: DamageKin
 function damageText(actor: Actor, lost: number, kind: DamageKind) {
   return actor.name + ' เสีย ' + lost + ' HP' + (kind === 'untyped' ? '' : ' (' + damageKinds[kind][0] + ')') + (actor.hp === 0 ? ' · ล้มลง' : '')
 }
-const sceneOf = (room: Room, actorId: string) => room.scenes.find(scene => scene.tokens.some(token => token.actorId === actorId))?.id
 
 export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory = true): Sheet {
   const input = record(value)
@@ -488,12 +312,7 @@ function healText(creature: Sheet, amount: number, revived: boolean) {
   return creature.name + (revived ? ' ฟื้นคืนชีพ (' + creature.hp + ' HP)' : ' ฟื้น ' + amount + ' HP')
 }
 
-const logLimit = 300
 
-/** Append an Adventure Log entry (keeps the most recent 300). */
-export function addLog(room: Room, entry: Omit<LogEntry, 'id' | 'at'>) {
-  room.log = [...(room.log ?? []), { id: id(), at: Date.now(), ...entry }].slice(-logLimit)
-}
 
 /** Log entries this seat may see: everything without a scene, plus the scene players can see (all scenes for the DM). */
 export function visibleLog(room: Room, me: Member) {
@@ -507,22 +326,6 @@ export function visibleRolls(room: Room, me: Member) {
     (me.role === 'dm' || !roll.targetId || visible.has(roll.targetId)))
 }
 
-/** End `caster`'s Concentration and every effect tied to it, on anyone. */
-export function breakConcentration(room: Room, caster: Actor, reason: string) {
-  const ended: string[] = []
-  let secret = true
-  for (const creature of room.actors) {
-    const before = creature.effects ?? []
-    const keep = before.filter(effect => !(tiedTo(caster.id, effect) || (creature.id === caster.id && effect.condition === 'Concentration')))
-    if (keep.length === before.length) continue
-    for (const effect of before) if (!keep.includes(effect)) {
-      if (!effect.hidden) secret = false
-      if (effect.condition !== 'Concentration') ended.push(creature.name + ' พ้นจาก ' + effectName(effect))
-    }
-    creature.effects = keep
-  }
-  if (!secret) addLog(room, { kind: 'combat', text: [caster.name + ' เสีย Concentration (' + reason + ')', ...ended].join(' · ') })
-}
 
 /** Effects a player may see: everything except DM-only ones. */
 const visibleEffects = (effects: Effect[] | undefined, dm: boolean) => dm ? effects : effects?.filter(effect => !effect.hidden)
@@ -719,7 +522,8 @@ export function rememberSeen(room: Room) {
   }
 }
 
-function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
+/** What every command handler works with: the room, who sent it, the command, and shared steps (rolls, attacks, turns). */
+function makeContext(room: Room, member: Member, command: Command, clipboard: BoardPiece[]) {
   const scene = () => get(room.scenes, command.sceneId)
   const active = () => {
     if (command.sceneId !== room.activeSceneId) throw new Conflict('ฉากเปลี่ยนแล้ว')
@@ -901,6 +705,15 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       for (const effect of result.expired) if (effect.condition === 'Concentration') breakConcentration(room, creature, 'หมดเวลา')
     }
   }
+  return { room, member, command, clipboard, scene, active, actor, board, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, concentrate, saveRoll, advanceTurn, passTurn }
+}
+export type CommandContext = ReturnType<typeof makeContext>
+
+const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand]
+
+function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
+  const ctx = makeContext(room, member, command, clipboard)
+  const { scene, active, actor, board, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, concentrate, saveRoll, advanceTurn, passTurn } = ctx
   switch (command.type) {
     case 'pasteBoard':
       return pasteBoardSelection(board(), room, member, command, clipboard)
@@ -1293,145 +1106,6 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       box.items.push(parseItem(command.item, false))
       return {}
     }
-    case 'visionSettings': {
-      // DM: switch vision on for a scene, and set its light.
-      requireDM(member)
-      const target = scene()
-      const vision: SceneVision = target.vision ??= { enabled: false, ambient: 'day' }
-      if (command.enabled !== undefined) vision.enabled = command.enabled === true
-      if (command.ambient !== undefined) {
-        if (!['day', 'dusk', 'night', 'cave'].includes(String(command.ambient))) throw new Invalid('เลือกแสงของฉาก')
-        vision.ambient = command.ambient as Ambient
-      }
-      if (command.clearExplored === true) delete vision.explored
-      return {}
-    }
-    case 'walls': {
-      // DM: add wall segments (doors are walls with a door), or remove some by id.
-      requireDM(member)
-      const vision: SceneVision = scene().vision ??= { enabled: false, ambient: 'day' }
-      const walls = vision.walls ??= []
-      const remove = new Set(Array.isArray(command.remove) ? command.remove.map(String) : [])
-      vision.walls = walls.filter(wall => !remove.has(wall.id))
-      // 0.14: move wall ends (an edit sends every wall it changes, so joined walls move in one step).
-      const move = Array.isArray(command.move) ? command.move : []
-      if (move.length > 2000) throw new Invalid('ย้ายผนังได้ครั้งละไม่เกิน 2000 เส้น')
-      for (const value of move) {
-        const input = record(value)
-        const wall = get(vision.walls, input.id)
-        const a = cellPoint(input.a)
-        const b = cellPoint(input.b)
-        if (a.x === b.x && a.y === b.y) throw new Invalid('ปลายผนังทั้งสองข้างอยู่จุดเดียวกัน')
-        wall.a = a
-        wall.b = b
-      }
-      const add = Array.isArray(command.add) ? command.add : []
-      if (vision.walls.length + add.length > 2000) throw new Invalid('ผนังในฉากได้สูงสุด 2000 เส้น')
-      for (const value of add) {
-        const input = record(value)
-        const a = cellPoint(input.a)
-        const b = cellPoint(input.b)
-        if (a.x === b.x && a.y === b.y) continue
-        vision.walls.push({ id: id(), a, b, ...(input.door === true ? { door: { open: false } } : {}) })
-      }
-      return {}
-    }
-    case 'doorSettings': {
-      // DM: lock or unlock, set a DC, hide as a secret door or reveal it, or turn a door back into wall.
-      requireDM(member)
-      const wall = get(scene().vision?.walls ?? [], command.wallId)
-      if (command.door === null) { delete wall.door; return {} }
-      const input = record(command.door)
-      const door: Door = wall.door ?? { open: false }
-      if (input.locked !== undefined) { door.locked = input.locked === true; if (door.locked) door.open = false }
-      if (input.dc !== undefined) door.dc = number(input.dc, 1, 30)
-      if (input.secret !== undefined) door.secret = input.secret === true
-      if (input.open !== undefined) door.open = input.open === true && !door.locked
-      wall.door = door
-      return {}
-    }
-    case 'door': {
-      // Open or shut a door: the DM anywhere; a player with a token within one square of it.
-      const target = board()
-      const wall = get(target.vision?.walls ?? [], command.wallId)
-      if (!wall.door || (wall.door.secret && member.role !== 'dm')) throw new Invalid('ตรงนี้ไม่ใช่ประตู')
-      if (member.role !== 'dm') {
-        const creature = actor()
-        owns(member, creature)
-        doorReach(target, creature, wall)
-      }
-      if (wall.door.locked && command.open === true) throw new Invalid('ประตูล็อกอยู่')
-      wall.door.open = command.open === true
-      return {}
-    }
-    case 'pickDoor': {
-      const target = board()
-      const wall = get(target.vision?.walls ?? [], command.wallId)
-      const door = wall.door
-      if (!door?.locked || door.secret) throw new Invalid('ประตูนี้ไม่ได้ล็อก')
-      const creature = actor()
-      owns(member, creature)
-      doorReach(target, creature, wall)
-      door.tried ??= []
-      if (door.tried.includes(creature.id)) throw new Conflict('ตัวละครนี้ลองสะเดาะประตูนี้ไปแล้ว')
-      if (!creature.inventory?.some(item => item.tool === 'thievesTools')) throw new Invalid('ต้องมี Thieves’ Tools ใน Inventory')
-      const hasTool = creature.itemProficiency?.thievesTools === true
-      const hasSkill = creature.itemProficiency?.sleight === true
-      const dc = door.dc ?? 15
-      const result = d20(modifier(creature.abilities.DEX) + (hasTool || hasSkill ? creature.proficiency : 0), hasTool && hasSkill, false)
-      const passed = result.total >= dc
-      door.tried.push(creature.id)
-      if (passed) { door.locked = false; door.open = true }
-      return saveRoll('สะเดาะประตู · DC ' + dc, result, { sceneId: target.id, sourceId: creature.id, outcome: passed ? 'ปลดล็อกแล้ว' : 'สะเดาะไม่สำเร็จ' })
-    }
-    case 'lights': {
-      // DM: place a light (torch on a wall, campfire), switch one, or remove it.
-      requireDM(member)
-      const vision: SceneVision = scene().vision ??= { enabled: false, ambient: 'day' }
-      const lights = vision.lights ??= []
-      if (command.add !== undefined) {
-        if (lights.length >= 200) throw new Invalid('แหล่งแสงในฉากได้สูงสุด 200 จุด')
-        const input = record(command.add)
-        const at = cellPoint(input)
-        const light: LightSource = { id: id(), x: at.x, y: at.y, bright: number(input.bright ?? 20, 0, 300), dim: number(input.dim ?? 20, 0, 300), on: input.on !== false }
-        lights.push(light)
-      }
-      if (command.toggle !== undefined) { const light = get(lights, command.toggle); light.on = !light.on }
-      if (command.remove !== undefined) vision.lights = lights.filter(light => light.id !== command.remove)
-      return {}
-    }
-    case 'darkness': {
-      // DM: paint darkness ("dark" — Darkvision still sees; "magic" — nothing does) or clear it, cell by cell.
-      requireDM(member)
-      const vision: SceneVision = scene().vision ??= { enabled: false, ambient: 'day' }
-      if (!Array.isArray(command.cells) || command.cells.length > 5000) throw new Invalid('ระบายได้ครั้งละไม่เกิน 5000 ช่อง')
-      const cells = new Set(command.cells.map(cellKey))
-      const dark = new Set(vision.darkness ?? [])
-      const magic = new Set(vision.magicDarkness ?? [])
-      for (const cell of cells) {
-        dark.delete(cell)
-        magic.delete(cell)
-        if (command.mode === 'dark') dark.add(cell)
-        else if (command.mode === 'magic') magic.add(cell)
-        else if (command.mode !== 'clear') throw new Invalid('เลือกชนิดความมืด')
-      }
-      if (dark.size + magic.size > 40000) throw new Invalid('ความมืดในฉากมากเกินไป')
-      vision.darkness = [...dark]
-      vision.magicDarkness = [...magic]
-      return {}
-    }
-    case 'actorVision': {
-      // DM sets range, Darkvision and a carried light; a player may only light or put out their own light.
-      const creature = actor()
-      owns(member, creature)
-      if (member.role === 'dm') {
-        creature.vision = parseActorVision(command.vision)
-        return {}
-      }
-      if (!creature.vision?.light) throw new Forbidden('ให้ DM ตั้งแหล่งแสงก่อน')
-      creature.vision.light.on = command.lightOn === true
-      return {}
-    }
     case 'containerRemove': {
       // DM (from the storeroom): take an item out of a box on any scene.
       requireDM(member)
@@ -1540,65 +1214,6 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       }
       return {}
     }
-    case 'shop': {
-      // 0.15: the DM opens or closes a shop, changes its markup, adds wares, or sets or clears a price.
-      requireDM(member)
-      const target = scene()
-      const current = object(target.objects ?? [])
-      if (current.kind !== 'shop') throw new Invalid('เป้าหมายต้องเป็นร้านค้า')
-      if (typeof command.open === 'boolean') current.open = command.open
-      if (command.markup !== undefined) {
-        const markup = parseMarkup(command.markup)
-        if (markup) current.markup = markup
-        else delete current.markup
-      }
-      if (command.add !== undefined) {
-        if (current.items.length >= shopLimits.items) throw new Invalid('ร้านมีสินค้าได้สูงสุด ' + shopLimits.items + ' รายการ')
-        current.items.push(parseShopItem(command.add))
-      }
-      if (command.removeItem !== undefined) {
-        const item = get(current.items, command.removeItem)
-        current.items = current.items.filter(entry => entry.id !== item.id)
-      }
-      if (command.itemId !== undefined) {
-        const item = get(current.items, command.itemId)
-        if (command.price === null) delete item.price
-        else item.price = number(command.price, 0, maxCoins * 1000)
-      }
-      return {}
-    }
-    case 'buy': {
-      // 0.15: buy at the listed price, paid from the purse with change. Selling and bargaining are up to the table.
-      const target = board()
-      const shop = object(target.objects ?? [])
-      if (shop.kind !== 'shop') throw new Invalid('เป้าหมายต้องเป็นร้านค้า')
-      if (!shop.open && member.role !== 'dm') throw new Invalid('ร้านปิดอยู่')
-      const creature = actor()
-      owns(member, creature)
-      const ware = get(shop.items, command.itemId)
-      const quantity = number(command.quantity ?? 1, 1, 999)
-      const each = shopPrice(ware, shop.markup)
-      if (each === undefined) throw new Invalid('ของชิ้นนี้ยังไม่มีราคา ตกลงกับ DM ก่อน')
-      const collected = collectCoins(creature.inventory, creature.coins)
-      if (collected.inventory.length >= 100) throw new Invalid('Inventory เต็ม')
-      const left = pay(collected.coins, each * quantity)
-      if (!left) throw new Invalid('เงินไม่พอ · ต้องใช้ ' + formatCopper(each * quantity))
-      const { price: _price, ...item } = ware
-      creature.inventory = [...collected.inventory, { ...structuredClone(item), id: id(), quantity: Math.min(999, (item.quantity ?? 1) * quantity) }]
-      creature.coins = left
-      addLog(room, { kind: 'scene', sceneId: target.id, name: member.name, text: creature.name + ' ซื้อ ' + item.name +
-        (quantity > 1 ? ' ×' + quantity : '') + ' จาก ' + shop.name + ' · ' + formatCopper(each * quantity) })
-      return {}
-    }
-    case 'coins': {
-      // 0.15: the purse's owner or the DM sets the coins by hand (sold something, found a hoard, paid a bribe...).
-      const creature = actor()
-      owns(member, creature)
-      const collected = collectCoins(creature.inventory, creature.coins)
-      creature.inventory = collected.inventory
-      creature.coins = command.coins === undefined ? collected.coins : parseCoins(command.coins)
-      return {}
-    }
     case 'attackObject': {
       const target = active()
       const creature = actor()
@@ -1690,161 +1305,6 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       return saveRoll((rollType === 'check' && skill ? skill : ability) + ' ' + rollType + ' · ' + creature.name + odds.note,
         inspired(creature, d20(bonus + d20Penalty(creature), odds.advantage, odds.disadvantage)), checkOdds.autoFail ? { outcome: 'ล้มเหลวอัตโนมัติ (' + checkOdds.autoFail + ')' } : {})
     }
-    case 'castSave': {
-      const target = active()
-      const caster = actor()
-      owns(member, caster)
-      const victim = get(room.actors, command.targetId)
-      if (![caster.id, victim.id].every(key => target.tokens.some(token => token.actorId === key))) throw new Invalid('ผู้ร่ายและเป้าหมายต้องอยู่ในฉาก')
-      noteUse(target, caster.id, 'spell')
-      const ability = command.ability as typeof abilities[number]
-      if (!abilities.includes(ability)) throw new Invalid('เลือกค่าความสามารถสำหรับ Save')
-      const damage = command.formula ? text(command.formula) : undefined
-      if (damage) parseDice(damage)
-      const label = text(command.label)
-      spendSlot(caster, command.slotLevel, command.pact === true)
-      return saveRoll('Spell · ' + label + (command.slotLevel ? ' (ช่องระดับ ' + command.slotLevel + ')' : ''), { total: caster.spellDC, faces: [], formula: ability + ' Save DC', modifier: 0 }, {
-        sceneId: target.id, sourceId: caster.id, targetId: victim.id, cast: { ability, dc: caster.spellDC, targetId: victim.id, damage, half: command.half === true }
-      })
-    }
-    case 'spellbook': {
-      const creature = actor()
-      owns(member, creature)
-      creature.spellbook = parseSpellbook(command.spellbook)
-      return {}
-    }
-    case 'cast': {
-      // 0.13: one cast from the sheet. Spends the slot and the Action (or Bonus Action / Reaction), starts
-      // Concentration, then rolls the attack, asks for saves, or heals; the dice scale with the slot or level.
-      const caster = actor()
-      owns(member, caster)
-      const spell = serverSpell(command.spellId)
-      if (!spell) throw new Invalid('ไม่พบเวทนี้ในคลัง SRD')
-      if (member.role !== 'dm' && !caster.spellbook?.some(entry => entry.id === spell.id)) throw new Invalid('เวทนี้ไม่อยู่ในชีต')
-      const fighting = room.scenes.some(item => item.combat?.order.some(entry => entry.actorId === caster.id))
-      const ritual = command.ritual === true
-      if (ritual && !spell.ritual) throw new Invalid(spell.name + ' ร่ายแบบ Ritual ไม่ได้')
-      if (ritual && fighting) throw new Invalid('ร่ายแบบ Ritual ระหว่างต่อสู้ไม่ได้')
-      const pact = command.pact === true
-      const slotLevel = spell.level === 0 || ritual ? spell.level : number(command.slotLevel ?? spell.level, 1, 9)
-      if (slotLevel < spell.level) throw new Invalid(spell.name + ' ต้องใช้ช่องเวทระดับ ' + spell.level + ' ขึ้นไป')
-      const where = command.sceneId ? active() : undefined
-      const placed = (creature: Actor) => Boolean(where?.tokens.some(token => token.actorId === creature.id))
-      // Targets: picked ones, or everyone in the drawn area (dead ones are left out).
-      let area: Area | undefined
-      let targets: Actor[]
-      if (command.area !== undefined) {
-        if (!where || !spell.area) throw new Invalid('เวทนี้ไม่ใช่เวทพื้นที่')
-        const input = record(command.area)
-        const point = (value: unknown) => { const item = record(value); return { x: number(item.x, -1000, 1000, .5), y: number(item.y, -1000, 1000, .5) } }
-        if (typeof input.kind !== 'string' || !Object.hasOwn(areaLabels, input.kind)) throw new Invalid('เลือกรูปทรงพื้นที่')
-        area = { kind: input.kind as Area['kind'], from: point(input.from), to: point(input.to) }
-        if (!validArea(area) || Math.hypot(area.from.x - area.to.x, area.from.y - area.to.y) > 200) throw new Invalid('ขนาดพื้นที่ไม่ถูกต้อง')
-        const outline = areaOutline(area)
-        targets = where.tokens.flatMap(token => {
-          const creature = get(room.actors, token.actorId)
-          return creature.life !== 'dead' && areaContains(outline, center(token, creature)) ? [creature] : []
-        })
-      } else {
-        const ids = Array.isArray(command.targetIds) ? command.targetIds : []
-        if (ids.length > 12) throw new Invalid('เลือกเป้าหมายได้สูงสุด 12 ตัว')
-        targets = [...new Set(ids)].map(key => get(room.actors, key))
-      }
-      if (spell.healing && !targets.length && !area) targets = [caster]
-      const needsTarget = Boolean(spell.attack || spell.save)
-      if (needsTarget && !area && !targets.length) throw new Invalid('เลือกเป้าหมายของ ' + spell.name)
-      if ((needsTarget || spell.damage) && targets.length) {
-        if (!where || !placed(caster)) throw new Invalid('วาง Token ของผู้ร่ายในฉากก่อน')
-        for (const creature of targets) if (!placed(creature)) throw new Invalid(creature.name + ' ไม่อยู่ในฉากนี้')
-      }
-      // Check the slot before anything happens, then spend it.
-      if (slotLevel > 0 && !ritual) spendSlot(caster, slotLevel, pact)
-      const label = spell.name + (ritual ? ' (Ritual)' : slotLevel > spell.level ? ' (ช่องระดับ ' + slotLevel + ')' : '')
-      const fight = where?.combat?.order.some(entry => entry.actorId === caster.id) ? where : room.scenes.find(item => item.combat?.order.some(entry => entry.actorId === caster.id))
-      if (fight?.combat && !ritual) {
-        if (/Bonus Action/i.test(spell.castingTime)) {
-          const use: TurnUse = { ...freshUse(), ...fight.combat.uses?.[caster.id] }
-          use.bonus++
-          fight.combat.uses = { ...fight.combat.uses, [caster.id]: use }
-        } else if (/Reaction/i.test(spell.castingTime)) {
-          fight.combat.uses = { ...fight.combat.uses, [caster.id]: { ...freshUse(), ...fight.combat.uses?.[caster.id], reaction: true } }
-        } else if (/Action/i.test(spell.castingTime)) noteUse(fight, caster.id, 'spell')
-      }
-      if (spell.concentration) concentrate(caster, spell.name)
-      const level = characterLevel(caster)
-      const damage = scaledDice(spell, spell.damage, slotLevel, level)
-      const damageKind = spell.damageType && Object.hasOwn(damageKinds, spell.damageType) ? spell.damageType as DamageKind : undefined
-      const sceneId = where?.id ?? sceneOf(room, caster.id)
-      addLog(room, { kind: 'combat', sceneId, text: caster.name + ' ร่าย ' + label + (ritual ? ' · ใช้เวลาเพิ่ม 10 นาที' : '') })
-      if (area && where) where.areaEffect = { area, kind: damageKind ?? 'force', at: Date.now() }
-      if (spell.attack && where) {
-        let receipt = {}
-        for (const victim of targets) receipt = attackRoll(where, caster, victim, { spell: true, formula: damage ?? '0', damageKind, label: spell.name })
-        return receipt
-      }
-      if (spell.save && where) {
-        let receipt = {}
-        for (const victim of targets) {
-          receipt = saveRoll('Spell · ' + label, { total: caster.spellDC, faces: [], formula: spell.save + ' Save DC', modifier: 0 }, {
-            sceneId: where.id, sourceId: caster.id, targetId: victim.id,
-            cast: { ability: spell.save, dc: caster.spellDC, targetId: victim.id, damage, half: spell.half === true, spell: spell.name,
-              ...(spell.condition ? { condition: spell.condition } : {}), ...(spell.concentration ? { concentration: true } : {}), ...(damageKind ? { damageKind } : {}) }
-          })
-        }
-        if (!targets.length) addLog(room, { kind: 'combat', sceneId, text: 'ไม่มีใครอยู่ในพื้นที่ของ ' + spell.name })
-        return receipt
-      }
-      if (spell.healing) {
-        // Healing lands at once (Q5); the caster's player may undo it.
-        const dice = scaledDice(spell, spell.healing, slotLevel, level) as string
-        const bonus = spell.healingAddsModifier ? Math.max(0, caster.spellAttack - caster.proficiency) : 0
-        let receipt = {}
-        for (const creature of targets) {
-          const result = rollDice(dice)
-          const amount = Math.max(0, result.total + bonus)
-          const before = creature.hp
-          heal(creature, amount)
-          addLog(room, { kind: 'hp', sceneId, text: creature.name + ' ฟื้น ' + (creature.hp - before) + ' HP จาก ' + spell.name })
-          receipt = saveRoll('Healing · ' + spell.name + ' · ' + creature.name, { ...result, modifier: result.modifier + bonus, total: amount, formula: dice + (bonus ? '+' + bonus : '') }, { sceneId, sourceId: caster.id, targetId: creature.id })
-        }
-        return { ...receipt, healed: targets.map(creature => creature.id) }
-      }
-      if (damage && targets.length) {
-        // Damage without an attack or save (Magic Missile): rolled for the DM to apply.
-        return saveRoll('Damage · ' + spell.name + ' · ' + targets[0].name, rollDice(damage), { sceneId, sourceId: caster.id, targetId: targets[0].id, applied: false, damageKind })
-      }
-      return {}
-    }
-    case 'spellSave': {
-      const target = active()
-      const roll = get(room.rolls, command.rollId)
-      if (!roll.cast || roll.cast.resolved || (roll.sceneId && roll.sceneId !== target.id)) throw new Conflict('คำขอ Save นี้ใช้ไม่ได้ในฉากนี้')
-      const victim = get(room.actors, roll.cast.targetId)
-      owns(member, victim)
-      if (!target.tokens.some(token => token.actorId === victim.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
-      const proficient = command.proficient === true ? victim.proficiency : 0
-      const saved = victim.savingThrows?.[roll.cast.ability]
-      const bonus = saved ? bonusForCheck(victim, saved) : modifier(victim.abilities[roll.cast.ability]) + proficient
-      const saveOdds = rollOdds(victim, 'save', roll.cast.ability)
-      const decided = chooseMode(saveOdds, chosenMode(command))
-      const result = inspired(victim, d20(bonus + d20Penalty(victim), decided.mode === 'advantage', decided.mode === 'disadvantage'))
-      const passed = !saveOdds.autoFail && result.total >= roll.cast.dc
-      roll.cast.resolved = true
-      const context = { sceneId: target.id, sourceId: roll.sourceId, targetId: victim.id }
-      // A failed save against a spell that gives a condition offers a button to apply it (never automatic, Q6).
-      const offer = !passed && roll.cast.condition && roll.sourceId
-        ? { condition: roll.cast.condition, targetId: victim.id, sourceId: roll.sourceId, label: roll.cast.spell ?? roll.cast.condition, ...(roll.cast.concentration ? { concentration: true } : {}) }
-        : undefined
-      const saveReceipt = saveRoll('Spell Save · ' + victim.name + (decided.note ? ' · ' + decided.note : ''), result,
-        { ...context, outcome: saveOdds.autoFail ? 'พลาดอัตโนมัติ (' + saveOdds.autoFail + ')' : passed ? 'ผ่าน' : 'พลาด', ...(offer ? { offer } : {}) })
-      if (roll.cast.damage && (!passed || roll.cast.half)) {
-        const damage = rollDice(roll.cast.damage)
-        return saveRoll('Spell Damage · ' + victim.name, {
-          ...damage, total: passed ? Math.floor(damage.total / 2) : damage.total
-        }, { ...context, applied: false, damageKind: roll.cast.damageKind })
-      }
-      return saveReceipt
-    }
     case 'combat': {
       requireDM(member)
       const target = active()
@@ -1852,64 +1312,6 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       if (!Array.isArray(command.participants) || !command.participants.length) throw new Invalid('เลือกผู้ร่วมต่อสู้')
       startCombat(room, target, command.participants, command.surprised)
       return {}
-    }
-    case 'encounter': {
-      // 0.15: the DM prepares an encounter (create, edit by encounterId, or remove). Players never see these.
-      requireDM(member)
-      const list = room.encounters ??= []
-      if (command.remove === true) {
-        const existing = get(list, command.encounterId)
-        room.encounters = list.filter(entry => entry.id !== existing.id)
-        return {}
-      }
-      const sceneId = command.sceneId === undefined || command.sceneId === null ? undefined : get(room.scenes, command.sceneId).id
-      const pinId = command.pinId === undefined || command.pinId === null ? undefined : text(command.pinId, 80)
-      if (pinId && !(room.worldMaps ?? []).some(map => map.pins.some(pin => pin.id === pinId))) throw new Invalid('ไม่พบหมุดบนแผนที่โลก')
-      const fields: Omit<Encounter, 'id'> = { name: text(command.name), groups: parseEncounterGroups(command.groups), ...(sceneId ? { sceneId } : {}), ...(pinId ? { pinId } : {}) }
-      if (command.encounterId !== undefined) {
-        const existing = get(list, command.encounterId)
-        delete existing.sceneId
-        delete existing.pinId
-        Object.assign(existing, fields)
-        return { encounterId: existing.id }
-      }
-      if (list.length >= encounterLimits.encounters) throw new Invalid('เก็บ Encounter ได้สูงสุด ' + encounterLimits.encounters + ' ชุด')
-      const created = { id: id(), ...fields }
-      list.push(created)
-      return { encounterId: created.id }
-    }
-    case 'placeEncounter': {
-      // 0.15: put a whole group of Manual monsters around one square, optionally starting the fight with the party there.
-      requireDM(member)
-      const target = scene()
-      const groups = command.encounterId !== undefined ? get(room.encounters ?? [], command.encounterId).groups : parseEncounterGroups(command.groups)
-      const sheets = groups.flatMap(group => {
-        const monster = serverMonster(group.monsterId)
-        if (!monster) throw new Invalid('ไม่พบ ' + group.name + ' ใน Monster Manual')
-        return Array.from({ length: group.count }, () => monsterSheet(monster))
-      })
-      if (target.tokens.length + sheets.length > 500) throw new Invalid('ฉากนี้มี Token มากเกินไป')
-      const taken = new Set<string>()
-      for (const token of target.tokens) {
-        const creature = room.actors.find(item => item.id === token.actorId)
-        const size = Math.max(1, Math.ceil(creature ? sizes[creature.size] : 1))
-        for (let dx = 0; dx < size; dx++) for (let dy = 0; dy < size; dy++) taken.add((Math.floor(token.x) + dx) + ',' + (Math.floor(token.y) + dy))
-      }
-      const spots = spreadAround({ x: number(command.x, -1000, 1000, .5), y: number(command.y, -1000, 1000, .5) }, sheets.map(sheet => sizes[sheet.size]), taken)
-      const placed = sheets.map((sheet, index) => {
-        const creature: Actor = { ...sheet, id: id(), ownerId: member.id, name: monsterName(room, sheet.name) }
-        room.actors.push(creature)
-        target.tokens = [...target.tokens, { id: id(), actorId: creature.id, x: spots[index].x, y: spots[index].y }]
-        return creature
-      })
-      const xp = groups.reduce((sum, group) => sum + xpForCr(group.cr) * group.count, 0)
-      addLog(room, { kind: 'scene', sceneId: target.id, text: 'DM วาง Encounter · ' + groups.map(group => group.name + ' ×' + group.count).join(', ') + ' (' + xp.toLocaleString('en-US') + ' XP)' })
-      if (command.start === true) {
-        if (target.id !== room.activeSceneId) throw new Conflict('เริ่มต่อสู้ได้เฉพาะฉากที่กำลังเล่น')
-        const party = target.tokens.filter(token => room.actors.find(item => item.id === token.actorId)?.kind === 'pc').map(token => token.actorId)
-        startCombat(room, target, [...party, ...placed.map(creature => creature.id)], [])
-      }
-      return { actorIds: placed.map(creature => creature.id) }
     }
     case 'endTurn': {
       // A player ends their own character's turn; the DM can end anyone's.
@@ -1943,133 +1345,6 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       if (!roll.offer) throw new Invalid('ผลทอยนี้ไม่มี Condition ให้ใส่')
       if (member.role !== 'dm') owns(member, get(room.actors, roll.offer.sourceId))
       roll.offer.dismissed = true
-      return {}
-    }
-    case 'worldMap': {
-      // 0.16, DM: add a world map, rename or share it, or remove it. The picture comes by its own upload.
-      requireDM(member)
-      const list = room.worldMaps ??= []
-      if (command.mapId === undefined) {
-        if (list.length >= worldLimits.maps) throw new Invalid('แผนที่โลกได้สูงสุด ' + worldLimits.maps + ' แผ่น')
-        const created = { id: id(), name: text(command.name, worldLimits.name), pins: [] }
-        list.push(created)
-        return { mapId: created.id }
-      }
-      const map = get(list, command.mapId)
-      if (command.remove === true) {
-        room.worldMaps = list.filter(item => item.id !== map.id)
-        if (room.presentingMap?.mapId === map.id) delete room.presentingMap
-        return {}
-      }
-      if (command.name !== undefined) map.name = text(command.name, worldLimits.name)
-      if (typeof command.shared === 'boolean') {
-        if (command.shared) map.shared = true
-        else {
-          delete map.shared
-          if (room.presentingMap?.mapId === map.id) delete room.presentingMap
-        }
-      }
-      return { mapId: map.id }
-    }
-    case 'pin': {
-      // 0.16: pins on a world map. The DM's start hidden; players pin shared maps, always in view, and change only their own.
-      const dm = member.role === 'dm'
-      const map = get(room.worldMaps ?? [], command.mapId)
-      if (!dm && !map.shared) throw new Forbidden('DM ยังไม่ได้แชร์แผนที่นี้')
-      const existing = command.pinId === undefined ? undefined : get(map.pins, command.pinId)
-      if (existing && !canEditPin(existing, member)) throw new Forbidden('แก้ได้เฉพาะหมุดของคุณ')
-      if (command.remove === true) {
-        if (!existing) throw new Invalid('ไม่พบหมุด')
-        map.pins = map.pins.filter(pin => pin.id !== existing.id)
-        return {}
-      }
-      if (!existing && map.pins.length >= worldLimits.pins) throw new Invalid('หมุดบนแผนที่ได้สูงสุด ' + worldLimits.pins + ' อัน')
-      const pin: WorldPin = existing ?? { id: id(), x: 0, y: 0, name: '', kind: 'poi', ownerId: member.id, ...(dm ? { hidden: true } : {}) }
-      if (!existing || command.x !== undefined) { pin.x = fraction(command.x); pin.y = fraction(command.y) }
-      if (!existing || command.name !== undefined) pin.name = text(command.name, worldLimits.name)
-      if (command.kind !== undefined) {
-        if (typeof command.kind !== 'string' || !Object.hasOwn(pinKinds, command.kind)) throw new Invalid('ชนิดหมุดไม่ถูกต้อง')
-        pin.kind = command.kind as PinKind
-      }
-      if (command.note !== undefined) {
-        if (command.note === '' || command.note === null) delete pin.note
-        else pin.note = text(command.note, worldLimits.note)
-      }
-      if (dm && command.sceneId !== undefined) {
-        if (command.sceneId === null) delete pin.sceneId
-        else pin.sceneId = get(room.scenes, command.sceneId).id
-      }
-      if (dm && typeof command.hidden === 'boolean') {
-        if (command.hidden) pin.hidden = true
-        else delete pin.hidden
-      }
-      if (!existing) map.pins.push(pin)
-      return { pinId: pin.id }
-    }
-    case 'partyMarker': {
-      // 0.16: anyone at the table moves the party marker on a shared map (the DM on any), or takes it off.
-      const map = get(room.worldMaps ?? [], command.mapId)
-      if (member.role !== 'dm' && !map.shared) throw new Forbidden('DM ยังไม่ได้แชร์แผนที่นี้')
-      if (command.x === null) delete map.party
-      else map.party = { x: fraction(command.x), y: fraction(command.y) }
-      return {}
-    }
-    case 'presentMap': {
-      // 0.16, DM: open a world map full screen for everyone (sharing it), or stop.
-      requireDM(member)
-      if (command.mapId === null) { delete room.presentingMap; return {} }
-      const map = get(room.worldMaps ?? [], command.mapId)
-      if (!map.image) throw new Invalid('ใส่ภาพแผนที่ก่อนนำเสนอ')
-      map.shared = true
-      room.presentingMap = { mapId: map.id, at: Date.now() }
-      return {}
-    }
-    case 'handout': {
-      // DM: write a handout (title, text, a Canva view link) for everyone or some players; edit or remove it.
-      requireDM(member)
-      const list = room.handouts ??= []
-      const existing = command.handoutId === undefined ? undefined : get(list, command.handoutId)
-      if (command.remove === true) {
-        if (!existing) throw new Invalid('ไม่พบเอกสาร')
-        room.handouts = list.filter(item => item !== existing)
-        if (room.presenting?.handoutId === existing.id) delete room.presenting
-        // The picture file stays on disk, so undo can bring the handout back whole.
-        return {}
-      }
-      if (!existing && list.length >= handoutLimits.count) throw new Invalid('เอกสารในห้องได้สูงสุด ' + handoutLimits.count + ' ชิ้น')
-      const handout: Handout = existing ?? { id: id(), title: '', recipients: 'all', at: Date.now() }
-      if (command.title !== undefined || !existing) handout.title = text(command.title, handoutLimits.title)
-      if (command.text !== undefined) {
-        if (command.text === '') delete handout.text
-        else handout.text = text(command.text, handoutLimits.text)
-      }
-      if (command.canva !== undefined) {
-        if (command.canva === '') delete handout.canva
-        else {
-          const embed = canvaEmbed(String(command.canva))
-          if ('error' in embed) throw new Invalid(embed.error)
-          handout.canva = embed.url
-        }
-      }
-      if (command.recipients !== undefined) {
-        if (command.recipients === 'all') handout.recipients = 'all'
-        else {
-          if (!Array.isArray(command.recipients) || !command.recipients.length) throw new Invalid('เลือกผู้รับอย่างน้อยหนึ่งคน')
-          const players = new Set(room.members.filter(item => item.role === 'player').map(item => item.id))
-          const ids = [...new Set(command.recipients.map(String))]
-          if (ids.some(item => !players.has(item))) throw new Invalid('ผู้รับต้องเป็นผู้เล่นในห้อง')
-          handout.recipients = ids
-        }
-      }
-      if (!existing) list.push(handout)
-      return { handoutId: handout.id }
-    }
-    case 'present': {
-      // DM: open a handout full screen for everyone who has it, or stop presenting.
-      requireDM(member)
-      if (command.handoutId === null) { delete room.presenting; return {} }
-      const handout = get(room.handouts ?? [], command.handoutId)
-      room.presenting = { handoutId: handout.id, at: Date.now() }
       return {}
     }
     case 'dmNotes': {
@@ -2201,47 +1476,6 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         addLog(room, { kind: 'combat', sceneId: sceneOf(room, creature.id), text: creature.name + ' ใช้ ' + resource.name + (used - resource.used > 1 ? ' ' + (used - resource.used) : '') + ' · เหลือ ' + (resource.max - used) + '/' + resource.max })
       }
       resource.used = used
-      return {}
-    }
-    case 'classFeature': {
-      // Rage, Second Wind and Bardic Inspiration (0.13): spend the use and the Bonus Action, then do what the class table says.
-      const creature = actor()
-      owns(member, creature)
-      const feature = command.feature as keyof typeof featureResource
-      if (!Object.hasOwn(featureResource, feature)) throw new Invalid('เลือกความสามารถของคลาส')
-      const resource = creature.resources?.find(entry => entry.name === featureResource[feature])
-      if (!resource || resource.used >= resource.max) throw new Invalid('ไม่มี ' + featureResource[feature] + ' เหลือ')
-      const friend = feature === 'bardicInspiration' ? get(room.actors, command.targetId) : undefined
-      if (friend && friend.id === creature.id) throw new Invalid('Bardic Inspiration ให้คนอื่นเท่านั้น')
-      resource.used++
-      const fight = room.scenes.find(item => item.combat?.order.some(entry => entry.actorId === creature.id))
-      if (fight?.combat) {
-        const use: TurnUse = { ...freshUse(), ...fight.combat.uses?.[creature.id] }
-        use.bonus++
-        fight.combat.uses = { ...fight.combat.uses, [creature.id]: use }
-      }
-      const sceneId = sceneOf(room, creature.id)
-      if (feature === 'rage') {
-        // Raging can't keep Concentration; it lasts 10 rounds here (the DM ends it early if the rage stops).
-        if (creature.effects?.some(effect => effect.condition === 'Concentration')) breakConcentration(room, creature, 'เข้าสู่ Rage')
-        creature.effects = [...(creature.effects ?? []).filter(effect => effect.condition !== 'Raging'),
-          { id: id(), condition: 'Raging', sourceId: creature.id, sourceLabel: 'Rage +' + rageDamage(levelIn(creature, 'Barbarian')), ends: { at: 'end', actorId: creature.id, turns: 10 } }]
-        addLog(room, { kind: 'combat', sceneId, text: creature.name + ' เข้าสู่ Rage · ต้านทาน Bludgeoning, Piercing, Slashing · ความเสียหาย +' + rageDamage(levelIn(creature, 'Barbarian')) })
-        return {}
-      }
-      if (feature === 'secondWind') {
-        const level = levelIn(creature, 'Fighter')
-        const face = die(10)
-        const before = creature.hp
-        heal(creature, face + level)
-        addLog(room, { kind: 'hp', sceneId, text: creature.name + ' ใช้ Second Wind ฟื้น ' + (creature.hp - before) + ' HP' })
-        return saveRoll('Second Wind · ' + creature.name, { formula: '1d10+' + level, faces: [face], modifier: level, total: face + level })
-      }
-      const sides = bardicDie(levelIn(creature, 'Bard'))
-      const target = friend as Actor
-      target.effects = [...(target.effects ?? []).filter(effect => effect.condition !== 'Inspired'),
-        { id: id(), condition: 'Inspired', sourceId: creature.id, sourceLabel: 'Bardic Inspiration d' + sides }]
-      addLog(room, { kind: 'combat', sceneId, text: creature.name + ' ให้ Bardic Inspiration d' + sides + ' แก่ ' + target.name })
       return {}
     }
     case 'conditions': {
@@ -2459,7 +1693,13 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       else creature.slots = value
       return {}
     }
-    default:
+    default: {
+      // 0.18: vision, shops, spells, encounters and world maps live in server/commands/.
+      for (const area of areas) {
+        const output = area(ctx)
+        if (output !== unhandled) return output
+      }
       throw new Invalid('คำสั่งไม่ถูกต้อง')
+    }
   }
 }
