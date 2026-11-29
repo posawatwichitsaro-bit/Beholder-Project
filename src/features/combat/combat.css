@@ -239,7 +239,8 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
 .token-card-saves, .token-card-skills { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; font-size: var(--bh-text-xs); }
 .token-card-saves span[data-trained] { color: var(--bh-brass-bright); font-weight: 700; }
 .token-card-skills small { color: var(--bh-text-muted); }
-.token-card-attacks { margin: 0; padding: 0; list-style: none; font-size: var(--bh-text-xs); display: grid; gap: 2px; }
+.token-card-attacks { margin: 0; padding: 0; list-style: none; font-size: var(--bh-text-xs); }
+ul.token-card-attacks { display: grid; gap: 2px; }
 .ac-control { display: grid; gap: 6px; padding: 6px 8px; border: 1px solid var(--bh-line); border-radius: var(--bh-radius-sm); }
 .ac-total { display: flex; align-items: center; gap: 6px; margin: 0; flex-wrap: wrap; }
 .ac-total small { color: var(--bh-text-muted); }

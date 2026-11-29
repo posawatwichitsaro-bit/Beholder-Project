@@ -1646,6 +1646,98 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await mira.screenshot({ path: '.data/0.14-mira-map.png' })
 })
 
+test('0.20: token card and AC badge, temporary AC, group HP, ongoing damage and music for the table', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const mira = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.20', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await dm.request.get(path)).json() as Promise<Snapshot>
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Ford', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command(dm, { type: 'activate', sceneId })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Gob A', hp: 20, maxHp: 20, ac: 13 }, x: 6, y: 2 })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Gob B', hp: 20, maxHp: 20, ac: 13 }, x: 7, y: 2 })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra', ac: 14, hp: 20, maxHp: 20 } })
+  const lyra = (await state()).actors.find(actor => actor.name === 'Lyra')!
+  await command(mira, { type: 'place', sceneId, actorId: lyra.id, role: 'character', x: 2, y: 2 })
+  const actorNamed = async (name: string) => (await state()).actors.find(actor => actor.name === name)!
+
+  await dm.goto(base + '/room/' + room.id)
+  await mira.goto(base + '/room/' + room.id)
+  const cells = async (page: Page) => {
+    const frame = (await page.locator(boardCanvas + '[data-renderer=pixi]').boundingBox())!
+    return (x: number, y: number) => ({ x: frame.x + 36 + (x + .5) * 48, y: frame.y + 36 + (y + .5) * 48 })
+  }
+  await dm.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const dmCell = await cells(dm)
+  const miraCell = await cells(mira)
+
+  // Resting the mouse on a token shows its card: the DM sees the goblin's AC, a player does not.
+  await dm.mouse.move(dmCell(6, 2).x, dmCell(6, 2).y)
+  const dmCard = dm.getByRole('complementary', { name: 'การ์ด Gob A' })
+  await dmCard.getByText('AC 13').waitFor()
+  await mira.mouse.move(miraCell(6, 2).x, miraCell(6, 2).y)
+  const miraCard = mira.getByRole('complementary', { name: 'การ์ด Gob A' })
+  await miraCard.waitFor()
+  assert.equal(await miraCard.getByText(/AC \d/).count(), 0, 'no monster AC for players')
+  await mira.mouse.move(miraCell(2, 2).x, miraCell(2, 2).y)
+  await mira.getByRole('complementary', { name: 'การ์ด Lyra' }).getByText('AC 14').waitFor()
+
+  // Mira raises Lyra's AC by 2 until her next turn from the token wheel.
+  await mira.mouse.click(miraCell(2, 2).x, miraCell(2, 2).y)
+  const wheel = mira.getByRole('toolbar', exact('คำสั่งของ Lyra'))
+  await wheel.waitFor()
+  for (let page = 0; page < 4 && !(await wheel.getByRole('button', exact('AC')).count()); page++) await wheel.getByRole('button', exact('หน้าถัดไปของคำสั่ง')).click()
+  await wheel.getByRole('button', exact('AC')).click()
+  await mira.getByRole('group', { name: 'AC ของ Lyra' }).getByRole('button', exact('AC +2')).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Lyra').effects?.some((effect: { ac?: number }) => effect.ac === 2), path)
+  await mira.getByRole('group', { name: 'AC ของ Lyra' }).getByText('AC 16').waitFor()
+  await mira.keyboard.press('Escape')
+
+  // The DM box-selects both goblins and takes 5 HP from each at once.
+  const from = dmCell(5.2, 1.2)
+  const to = dmCell(7.8, 2.8)
+  await dm.mouse.move(from.x, from.y)
+  await dm.mouse.down()
+  await dm.waitForTimeout(400)
+  await dm.mouse.move(to.x, to.y, { steps: 6 })
+  await dm.mouse.up()
+  const group = dm.getByRole('form', { name: 'ปรับ HP 2 ตัว' })
+  await group.getByLabel('ปรับ HP ทุกตัวที่เลือก').fill('-5')
+  await group.getByLabel('ปรับ HP ทุกตัวที่เลือก').press('Enter')
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).actors.filter((actor: { name: string; hp: number }) => actor.name.startsWith('Gob') && actor.hp === 15).length === 2, path)
+  // A click on an empty square drops the selection.
+  await dm.mouse.click(dmCell(3, 6).x, dmCell(3, 6).y)
+  await group.waitFor({ state: 'detached' })
+
+  // Ongoing damage from the wheel's conditions: Bleeding 1d4 at the start of Gob A's turn.
+  await dm.mouse.click(dmCell(6, 2).x, dmCell(6, 2).y)
+  const dmWheel = dm.getByRole('toolbar', exact('คำสั่งของ Gob A'))
+  await dmWheel.waitFor()
+  for (let page = 0; page < 4 && !(await dmWheel.getByRole('button', exact('สภาพ')).count()); page++) await dmWheel.getByRole('button', exact('หน้าถัดไปของคำสั่ง')).click()
+  await dmWheel.getByRole('button', exact('สภาพ')).click()
+  const ongoing = dm.getByRole('form', { name: 'ความเสียหายต่อเนื่องของ Gob A' })
+  await ongoing.getByRole('button', exact('ใส่')).click()
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Gob A').effects?.some((effect: { damage?: { formula: string } }) => effect.damage?.formula === '1d4'), path)
+  assert.equal((await actorNamed('Gob A')).effects!.find(effect => effect.damage)!.condition, 'Bleeding')
+  await dm.keyboard.press('Escape')
+
+  // Music: the DM uploads a song and plays it; Mira's table shows what is playing.
+  await openPanel(dm, 'เพลงประกอบ')
+  await dm.getByLabel('อัปโหลดเพลง').setInputFiles({ name: 'tavern.mp3', mimeType: 'audio/mpeg', buffer: Buffer.concat([Buffer.from('ID3'), Buffer.alloc(2048)]) })
+  await dm.getByRole('button', exact('เล่น tavern')).click()
+  await waitInPage(dm, async url => Boolean((await (await fetch(url)).json()).music?.playing), path)
+  await mira.getByRole('group', { name: 'เพลงที่เล่นอยู่' }).getByText('tavern').waitFor()
+})
+
 /** 0.20: every picture upload asks for its size first; keep the default 100 %. */
 async function confirmImageScale(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })

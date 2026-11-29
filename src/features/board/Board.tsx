@@ -368,7 +368,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       const delta = draft?.tokenIds.includes(token.id) ? draft.delta : undefined
       const actor = creature(token)
       const affected = Boolean(outline && areaContains(outline, { x: token.x + span(token) / 2, y: token.y + span(token) / 2 }))
-      const conditions = actor ? rankConditions(activeConditions(actor)) : []
+      // AC changes show on the AC shield, not as another icon.
+      const conditions = actor ? rankConditions(activeConditions(actor)).filter(item => item.name !== 'AC') : []
       const waiting = actor?.effects?.some(effect => effect.pending)
       // 0.20: the most limiting conditions as an icon ring (4 on a large token, 2 small, 1 far out), then "+N".
       const across = gridCell * detailZoom * span(token)
