@@ -497,6 +497,8 @@ export class PixiBoard {
     if (outcome === 'critical') this.quakeAt = arrive
     if (outcome === 'miss') this.effects.float(to, miss === 'parry' ? 'ปัด!' : 'หลบ!', '#e8eef2', scale, ranged ? 450 : 200)
     if (outcome === 'critical') this.effects.float(to, 'คริติคอล!', '#ffd36a', scale, ranged ? 450 : 200, true)
+    // 0.22: a plain hit says so too (the pacing shows hit or miss before the damage).
+    if (outcome === 'hit') this.effects.float(to, 'โดน!', '#ff8a7a', scale, ranged ? 450 : 200)
   }
 
   /** A number or word over a token (HP changes: "−7" in red, "+5" in green). */

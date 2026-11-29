@@ -1,3 +1,4 @@
+import { currentPace, shownHp, useHpHold } from '../../state/pacing.ts'
 import { TransformControls, TransformHandles } from './TransformHandles.tsx'
 import type { Shape } from './TransformHandles.tsx'
 import { hiddenLayer, isLocked, layerOf, layers } from '../../../shared/layers.ts'
@@ -257,11 +258,40 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   useEffect(() => {
     if (!seenRolls.current) { seenRolls.current = new Set(room.rolls.map(roll => roll.id)); return }
     const fresh = newStrikes(room.rolls, scene.tokens, scene.id, seenRolls.current, Date.now(), span)
+    // 0.22: the strike lands once the d20 has settled (the pace setting), not the moment the server answers.
+    const { strike: wait } = currentPace()
     for (const strike of fresh) {
-      pixi.current?.strike(strike.from, strike.to, strike.ranged, strike.outcome, strike.miss)
-      if (usePrefs.getState().sound) playStrikeSound(strike.outcome, strike.miss, strike.ranged)
+      setTimeout(() => {
+        pixi.current?.strike(strike.from, strike.to, strike.ranged, strike.outcome, strike.miss)
+        if (usePrefs.getState().sound) playStrikeSound(strike.outcome, strike.miss, strike.ranged)
+      }, wait)
     }
   }, [room.rolls])
+  // 0.22: damage waits for its moment: the HP shown keeps its old value and the number pops later.
+  const damageSeen = useRef<Map<string, number> | undefined>(undefined)
+  const [damageTick, setDamageTick] = useState(0)
+  const holds = useHpHold(state => state.holds)
+  useHpHold(state => state.tick)
+  const lastShown = useRef<Map<string, number>>(new Map())
+  useEffect(() => {
+    const events = scene.damageEvents ?? []
+    if (!damageSeen.current) { damageSeen.current = new Map(events.map(event => [event.id, 0])); return }
+    const { damage: wait } = currentPace()
+    for (const event of events) {
+      if (damageSeen.current.has(event.id)) continue
+      const show = Date.now() + wait
+      damageSeen.current.set(event.id, show)
+      const before = lastShown.current.get(event.actorId)
+      if (wait && before !== undefined) useHpHold.getState().hold(event.actorId, before, show)
+      setTimeout(() => {
+        setDamageTick(tick => tick + 1)
+        const token = scene.tokens.find(item => item.actorId === event.actorId)
+        const creature = room.publicActors.find(actor => actor.id === event.actorId)
+        if (token && creature && creature.hp === 0 && !usePrefs.getState().reduceMotion) pixi.current?.floatOver(token.id, '☠', '#e8e0d0')
+      }, wait)
+    }
+  }, [scene.damageEvents])
+  useEffect(() => { for (const actor of room.publicActors) lastShown.current.set(actor.id, shownHp(actor.id, actor.hp, holds)) })
   // 0.18: healing pops up over the token for everyone ("+5" in green). The first snapshot only sets the baseline.
   const lastHp = useRef<Map<string, number> | undefined>(undefined)
   useEffect(() => {
@@ -412,7 +442,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         ring: affected || targetId === token.actorId ? '#ff9e88' : group.includes(token.id) ? '#9fc4f0' : current === token.actorId ? '#ffd08a' : selected === token.actorId ? '#e0b878' : tokenColor(index),
         ringWidth: highlighted ? 4 : 2, current: current === token.actorId, main: mainTokenId === token.id,
         faint: veiled || Boolean(actor && hasCondition(actor, 'Invisible')),
-        hp: actor ? { hp: actor.hp, maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
+        hp: actor ? { hp: shownHp(actor.id, actor.hp, holds), maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
         ac: armor !== undefined && actor ? { value: armor, changed: armor > actor.ac! ? 1 : armor < actor.ac! ? -1 : 0 } : undefined,
         look: (() => {
           const draftHere = shapeDraft?.id === token.id ? shapeDraft : undefined
@@ -426,7 +456,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     board.setTokens(tokens, new Set(draft?.tokenIds ?? []))
     const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture), ...tokens.flatMap(item => item.marks.map(mark => mark.image))].filter((item): item is HTMLImageElement => Boolean(item)))
     board.prune(inUse)
-  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
+  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, holds, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
   useEffect(() => {
     if (!ready) return
     const areas = outline ? [{ shape: outline, color: '#ffb384' }] : []
@@ -909,6 +939,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     return () => window.removeEventListener('keydown', keydown)
   })
 
+  void damageTick
   return <section className="board">
     <canvas ref={canvas} className={'board-canvas' + (areaKind || calibrate ? ' drawing-aoe' : '') + (panning ? ' panning' : '') + (tool === 'measure' ? ' measuring' : '')}
       tabIndex={0} aria-label="กระดานแผนที่" data-camera={Math.round(camera.x) + ',' + Math.round(camera.y)} data-zoom={zoom}
@@ -943,7 +974,11 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         event.preventDefault()
         drop(payload, cell(pointer(event)))
       }} />
-    {(scene.damageEvents ?? []).filter(event => Date.now() - event.at < 2400).map(event => {
+    {(scene.damageEvents ?? []).filter(event => {
+      // Shown from its paced moment for 2.4 s (events from before this board opened are not replayed).
+      const from = damageSeen.current?.get(event.id)
+      return from !== undefined && from > 0 && Date.now() >= from && Date.now() - from < 2400
+    }).map(event => {
       const token = scene.tokens.find(item => item.actorId === event.actorId)
       if (!token) return null
       const position = pixel({ x: token.x + span(token) / 2, y: token.y })
