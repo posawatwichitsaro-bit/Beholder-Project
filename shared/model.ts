@@ -99,6 +99,10 @@ export type Effect = {
   pending?: { ability: Ability; dc: number; reason: 'repeat' | 'concentration' }
   /** Only the DM sees it. */
   hidden?: boolean
+  /** 0.20: damage rolled and taken at the start or end of the creature's own turn (Bleeding, Burning…). */
+  damage?: { formula: string; kind: DamageKind; at: 'start' | 'end' }
+  /** 0.20: a change to AC while it lasts (Shield +5, Shield of Faith +2, a penalty as a negative number). */
+  ac?: number
 }
 export type HitDie = 'd6' | 'd8' | 'd10' | 'd12'
 /** What a Short Rest gives back: all uses, one use, or nothing (Long Rest only). */
@@ -262,7 +266,7 @@ export type Room = {
 }
 export type Snapshot = Omit<Room, 'invite' | 'dmInvite' | 'actors' | 'members'> & {
   me: Member; members: Member[]; invite?: string; dmInvite?: string; actors: Actor[]
-  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean })[]
+  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number })[]
   combatQueue?: Roll[]
 }
 export function blankSheet(kind: Sheet['kind'] = 'pc'): Sheet {

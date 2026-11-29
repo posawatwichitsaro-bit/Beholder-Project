@@ -416,7 +416,7 @@ test('DM reorders scene cards, lines the grid up on the map and tidies up in the
   // Calibrate the grid by drawing a box over the map.
   await card('Hall').locator('.scene-item').click()
   assert.ok(await page.getByRole('button', exact('ปรับ Grid บนภาพ')).isDisabled(), 'calibration needs a map')
-  const upload = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/map'))
+  const upload = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/map'))
   await page.getByLabel('อัปโหลดแผนที่').setInputFiles({
     name: 'hall.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP9sAAAAASUVORK5CYII=', 'base64')
@@ -1639,7 +1639,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   const bytes = await mine.body()
   assert.ok(await pixel(bytes, 2.5 * 48, 3.5 * 48) > 240, 'her room is on her map')
   assert.ok(await pixel(bytes, 11.5 * 48, 3.5 * 48) < 20, 'behind the shut door is black')
-  assert.equal((await dm.request.get(path + '/maps/' + mapId)).headers()['content-type'], 'image/png')
+  assert.equal((await dm.request.get(path + '/maps/' + mapId)).headers()['content-type'], 'image/webp')
   // Her board fetched the cut copy too.
   await waitInPage(mira, async id => performance.getEntriesByType('resource').some(entry => entry.name.includes('/maps/' + id + '?seen=')), mapId, 15000)
   await mira.waitForTimeout(500)
@@ -2019,7 +2019,7 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   assert.equal(playerBoard?.height, one.viewportSize()!.height - 58)
   await openPanel(two, 'ฉากและแผนที่')
   assert.equal(await two.locator('.scene-item').count(), 1)
-  const upload = dm.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/map'))
+  const upload = dm.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/map'))
   await dm.locator('input[type=file]').setInputFiles({
     name: 'test-map.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP9sAAAAASUVORK5CYII=', 'base64')
