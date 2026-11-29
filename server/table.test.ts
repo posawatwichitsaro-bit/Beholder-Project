@@ -198,7 +198,8 @@ test('DM and two players share scenes, dice, combat and reconnect state', { time
     assert.equal(restored.scenes[0].combat?.round, 2)
     const savedImage = await fetch(path + '/maps/' + mapId, { headers: { Cookie: player } })
     assert.equal(savedImage.status, 200)
-    assert.deepEqual(Buffer.from(await savedImage.arrayBuffer()), image)
+    // 0.20: maps are stored re-encoded as WebP.
+    assert.equal(Buffer.from(await savedImage.arrayBuffer()).toString('ascii', 8, 12), 'WEBP')
     await checkLibrary()
   }
 })

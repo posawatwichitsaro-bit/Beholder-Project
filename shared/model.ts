@@ -255,6 +255,8 @@ export type Room = {
   encounters?: Encounter[]
   /** World maps (0.16, shared/worldMaps.ts); players get only shared ones and their visible pins. */
   worldMaps?: WorldMap[]
+  /** Background music (0.20): the DM's songs, and what plays for everyone (`startedAt` in ms; the clients work out the position). */
+  music?: RoomMusic
   /** A world map the DM has open full screen for everyone. */
   presentingMap?: PresentingMap
 }
@@ -271,4 +273,11 @@ export function blankSheet(kind: Sheet['kind'] = 'pc'): Sheet {
     initiative: 0, attack: 0, damage: '1d6', spellAttack: 0, spellDC: 10,
     spells: '', slots: '', conditions: '', successes: 0, failures: 0, life: 'active'
   }
+}
+
+/** A room's songs and what is playing (0.20). */
+export type MusicTrack = { id: string; name: string; mime: string }
+export type RoomMusic = {
+  tracks: MusicTrack[]
+  playing?: { trackId: string; startedAt: number; loop: boolean }
 }

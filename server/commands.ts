@@ -33,6 +33,7 @@ import { shopCommand, parseShopItem, parseMarkup, parseCoins } from './commands/
 import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
+import { musicCommand } from './commands/music.ts'
 
 // Kept for older importers (app, account, tests).
 export { Forbidden, Conflict, text, addLog, breakConcentration } from './commandKit.ts'
@@ -385,6 +386,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
     rolls: rolls.slice(-40),
     log: visibleLog(room, me).slice(-80).map(entry => unseen.length ? { ...entry, text: mask(entry.text) } : entry),
     settings: room.settings,
+    music: room.music,
     // 0.19: Cutscenes are the DM's. A player gets only the one being presented.
     handouts: dm ? room.handouts : room.handouts?.filter(item => item.id === room.presenting?.handoutId),
     presenting: room.presenting && room.handouts?.some(item => item.id === room.presenting!.handoutId) ? room.presenting : undefined,
@@ -709,7 +711,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
-const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand]
+const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand]
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
   const ctx = makeContext(room, member, command, clipboard)

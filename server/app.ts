@@ -18,6 +18,8 @@ import { maskedMap } from './mapMask.ts'
 import { createAuthThrottle } from './authThrottle.ts'
 import { accountRoutes } from './account.ts'
 import { accountCookie, activeProfile, profileSecret } from './profiles.ts'
+import { adoptStoredFiles, encodeImage, fileRoutes, ownerKey, saveFile } from './files.ts'
+import type { FileKind } from '../shared/storage.ts'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hash = (secret: string) => createHash('sha256').update(secret).digest('hex')
@@ -25,6 +27,12 @@ const cookieName = 'beholder_seat'
 const clipboardCookie = 'beholder_board_clipboard'
 const secretFrom = (cookie = '') => cookie.split(';').map(value => value.trim()).find(value => value.startsWith(cookieName + '='))?.slice(cookieName.length + 1)
 
+/** MP3 (an ID3 tag or a frame sync) or Ogg by their first bytes, else ''. */
+function audioType(bytes: Buffer) {
+  if (bytes.toString('ascii', 0, 4) === 'OggS') return 'audio/ogg'
+  if (bytes.toString('ascii', 0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) return 'audio/mpeg'
+  return ''
+}
 /** PNG, JPEG or WebP by their first bytes, else ''. */
 function imageType(bytes: Buffer) {
   return bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ? 'image/png'
@@ -35,6 +43,7 @@ function imageType(bytes: Buffer) {
 export async function createApp(database: Database, assetDirectory: string) {
   const assets = resolve(assetDirectory)
   await mkdir(assets, { recursive: true })
+  await adoptStoredFiles(database, assets)
   const app = express()
   app.disable('x-powered-by')
   const server = createServer(app)
@@ -133,6 +142,17 @@ export async function createApp(database: Database, assetDirectory: string) {
   app.use(express.json({ limit: '128kb' }))
   app.use('/api/account', accountRoutes(database, renameMembers, closeAccountSockets, allowAttempt))
   app.use('/api/library', libraryRoutes(database, allowAttempt))
+  // 0.20: "พื้นที่ของฉัน" and the Token library. Re-compressing a room's picture swaps its id in that room.
+  app.use('/api/files', fileRoutes(database, assets, async (roomId, from, to) => {
+    const room = await database.transaction(async query => {
+      const room = await roomBy(query, roomId, true)
+      const next = JSON.parse(JSON.stringify(room).split(from).join(to)) as Room
+      Object.assign(room, next)
+      await save(query, room)
+      return room
+    })
+    publish(room)
+  }))
   // The lobby's "my tables": every room this account holds a seat in, most recently played first.
   app.get('/api/account/rooms', async (req, res) => {
     const account = await activeProfile(database.query, accountCookie, req.headers.cookie)
@@ -270,32 +290,40 @@ export async function createApp(database: Database, assetDirectory: string) {
     if (result.room) publish(result.room)
     res.json(result.receipt)
   })
-  app.put('/api/rooms/:id/scenes/:sceneId/map', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
-    const id = await memberId(database.query, req.params.id, req.headers.cookie)
-    const initial = await roomBy(database.query, req.params.id)
-    if (memberOf(initial, id).role !== 'dm') throw new Forbidden('สงวนให้ DM')
+  /**
+   * 0.20: a DM picture upload. Re-encoded as WebP at the ?scale chosen (100 by default), counted against the
+   * uploader's quota, then put in the room by `apply`; the file goes away again if that fails.
+   */
+  async function uploadImage(req: Request, kind: FileKind, apply: (room: Room, file: { id: string; mime: string }) => void) {
+    const id = await memberId(database.query, String(req.params.id), req.headers.cookie)
+    const member = memberOf(await roomBy(database.query, String(req.params.id)), id)
+    if (member.role !== 'dm') throw new Forbidden('สงวนให้ DM')
     if (!Buffer.isBuffer(req.body)) throw new Invalid('ใช้ไฟล์ PNG, JPEG หรือ WebP')
-    const bytes = req.body
-    const mime = imageType(bytes)
+    const mime = imageType(req.body)
     if (mime !== req.headers['content-type']) throw new Invalid('ชนิดไฟล์ไม่ตรงกับข้อมูลภาพ')
-    const map = { id: randomUUID(), mime }
-    const path = resolve(assets, map.id)
-    await writeFile(path, bytes, { flag: 'wx' })
-    let room: Room
+    const image = await encodeImage(req.body, req.query.scale === undefined ? 100 : Number(req.query.scale))
+    let stored: Awaited<ReturnType<typeof saveFile>> | undefined
     try {
-      room = await database.transaction(async query => {
-        const room = await roomBy(query, req.params.id, true)
-        const scene = room.scenes.find(item => item.id === req.params.sceneId)
-        if (!scene) throw new Invalid('ไม่พบฉาก')
-        scene.map = map
+      const room = await database.transaction(async query => {
+        const room = await roomBy(query, String(req.params.id), true)
+        stored = await saveFile(query, assets, { owner: ownerKey(member), kind, roomId: room.id, name: String(req.headers['x-file-name'] ?? ''), ...image })
+        apply(room, { id: stored.id, mime: stored.mime })
         await save(query, room)
         return room
       })
+      publish(room)
+      return stored!
     } catch (error) {
-      await unlink(path).catch(() => {})
+      await stored?.remove()
       throw error
     }
-    publish(room)
+  }
+  app.put('/api/rooms/:id/scenes/:sceneId/map', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
+    const stored = await uploadImage(req, 'map', (room, file) => {
+        const scene = room.scenes.find(item => item.id === req.params.sceneId)
+        if (!scene) throw new Invalid('ไม่พบฉาก')
+        scene.map = file
+    })
     res.status(204).end()
   })
   // 0.18: a Canva short link (canva.link/…) is followed once, server side, to the design address it stands for.
@@ -315,30 +343,11 @@ export async function createApp(database: Database, assetDirectory: string) {
   })
   // Handout pictures (0.14): the DM uploads one per handout; only the DM and the handout's recipients can open it.
   app.put('/api/rooms/:id/handouts/:handoutId/image', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
-    const id = await memberId(database.query, req.params.id, req.headers.cookie)
-    const initial = await roomBy(database.query, req.params.id)
-    if (memberOf(initial, id).role !== 'dm') throw new Forbidden('สงวนให้ DM')
-    if (!Buffer.isBuffer(req.body)) throw new Invalid('ใช้ไฟล์ PNG, JPEG หรือ WebP')
-    const mime = imageType(req.body)
-    if (mime !== req.headers['content-type']) throw new Invalid('ชนิดไฟล์ไม่ตรงกับข้อมูลภาพ')
-    const image = { id: randomUUID(), mime }
-    const path = resolve(assets, image.id)
-    await writeFile(path, req.body, { flag: 'wx' })
-    let room: Room
-    try {
-      room = await database.transaction(async query => {
-        const room = await roomBy(query, req.params.id, true)
+    const stored = await uploadImage(req, 'handout', (room, file) => {
         const handout = room.handouts?.find(item => item.id === req.params.handoutId)
         if (!handout) throw new Invalid('ไม่พบ Cutscene')
-        handout.image = image
-        await save(query, room)
-        return room
-      })
-    } catch (error) {
-      await unlink(path).catch(() => {})
-      throw error
-    }
-    publish(room)
+        handout.image = file
+    })
     res.status(204).end()
   })
   app.get('/api/rooms/:id/handouts/:handoutId/image', async (req, res) => {
@@ -352,32 +361,13 @@ export async function createApp(database: Database, assetDirectory: string) {
   })
   // 0.19: Cutscene slides. The DM adds one picture per upload (in order); a player may load only the page being presented.
   app.post('/api/rooms/:id/handouts/:handoutId/slides', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
-    const id = await memberId(database.query, req.params.id, req.headers.cookie)
-    const initial = await roomBy(database.query, req.params.id)
-    if (memberOf(initial, id).role !== 'dm') throw new Forbidden('สงวนให้ DM')
-    if (!Buffer.isBuffer(req.body)) throw new Invalid('ใช้ไฟล์ PNG, JPEG หรือ WebP')
-    const mime = imageType(req.body)
-    if (mime !== req.headers['content-type']) throw new Invalid('ชนิดไฟล์ไม่ตรงกับข้อมูลภาพ')
-    const slide = { id: randomUUID(), mime }
-    const path = resolve(assets, slide.id)
-    await writeFile(path, req.body, { flag: 'wx' })
-    let room: Room
-    try {
-      room = await database.transaction(async query => {
-        const room = await roomBy(query, req.params.id, true)
+    const stored = await uploadImage(req, 'slide', (room, file) => {
         const handout = room.handouts?.find(item => item.id === req.params.handoutId)
         if (!handout) throw new Invalid('ไม่พบ Cutscene')
         if ((handout.slides?.length ?? 0) >= handoutLimits.slides) throw new Invalid('สไลด์ได้สูงสุด ' + handoutLimits.slides + ' หน้า')
-        handout.slides = [...handout.slides ?? [], slide]
-        await save(query, room)
-        return room
-      })
-    } catch (error) {
-      await unlink(path).catch(() => {})
-      throw error
-    }
-    publish(room)
-    res.status(201).json({ slideId: slide.id })
+        handout.slides = [...handout.slides ?? [], file]
+    })
+    res.status(201).json({ slideId: stored.id })
   })
   app.get('/api/rooms/:id/handouts/:handoutId/slides/:slideId', async (req, res) => {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
@@ -391,30 +381,11 @@ export async function createApp(database: Database, assetDirectory: string) {
   })
   // World map pictures (0.16): the DM uploads one per map; players can open it once the map is shared.
   app.put('/api/rooms/:id/world/:mapId/image', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '25mb' }), async (req, res) => {
-    const id = await memberId(database.query, req.params.id, req.headers.cookie)
-    const initial = await roomBy(database.query, req.params.id)
-    if (memberOf(initial, id).role !== 'dm') throw new Forbidden('สงวนให้ DM')
-    if (!Buffer.isBuffer(req.body)) throw new Invalid('ใช้ไฟล์ PNG, JPEG หรือ WebP')
-    const mime = imageType(req.body)
-    if (mime !== req.headers['content-type']) throw new Invalid('ชนิดไฟล์ไม่ตรงกับข้อมูลภาพ')
-    const image = { id: randomUUID(), mime }
-    const path = resolve(assets, image.id)
-    await writeFile(path, req.body, { flag: 'wx' })
-    let room: Room
-    try {
-      room = await database.transaction(async query => {
-        const room = await roomBy(query, req.params.id, true)
+    const stored = await uploadImage(req, 'world', (room, file) => {
         const map = room.worldMaps?.find(item => item.id === req.params.mapId)
         if (!map) throw new Invalid('ไม่พบแผนที่')
-        map.image = image
-        await save(query, room)
-        return room
-      })
-    } catch (error) {
-      await unlink(path).catch(() => {})
-      throw error
-    }
-    publish(room)
+        map.image = file
+    })
     res.status(204).end()
   })
   app.get('/api/rooms/:id/world/:mapId/image', async (req, res) => {
@@ -424,6 +395,41 @@ export async function createApp(database: Database, assetDirectory: string) {
     const map = room.worldMaps?.find(item => item.id === req.params.mapId)
     if (!map?.image || !worldMapFor(map, member)) throw new Forbidden('ไม่สามารถเปิดภาพนี้ได้')
     res.type(map.image.mime).set('Cache-Control', 'private, max-age=3600').sendFile(map.image.id, { root: assets })
+  })
+  // 0.20: songs. The DM uploads MP3 or Ogg (20 MB each, counted against their quota); every member may play them.
+  app.post('/api/rooms/:id/music', express.raw({ type: ['audio/mpeg', 'audio/ogg', 'audio/mp3'], limit: '20mb' }), async (req, res) => {
+    const id = await memberId(database.query, req.params.id, req.headers.cookie)
+    const member = memberOf(await roomBy(database.query, req.params.id), id)
+    if (member.role !== 'dm') throw new Forbidden('สงวนให้ DM')
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Invalid('ใช้ไฟล์ MP3 หรือ Ogg ไม่เกิน 20 MB')
+    const mime = audioType(req.body)
+    if (!mime) throw new Invalid('ไฟล์นี้ไม่ใช่ MP3 หรือ Ogg')
+    const name = decodeURIComponent(String(req.headers['x-file-name'] ?? 'เพลง')).replace(/\.[a-z0-9]+$/i, '').slice(0, 80) || 'เพลง'
+    let stored: Awaited<ReturnType<typeof saveFile>> | undefined
+    try {
+      const room = await database.transaction(async query => {
+        const room = await roomBy(query, req.params.id, true)
+        const music = room.music ??= { tracks: [] }
+        if (music.tracks.length >= 50) throw new Invalid('เพลย์ลิสต์ได้สูงสุด 50 เพลง')
+        stored = await saveFile(query, assets, { owner: ownerKey(member), kind: 'music', roomId: room.id, name, bytes: req.body, mime })
+        music.tracks.push({ id: stored.id, name, mime })
+        await save(query, room)
+        return room
+      })
+      publish(room)
+      res.status(201).json({ trackId: stored!.id })
+    } catch (error) {
+      await stored?.remove()
+      throw error
+    }
+  })
+  app.get('/api/rooms/:id/music/:trackId', async (req, res) => {
+    const id = await memberId(database.query, req.params.id, req.headers.cookie)
+    const room = await roomBy(database.query, req.params.id)
+    memberOf(room, id)
+    const track = room.music?.tracks.find(item => item.id === req.params.trackId)
+    if (!track) throw new Forbidden('ไม่พบเพลงนี้')
+    res.type(track.mime).set('Cache-Control', 'private, max-age=86400').sendFile(track.id, { root: assets })
   })
   app.get('/api/rooms/:id/maps/:assetId', async (req, res) => {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
