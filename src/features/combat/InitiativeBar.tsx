@@ -1,3 +1,4 @@
+import { shownHp, useHpHold } from '../../state/pacing.ts'
 import { feetMoved, speedNow } from '../../../shared/movement.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -43,6 +44,9 @@ export function InitiativeBar({ scene, room, focus, send }: {
   const next = nextLivingTurn(fight, id => room.publicActors.find(actor => actor.id === id)?.hp === 0 &&
     room.publicActors.find(actor => actor.id === id)?.kind === 'monster')
   const owned = new Set(room.actors.map(actor => actor.id))
+  // 0.22: HP waits for the paced damage moment, like the board.
+  const holds = useHpHold(state => state.holds)
+  useHpHold(state => state.tick)
   const playing = fight.order[fight.turn]?.actorId
   const playingSheet = dm ? room.actors.find(actor => actor.id === playing) : undefined
   const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedNow(playingSheet, room.settings?.encumbrance !== false) } : undefined
@@ -78,7 +82,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
             title={actor.name + ' · Initiative ' + initiative + ' · HP ' + actor.hp + '/' + actor.maxHp}>
             <span className="initiative-tag" aria-hidden="true">{active ? 'กำลังเล่น' : upNext ? 'ถัดไป' : ''}</span>
             <span className="initiative-portrait" aria-hidden="true">{actor.portrait ? <img src={actor.portrait} alt="" /> : tokenInitials(actor.name)}</span>
-            <HpBar hp={actor.hp} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} />
+            <HpBar hp={shownHp(actor.id, actor.hp, holds)} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} />
             <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}{layerHidden && <small className="initiative-unseen"> · ซ่อน (DM)</small>}</span>
             {/* 0.20: the DM sees how far the creature in play has moved (players get only their own sheets). */}
             {active && moved && <small className={'initiative-moved' + (moved.used > moved.speed ? ' over' : '')}>เดินแล้ว {moved.used}/{moved.speed} ฟุต</small>}

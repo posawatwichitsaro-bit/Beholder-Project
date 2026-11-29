@@ -149,3 +149,17 @@
   position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); z-index: 6;
   padding: 6px 10px; border-radius: var(--bh-radius-pill); background: var(--bh-surface); border: 1px solid var(--bh-line-strong); color: var(--bh-text);
 }
+
+/* 0.22: Canva-style handles around the picked piece */
+.transform-handles { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.transform-frame { position: absolute; border: 1.5px dashed var(--bh-brass-bright); border-radius: 4px; pointer-events: none; }
+.transform-handle, .transform-rotate { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none; }
+.transform-handle.corner { width: 12px; height: 12px; border-radius: 3px; background: #fbefd8; border: 2px solid var(--bh-brass); cursor: nwse-resize; }
+.transform-handle[data-handle=ne], .transform-handle[data-handle=sw] { cursor: nesw-resize; }
+.transform-handle.edge { width: 10px; height: 10px; border-radius: 50%; background: #fbefd8; border: 2px solid var(--bh-brass); }
+.transform-handle[data-handle=n], .transform-handle[data-handle=s] { cursor: ns-resize; }
+.transform-handle[data-handle=e], .transform-handle[data-handle=w] { cursor: ew-resize; }
+.transform-rotate { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #fbefd8; color: #2a1f18; border: 2px solid var(--bh-brass); cursor: grab; }
+.transform-label { position: absolute; transform: translate(-50%, -100%); padding: 2px 8px; border-radius: var(--bh-radius-pill); background: var(--bh-ink-strong, #150e0b); color: #fbefd8; font: 700 12px var(--bh-font-body); pointer-events: none; white-space: nowrap; }
+.transform-controls { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: var(--bh-text-xs); }
+.transform-controls input { width: 44px; }

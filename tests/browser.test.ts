@@ -1,3 +1,4 @@
+import { appVersion } from '../shared/version.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -33,12 +34,12 @@ async function waitInPage<A>(page: Page, check: (arg: A) => Promise<unknown>, ar
  */
 async function seat(browser: Browser, options?: Parameters<Browser['newPage']>[0]) {
   const page = await browser.newPage(options)
-  await page.addInitScript(() => {
+  await page.addInitScript(version => {
     try {
       const stored = JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}') ?? {}
-      localStorage.setItem('beholder.prefs', JSON.stringify({ ...stored, tourSeen: { dm: true, player: true } }))
+      localStorage.setItem('beholder.prefs', JSON.stringify({ ...stored, tourSeen: { dm: true, player: true }, seenNews: version }))
     } catch { /* storage blocked: the tour shows, and Esc closes it */ }
-  })
+  }, appVersion)
   return page
 }
 
@@ -526,7 +527,7 @@ test('first visit shows the role tour once; display settings stay on this device
   await openPanel(page, 'ตั้งค่าการแสดงผล')
   await page.getByRole('button', exact('เริ่มทัวร์แนะนำอีกครั้ง')).click()
   await page.getByRole('heading', exact('ยินดีต้อนรับสู่โต๊ะของคุณ')).waitFor()
-  for (let step = 0; step < 5; step++) await page.getByRole('button', exact('ถัดไป')).click()
+  for (let step = 0; step < 7; step++) await page.getByRole('button', exact('ถัดไป')).click()
   await page.getByRole('button', exact('เริ่มเล่น')).click()
   await page.locator('.tour').waitFor({ state: 'detached' })
 })
@@ -1588,7 +1589,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await dm.getByRole('button', exact('เครื่องมือฉาก')).click()
   await tools.waitFor({ state: 'detached' })
   const slidePng = async (color: string) => (await import('sharp')).default({ create: { width: 320, height: 180, channels: 3, background: color } }).png().toBuffer()
-  await openPanel(dm, 'Cutscene')
+  await openPanel(dm, 'นำเสนอ')
   await dm.getByRole('button', exact('+ Cutscene')).click()
   const form = dm.getByRole('dialog', { name: 'Cutscene ใหม่' })
   await form.getByLabel('หัวข้อ').fill('จดหมายจากท่านเคานต์')
@@ -1604,7 +1605,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await form.waitFor({ state: 'detached' })
   await waitInPage(dm, async url => (await (await fetch(url)).json()).handouts?.[0]?.slides?.length === 2, path)
   assert.equal((await state(mira)).handouts?.length ?? 0, 0, 'players get no Cutscene until it is presented')
-  assert.equal(await mira.getByRole('button', exact('Cutscene')).count(), 0, 'no Cutscene panel for players')
+  assert.equal(await mira.getByRole('button', exact('นำเสนอ')).count(), 0, 'no นำเสนอ panel for players')
   // Presenting: Mira sees page 1 full screen with the Canva frame locked; the DM turns to page 2 and she follows.
   await dm.getByRole('button', exact('นำเสนอ จดหมายจากท่านเคานต์')).click()
   const show = mira.getByRole('dialog', { name: 'DM กำลังนำเสนอ · จดหมายจากท่านเคานต์' })
@@ -1831,6 +1832,57 @@ test('0.21: a player starts from a ready-made wizard at level 5 and gets a full 
   assert.ok(sheet.spellbook!.some(entry => entry.id === 'srd-5.2.1:spell:fireball'))
   assert.ok(sheet.inventory!.some(item => item.name === 'Quarterstaff'))
   assert.match(sheet.slots, /L3 2\/2/)
+})
+
+test('0.22: rail names, the นำเสนอ panel, resizing a token by its handle with a foot label, attack pace and table status', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.22', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await dm.request.get(path)).json() as Promise<Snapshot>
+  const command = async (body: Record<string, unknown>) => {
+    const response = await dm.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command({ type: 'scene', name: 'Keep', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command({ type: 'activate', sceneId })
+  await command({ type: 'place', sceneId, kind: 'pc', sheet: { ...blankSheet(), name: 'Bram' }, x: 4, y: 3 })
+  await dm.goto(base + '/room/' + room.id)
+
+  // Names next to the rail icons; แผนที่โลก and นำเสนอ are easy to find.
+  const rail = dm.getByRole('navigation', { name: 'ระบบในห้อง' })
+  await rail.locator('.hud-rail-name', { hasText: 'แผนที่โลก' }).waitFor()
+  await rail.locator('.hud-rail-name', { hasText: 'นำเสนอ' }).waitFor()
+  await openPanel(dm, 'นำเสนอ')
+  await dm.locator('.handouts-lead').waitFor()
+
+  // Pick Bram and drag the corner handle out: the label counts whole feet, and the token keeps its rules size.
+  const canvas = dm.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  const frame = (await canvas.boundingBox())!
+  await dm.mouse.click(frame.x + 36 + 4.5 * 48, frame.y + 36 + 3.5 * 48)
+  const handle = dm.locator('.transform-handle[data-handle=se]')
+  await handle.waitFor()
+  const box = (await handle.boundingBox())!
+  await dm.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await dm.mouse.down()
+  await dm.mouse.move(box.x + box.width / 2 + 24, box.y + box.height / 2 + 24, { steps: 6 })
+  await dm.locator('.transform-label').filter({ hasText: /^\d+ ฟุต$/ }).waitFor()
+  await dm.mouse.up()
+  await waitInPage(dm, async url => ((await (await fetch(url)).json()).scenes[0].tokens[0].size ?? 0) > 5, path)
+  const after = await state()
+  assert.ok(Number.isInteger(after.scenes[0].tokens[0].size))
+  assert.equal(after.actors[0].size, 'Medium', 'rules unchanged')
+
+  // Attack pace and table status live in the display settings.
+  await openPanel(dm, 'ตั้งค่าการแสดงผล')
+  await dm.getByLabel('จังหวะการโจมตี').selectOption('slow')
+  assert.equal(await dm.evaluate(() => JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}').attackPace), 'slow')
+  const status = dm.locator('.table-status')
+  await status.getByText(/คำสั่งใน 30 นาทีล่าสุด/).waitFor()
+  await dm.locator('.hud-ping').waitFor()
 })
 
 /** 0.20: every picture upload asks for its size first; keep the default 100 %. */

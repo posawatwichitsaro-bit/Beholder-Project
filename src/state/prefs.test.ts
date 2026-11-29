@@ -10,7 +10,7 @@ test('missing or broken storage gives the defaults', () => {
 
 test('stored settings are kept, and out-of-range or wrong-typed values fall back', () => {
   assert.deepEqual(readPrefs(JSON.stringify({ sound: false, uiScale: 1.1, reduceMotion: true, showGrid: false, tourSeen: { dm: true }, layout: { 'dice-tray': { x: -40, y: 12.4 } } })),
-    { sound: false, uiScale: 1.1, reduceMotion: true, showGrid: false, dice3d: true, tourSeen: { dm: true, player: false }, layout: { 'dice-tray': { x: -40, y: 12 } } })
+    { sound: false, uiScale: 1.1, reduceMotion: true, showGrid: false, dice3d: true, railLabels: true, attackPace: 'normal', seenNews: '', tourSeen: { dm: true, player: false }, layout: { 'dice-tray': { x: -40, y: 12 } } })
   assert.deepEqual(readPrefs(JSON.stringify({ layout: { 'dock': { x: 1e9, y: 0 }, 'BAD id!': { x: 1, y: 1 }, 'board-tools': { x: 'a', y: 1 } } })).layout, {}, 'bad offsets are dropped')
   const odd = readPrefs(JSON.stringify({ sound: 'no', uiScale: 3, showGrid: 1, tourSeen: 'yes' }))
   assert.equal(odd.sound, true)
@@ -18,6 +18,9 @@ test('stored settings are kept, and out-of-range or wrong-typed values fall back
   assert.equal(odd.showGrid, true)
   assert.deepEqual(odd.tourSeen, { dm: false, player: false })
   assert.equal(readPrefs(JSON.stringify({ uiScale: 0.5 })).uiScale, 0.9)
+  // 0.22: attack pace falls back to normal; rail labels stay a flag.
+  assert.equal(readPrefs(JSON.stringify({ attackPace: 'warp', railLabels: false })).attackPace, 'normal')
+  assert.equal(readPrefs(JSON.stringify({ railLabels: false })).railLabels, false)
 })
 
 test('settings saved before step 9 (sound only) still load', () => {

@@ -27,7 +27,7 @@ const browser = await chromium.launch({
 const ratio = Number(process.env.BEHOLDER_PERF_DPR ?? 1)
 const viewport = ratio > 1 ? { width: 1366, height: 1024 } : { width: 1280, height: 800 }
 const page = await browser.newPage({ viewport, deviceScaleFactor: ratio })
-await page.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true } })))
+await page.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true }, seenNews: 'all' })))
 
 const room: Snapshot = await (await page.request.post(base + '/api/rooms', { data: { name: 'Perf board', member: 'DM' } })).json()
 const path = base + '/api/rooms/' + room.id
@@ -76,7 +76,7 @@ if (process.env.BEHOLDER_PERF_VISION === '1') {
   for (const [x, y] of [[14, 4], [20, 6], [16, 14], [26, 20]]) await command({ type: 'lights', sceneId, add: { x: x + .5, y: y + .5, bright: 20, dim: 20 } })
   await command({ type: 'visionSettings', sceneId, enabled: true, ambient: 'night' })
   seatPage = await browser.newPage({ viewport, deviceScaleFactor: ratio })
-  await seatPage.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true } })))
+  await seatPage.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true }, seenNews: 'all' })))
   assert.equal((await seatPage.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Scout', role: 'player' } })).status(), 200)
   const sheet = { ...blankSheet(), name: 'Scout', characterDetails: { species: 'Dwarf' } }
   const created = await seatPage.request.post(path + '/commands', { data: { type: 'sheet', kind: 'pc', sheet, commandId: randomUUID(), revision: ((await (await seatPage.request.get(path)).json()) as Snapshot).revision } })

@@ -44,6 +44,8 @@ export type TokenLook = {
   portrait?: HTMLImageElement; monsterArt: boolean
   ring: string; ringWidth: number; current: boolean; main: boolean; faint: boolean
   hp?: HpLook; marks: MarkLook[]
+  /** 0.22: drawn size in squares (the look only), rotation in degrees and mirroring of the picture. */
+  look?: { span?: number; rotation?: number; flip?: boolean }
   /** 0.20: AC with its changes, when this viewer may know it; `changed` tints it (raised or lowered). */
   ac?: { value: number; changed: -1 | 0 | 1 }
 }
@@ -54,6 +56,8 @@ export type ObjectLook = {
   color: string; picture?: HTMLImageElement; contained: boolean; faded: boolean; selected: boolean; hp?: HpLook
   /** 0.21: drawn above the tokens (the background lifted for roofs and canopies). */
   top?: boolean
+  /** 0.22: picture rotation in degrees and mirroring. */
+  rotation?: number; flip?: boolean
   /** 0.21: on a layer players do not see; the DM sees it faded and tagged. */
   hiddenTag?: boolean
 }
@@ -246,6 +250,11 @@ export class PixiBoard {
     const view = new Container()
     const body = new Container()
     body.alpha = item.faded ? .38 : item.hiddenTag ? .45 : .92
+    // 0.22: the picture turns and mirrors around its middle; the selection frame and HP bar stay square.
+    body.pivot.set(w / 2, h / 2)
+    body.position.set(w / 2, h / 2)
+    body.rotation = (item.rotation ?? 0) * Math.PI / 180
+    if (item.flip) body.scale.x = -1
     view.addChild(body)
     if (item.contained && item.picture) body.addChild(contain(new Sprite(this.texture(item.picture)), item.picture, 2, 2, Math.max(1, w - 4), Math.max(1, h - 4)))
     else {
@@ -337,16 +346,29 @@ export class PixiBoard {
   }
 
   private drawToken(item: TokenLook) {
-    const width = this.grid.cell * item.span
+    // 0.22: the drawn size may differ from the footprint; it grows from the footprint's centre.
+    const span = item.look?.span ?? item.span
+    const width = this.grid.cell * span
     const radius = width * .42
     const c = width / 2
     const zoom = this.detail
+    const outer = new Container()
     const view = new Container()
-    view.label = String(item.span)
-    view.alpha = item.faint ? .42 : 1
+    const shift = (this.grid.cell * item.span - width) / 2
+    view.position.set(shift, shift)
+    outer.addChild(view)
+    outer.label = String(item.span)
+    outer.alpha = item.faint ? .42 : 1
+    // The picture and its ring turn and mirror; the HP bar, marks and AC stay upright.
+    const body = new Container()
+    body.pivot.set(c, c)
+    body.position.set(c, c)
+    body.rotation = (item.look?.rotation ?? 0) * Math.PI / 180
+    if (item.look?.flip) body.scale.x = -1
+    view.addChild(body)
     const ready = item.portrait && item.portrait.complete && item.portrait.naturalWidth
-    if (ready && item.monsterArt) view.addChild(contain(new Sprite(this.texture(item.portrait!)), item.portrait!, 0, 0, width, width))
-    else view.addChild(new Graphics().circle(c, c, radius).fill('#2a1f18'))
+    if (ready && item.monsterArt) body.addChild(contain(new Sprite(this.texture(item.portrait!)), item.portrait!, 0, 0, width, width))
+    else body.addChild(new Graphics().circle(c, c, radius).fill('#2a1f18'))
     if (ready && !item.monsterArt) {
       const image = item.portrait!
       const sprite = new Sprite(this.texture(image))
@@ -356,9 +378,9 @@ export class PixiBoard {
       sprite.position.set(c - image.naturalWidth * scale / 2, c - image.naturalHeight * scale / 2)
       const mask = new Graphics().circle(c, c, radius).fill('#fff')
       sprite.mask = mask
-      view.addChild(sprite, mask)
+      body.addChild(sprite, mask)
     }
-    view.addChild(new Graphics().circle(c, c, radius).stroke({ width: item.ringWidth / zoom, color: item.ring }))
+    body.addChild(new Graphics().circle(c, c, radius).stroke({ width: item.ringWidth / zoom, color: item.ring }))
     if (item.current) {
       const glow = new Graphics()
       for (const [extra, alpha] of [[9, .12], [7, .22], [5, .6]] as const) glow.circle(c, c, radius + extra / zoom).stroke({ width: 3 / zoom, color: '#ff8a3d', alpha })
@@ -369,7 +391,7 @@ export class PixiBoard {
       const initials = new Text({ text: item.initials, style: { fontFamily: serif, fontWeight: '700', fontSize: Math.max(7 / zoom, Math.min(width / 3, 25 / zoom)), fill: '#fbefd8' }, resolution: this.textResolution })
       initials.anchor.set(.5)
       initials.position.set(c, c)
-      view.addChild(initials)
+      body.addChild(initials)
     }
     if (item.hp && width * zoom >= 16) view.addChild(hpBar(c - radius, c + radius - 4 / zoom, 2 * radius, item.hp, zoom))
     if (item.marks.length && width * zoom >= 20) {
@@ -415,7 +437,7 @@ export class PixiBoard {
       text.position.set(x + size / 2, y + size * .5)
       view.addChild(text)
     }
-    return view
+    return outer
   }
 
   /** Area templates, the drop cell, the ruler (world) and selection boxes (screen). */
@@ -475,6 +497,8 @@ export class PixiBoard {
     if (outcome === 'critical') this.quakeAt = arrive
     if (outcome === 'miss') this.effects.float(to, miss === 'parry' ? 'ปัด!' : 'หลบ!', '#e8eef2', scale, ranged ? 450 : 200)
     if (outcome === 'critical') this.effects.float(to, 'คริติคอล!', '#ffd36a', scale, ranged ? 450 : 200, true)
+    // 0.22: a plain hit says so too (the pacing shows hit or miss before the damage).
+    if (outcome === 'hit') this.effects.float(to, 'โดน!', '#ff8a7a', scale, ranged ? 450 : 200)
   }
 
   /** A number or word over a token (HP changes: "−7" in red, "+5" in green). */

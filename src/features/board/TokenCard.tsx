@@ -1,3 +1,4 @@
+import { shownHp } from '../../state/pacing.ts'
 import { useState } from 'react'
 import { Footprints, HeartPulse, Shield } from 'lucide-react'
 import { abilities, damageKinds } from '../../../shared/model.ts'
@@ -34,7 +35,7 @@ export function TokenCard({ view, sheet, at, command, enter, leave }: {
     <div className="token-card-stats">
       {ac !== undefined && <button type="button" className="token-card-ac" disabled={!command} title={sheet ? acSources(sheet) : undefined}
         aria-label={'AC ' + ac + (command ? ' · ปรับ AC' : '')} onClick={() => setEditAc(open => !open)}><Shield size={13} aria-hidden="true" /> AC {ac}</button>}
-      {sheet && <span><HeartPulse size={13} aria-hidden="true" /> {sheet.hp}/{sheet.maxHp}{sheet.tempHp ? ' +' + sheet.tempHp : ''}</span>}
+      {sheet && <span><HeartPulse size={13} aria-hidden="true" /> {shownHp(sheet.id, sheet.hp)}/{sheet.maxHp}{sheet.tempHp ? ' +' + sheet.tempHp : ''}</span>}
       {sheet && <span><Footprints size={13} aria-hidden="true" /> {speedNow(sheet)} ft.</span>}
     </div>
     {editAc && sheet && command && <AcControl actor={sheet} command={command} />}

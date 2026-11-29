@@ -1,6 +1,6 @@
 import { askImageScale } from '../../ui/ImageScale.tsx'
 import { useEffect, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Pencil, Presentation, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Pencil, Presentation, Trash2, X, Earth } from 'lucide-react'
 import type { Snapshot } from '../../../shared/model.ts'
 import type { Handout } from '../../../shared/handouts.ts'
 import { canvaEmbed, currentPage, handoutLimits, isCanvaShortLink } from '../../../shared/handouts.ts'
@@ -26,7 +26,18 @@ export function HandoutsPanel({ room, send, open }: { room: Snapshot; send: Send
   const [editing, setEditing] = useState<Handout | 'new'>()
   const handouts = [...(room.handouts ?? [])].sort((a, b) => b.at - a.at)
   return <div className="handouts">
-    <div className="section-head"><h2>Cutscene</h2><button onClick={() => setEditing('new')}>+ Cutscene</button></div>
+    <div className="section-head"><h2>นำเสนอ</h2><button onClick={() => setEditing('new')}>+ Cutscene</button></div>
+    <p className="muted handouts-lead">เลือกสิ่งที่จะเปิดเต็มจอให้ผู้เล่นทุกคน: Cutscene หรือแผนที่โลก</p>
+    {room.worldMaps?.some(map => map.image) && <section className="present-maps" aria-label="แผนที่โลกที่นำเสนอได้">
+      <h3>แผนที่โลก</h3>
+      <ul className="handout-list">{room.worldMaps.filter(map => map.image).map(map => <li key={map.id} className={room.presentingMap?.mapId === map.id ? 'presenting' : ''}>
+        <span className="handout-open"><Earth size={16} aria-hidden="true" /><span><b>{map.name}</b><small>{map.shared ? 'แชร์แล้ว' : 'ยังไม่แชร์ · นำเสนอแล้วแชร์ให้อัตโนมัติ'}</small></span></span>
+        <span className="handout-actions">{room.presentingMap?.mapId === map.id
+          ? <button className="primary" onClick={() => void send({ type: 'presentMap', mapId: null })}>หยุดนำเสนอ</button>
+          : <button aria-label={'นำเสนอแผนที่ ' + map.name} onClick={() => void send({ type: 'presentMap', mapId: map.id })}><Presentation size={15} aria-hidden="true" /> นำเสนอ</button>}</span>
+      </li>)}</ul>
+      <h3>Cutscene</h3>
+    </section>}
     {!handouts.length && <EmptyState title="ยังไม่มี Cutscene"
       hint="สร้างฉากเล่าเรื่องด้วยข้อความ ภาพ สไลด์ หรืองานจาก Canva แล้วกดนำเสนอให้ผู้เล่นทุกคนดูพร้อมกัน" />}
     <ul className="handout-list">{handouts.map(handout => <li key={handout.id} className={room.presenting?.handoutId === handout.id ? 'presenting' : ''}>

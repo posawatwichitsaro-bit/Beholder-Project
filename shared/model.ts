@@ -118,7 +118,9 @@ export type TokenRole = keyof typeof tokenRoleLabels
 /** `facing` (0.14): which way the token looks, in degrees (0 east, 90 south), one of 8 directions; aims a Bullseye Lantern's cone. */
 export type Token = { id: string; actorId: string; x: number; y: number; role?: TokenRole; copyShared?: boolean; facing?: number
   /** 0.21: background, board (default) or the DM's hidden layer. */
-  layer?: Layer }
+  layer?: Layer
+  /** 0.22, the look only (rules keep the sheet's Size): drawn size in feet, rotation in degrees, mirrored. */
+  size?: number; rotation?: number; flip?: boolean }
 export type ItemProficiency = { thievesTools: boolean; sleight: boolean; investigation: boolean; perception: boolean }
 export type LootSkill = 'investigation' | 'perception'
 export type LootResult = { passed: boolean; total: number; searcher: string; found: { name: string; quantity: number }[] }
@@ -142,6 +144,8 @@ export const objectLabels: Record<ObjectKind, string> = {
 }
 export type SceneObject = {
   id: string; name: string; description: string; image?: string
+  /** 0.22: picture rotation in degrees and mirroring (its footprint is width × height). */
+  rotation?: number; flip?: boolean
   /** 0.21: background, board (default) or the DM's hidden layer. */
   layer?: Layer
   ownerId?: string; temp?: true; copyShared?: boolean
