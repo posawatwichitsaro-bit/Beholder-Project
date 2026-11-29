@@ -368,7 +368,8 @@ export function Table({ account, changeAccount }: AccountProps) {
         return
       }
       const panel = panelForShortcut(event.key, shortcutState.current.role)
-      if (panel?.inRail) {
+      // 0.23: D opens the dice bar's menu though dice are no longer on the rail.
+      if (panel?.inRail || panel?.id === 'dice') {
         event.preventDefault()
         shortcutState.current.choosePanel(panel.id)
       }

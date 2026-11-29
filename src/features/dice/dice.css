@@ -130,18 +130,19 @@
 }
 .dice-bar.secret .dice-row { border-color: #9b6bd6; box-shadow: 0 10px 28px #000c, 0 0 0 3px #9b6bd655; }
 .die-shape { fill: #3a2a1f; stroke: var(--bh-brass-bright, #e0b878); stroke-width: 2; stroke-linejoin: round; }
+.table .dice-bar .dice-d20 { box-shadow: none; }
 .dice-d20 { display: grid; place-items: center; position: relative; width: 62px; height: 58px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
 .dice-d20 .die-shape { fill: var(--bh-crimson, #9e3b3b); stroke: #ffd08a; width: 56px; height: 56px; filter: drop-shadow(0 3px 6px #000a); transition: transform .12s; }
 .dice-d20:hover .die-shape, .dice-d20:focus-visible .die-shape { transform: rotate(-8deg) scale(1.06); }
 .dice-d20 span { position: absolute; font: 800 13px var(--bh-font-heading, serif); text-shadow: 0 1px 2px #000; }
 .dice-bar .dice-pool { display: flex; gap: 2px; }
 .dice-bar .dice-pick { position: relative; }
-.dice-bar .dice-face { display: grid; place-items: center; position: relative; width: 44px; height: 46px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #fbefd8; cursor: pointer; }
-.dice-bar .dice-face:hover { background: #ffffff12; }
+.table .dice-bar .dice-face { display: grid; place-items: center; position: relative; width: 44px; height: 46px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #fbefd8; box-shadow: none; cursor: pointer; }
+.table .dice-bar .dice-face:hover { background: #ffffff14; }
 .dice-bar .dice-face span { position: absolute; font: 700 10px var(--bh-font-body); }
-.dice-bar .dice-face b { position: absolute; top: -4px; right: -2px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--bh-crimson, #9e3b3b); font-size: 10px; }
+.table .dice-bar .dice-face b { z-index: 2;  position: absolute; top: -4px; right: -2px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--bh-crimson, #9e3b3b); font-size: 10px; }
 .dice-bar .dice-pick[data-active] .die-shape { fill: #5a3a22; }
-.dice-bar .dice-less { position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%); padding: 0 4px; border-radius: 8px; line-height: 1; }
+.table .dice-bar .dice-less { position: absolute; top: auto; bottom: -7px; left: 50%; transform: translateX(-50%); z-index: 1; min-height: 0; height: 16px; padding: 0 5px; border-radius: 8px; line-height: 1; background: #2a1d15; border: 1px solid #c79a5b88; color: #fbefd8; }
 .dice-bar .dice-modifier { display: flex; align-items: center; gap: 2px; padding: 0 4px; border-left: 1px solid #ffffff22; border-right: 1px solid #ffffff22; }
 .dice-bar .dice-modifier span { min-width: 28px; text-align: center; font-weight: 700; }
 .dice-bar .dice-go { min-width: 92px; font-weight: 800; }
