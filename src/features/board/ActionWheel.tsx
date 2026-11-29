@@ -90,7 +90,7 @@ export function ActionWheel({ center, radius, bounds, title, actions, info, extr
         <Icon size={20} aria-hidden="true" /><span>{shortLabel(action.label)}</span>
       </button>
     })}
-    <div className="action-wheel-plate" style={{ top: ring + 36 }}>
+    <div className="action-wheel-plate" style={{ top: 'calc(50% + ' + (ring + 36) + 'px)' }}>
       {info}
       {pages.length > 1 && <button type="button" className="action-wheel-page" aria-label="หน้าถัดไปของคำสั่ง"
         title="คำสั่งหน้าถัดไป" onClick={() => setPage((page + 1) % pages.length)}>

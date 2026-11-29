@@ -99,14 +99,14 @@
   background: #1b1411ee; border: 1px solid #685445; color: var(--bh-brass-bright, #e2c27a); font-weight: 600; pointer-events: none; }
 
 /* ---------- 0.18: action wheel around the selected token (prototype C) ---------- */
-.action-wheel { position: absolute; z-index: 3; width: 0; height: 0; pointer-events: none; }
-.action-wheel-hub { position: absolute; left: calc(var(--hub) / -2); top: calc(var(--hub) / -2); width: var(--hub); height: var(--hub);
+.action-wheel { position: absolute; z-index: 3; width: calc(var(--ring) * 2); height: calc(var(--ring) * 2); transform: translate(-50%, -50%); pointer-events: none; }
+.action-wheel-hub { position: absolute; left: calc(50% - var(--hub) / 2); top: calc(50% - var(--hub) / 2); width: var(--hub); height: var(--hub);
   border-radius: 50%; box-shadow: 0 0 0 3px #e0b87899, 0 0 22px 6px #e0b87840; animation: bh-wheel-hub var(--bh-medium) var(--bh-ease); }
-.action-wheel-track { position: absolute; left: calc(var(--ring) * -1); top: calc(var(--ring) * -1); width: calc(var(--ring) * 2); height: calc(var(--ring) * 2);
+.action-wheel-track { position: absolute; left: 0; top: 0; width: calc(var(--ring) * 2); height: calc(var(--ring) * 2);
   border-radius: 50%; border: 1px dashed #c79a5b88; background: radial-gradient(circle, transparent 55%, #120c0a55 72%, transparent 73%); }
 .table .action-wheel-item {
   --size: 58px;
-  position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size);
+  position: absolute; left: calc(50% - var(--size) / 2); top: calc(50% - var(--size) / 2); width: var(--size); height: var(--size);
   transform: rotate(var(--angle)) translateX(var(--ring)) rotate(calc(var(--angle) * -1));
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0 2px;
   border-radius: 50%; border: 1px solid #c79a5b; background: #2a1f18; color: #fbefd8; pointer-events: auto;
@@ -118,7 +118,7 @@
 .table .action-wheel-item:hover:not(:disabled), .table .action-wheel-item:focus-visible { background: #e0b878; color: #2a1a0e; border-color: #ffd08a; }
 .table .action-wheel-item[aria-pressed=true] { background: #5a4424; border-color: #ffd08a; }
 .table .action-wheel-item:disabled { opacity: .45; }
-.action-wheel-plate { position: absolute; left: 0; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+.action-wheel-plate { position: absolute; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
   gap: 6px; width: max-content; max-width: min(440px, 80vw); padding: 6px 10px; border-radius: var(--bh-radius-lg);
   background: var(--bh-parchment); color: var(--bh-ink); box-shadow: var(--bh-shadow-2); pointer-events: auto; animation: bh-rise var(--bh-medium) var(--bh-ease); }
 .table .action-wheel-plate button { min-height: 28px; padding: 0 10px; border: 1px solid var(--bh-parchment-line); border-radius: var(--bh-radius-pill);
