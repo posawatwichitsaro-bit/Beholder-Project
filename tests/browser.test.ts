@@ -1583,9 +1583,10 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await waitInPage(dm, async url => (await (await fetch(url)).json()).scenes[0].vision.walls.length === 3, path)
   await tools.getByRole('button', exact('เลือกผนัง')).click()
 
-  // Handout: the DM sends a letter with a Canva link to Mira only.
+  // Cutscene (0.19: the DM's only): text, a Canva link and two slides; players have no Cutscene panel.
   await dm.getByRole('button', exact('เครื่องมือฉาก')).click()
   await tools.waitFor({ state: 'detached' })
+  const slidePng = async (color: string) => (await import('sharp')).default({ create: { width: 320, height: 180, channels: 3, background: color } }).png().toBuffer()
   await openPanel(dm, 'Cutscene')
   await dm.getByRole('button', exact('+ Cutscene')).click()
   const form = dm.getByRole('dialog', { name: 'Cutscene ใหม่' })
@@ -1594,26 +1595,32 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await form.getByLabel('ลิงก์ Canva (ไม่บังคับ)').fill('https://www.canva.com/design/DAF1abc/edit')
   await form.getByText('ลิงก์นี้เป็นลิงก์แก้ไข', { exact: false }).waitFor()
   await form.getByLabel('ลิงก์ Canva (ไม่บังคับ)').fill('https://www.canva.com/design/DAF1abc/Xy-9/view?utm_source=share')
-  await form.getByLabel('เลือกผู้เล่น').check()
-  await form.getByLabel('Mira').check()
-  await form.getByRole('button', exact('ส่ง Cutscene')).click()
+  await form.getByLabel('เพิ่มภาพสไลด์').setInputFiles([
+    { name: '02.png', mimeType: 'image/png', buffer: await slidePng('#3a6a9a') }, { name: '01.png', mimeType: 'image/png', buffer: await slidePng('#9a3a3a') }])
+  await form.getByText('จะเพิ่ม 2 หน้า', { exact: false }).waitFor()
+  await form.getByRole('button', exact('สร้าง Cutscene')).click()
   await form.waitFor({ state: 'detached' })
-  const card = mira.getByRole('status').filter({ hasText: 'DM ส่ง Cutscene' })
-  await card.waitFor()
-  await card.getByRole('button', exact('เปิดอ่าน')).click()
-  const letter = mira.getByRole('dialog', { name: 'จดหมายจากท่านเคานต์' })
-  await letter.getByText('พบข้าที่ประตูเมืองตอนรุ่งสาง').waitFor()
-  assert.equal(await letter.locator('iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed')
-  await mira.screenshot({ path: '.data/0.14-handout.png' })
-  await letter.getByRole('button', exact('ปิด')).click()
-  assert.equal((await state(oren)).handouts?.length ?? 0, 0, 'Oren is never sent it')
-  assert.equal(await oren.getByRole('status').filter({ hasText: 'DM ส่ง Cutscene' }).count(), 0)
-  // Presenting opens it full screen for Mira; stopping closes it.
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).handouts?.[0]?.slides?.length === 2, path)
+  assert.equal((await state(mira)).handouts?.length ?? 0, 0, 'players get no Cutscene until it is presented')
+  assert.equal(await mira.getByRole('button', exact('Cutscene')).count(), 0, 'no Cutscene panel for players')
+  // Presenting: Mira sees page 1 full screen with the Canva frame locked; the DM turns to page 2 and she follows.
   await dm.getByRole('button', exact('นำเสนอ จดหมายจากท่านเคานต์')).click()
   const show = mira.getByRole('dialog', { name: 'DM กำลังนำเสนอ · จดหมายจากท่านเคานต์' })
-  await show.waitFor()
-  await dm.getByRole('button', exact('หยุดนำเสนอ')).click()
+  await show.getByRole('img', exact('จดหมายจากท่านเคานต์ · หน้า 1')).waitFor()
+  assert.equal(await show.locator('.handout-canva.locked iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed')
+  await show.getByText('พบข้าที่ประตูเมืองตอนรุ่งสาง').waitFor()
+  const bar = dm.getByRole('region', exact('กำลังนำเสนอ Cutscene'))
+  await bar.getByRole('button', exact('หน้าถัดไป')).click()
+  await show.getByRole('img', exact('จดหมายจากท่านเคานต์ · หน้า 2')).waitFor()
+  await mira.screenshot({ path: '.data/0.19-cutscene.png' })
+  // Mira closes it, then opens it again while the DM is still presenting.
+  await show.getByRole('button', exact('ปิด')).click()
   await show.waitFor({ state: 'detached' })
+  await mira.getByRole('button', exact('ดู Cutscene ที่ DM กำลังนำเสนอ')).click()
+  await show.getByRole('img', exact('จดหมายจากท่านเคานต์ · หน้า 2')).waitFor()
+  await bar.getByRole('button', exact('หยุดนำเสนอ')).click()
+  await show.waitFor({ state: 'detached' })
+  assert.equal(await mira.getByRole('button', exact('ดู Cutscene ที่ DM กำลังนำเสนอ')).count(), 0)
 
   // The map: Mira's copy is black beyond the door; the DM's is whole.
   const sharp = (await import('sharp')).default
@@ -1683,6 +1690,41 @@ test('0.18: the token wheel pages its commands and the DM revives a dead monster
   await dialog.getByRole('button', exact('ยืนยันการปรับ HP')).click()
   await waitInPage(dm, async url => { const ghoul = (await (await fetch(url)).json()).actors[0]; return ghoul.life === 'active' && ghoul.hp === 9 }, path)
   await dm.screenshot({ path: '.data/0.18-wheel.png' })
+})
+
+test('0.19: a player writes a note in เอกสาร, and reads the letter the DM put in their bag', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser)
+  const mira = await seat(browser)
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Notes', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async (page: Page) => (await page.request.get(path)).json() as Promise<Snapshot>
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state(page)).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Mira Hero' } })
+  const hero = (await state(mira)).actors.find(actor => actor.name === 'Mira Hero')!
+  await mira.goto(base + '/room/' + room.id)
+  await openPanel(mira, 'เอกสาร')
+  await mira.getByText('ยังไม่มีโน้ต').waitFor()
+  await mira.getByRole('button', exact('เขียนโน้ต')).click()
+  const editor = mira.getByRole('dialog', { name: 'เขียนโน้ต' })
+  await editor.getByLabel('หัวข้อ').fill('บันทึกวันแรก')
+  await editor.getByLabel('ข้อความ').fill('นายกเทศมนตรีโกหกเรื่องบ่อน้ำ')
+  await editor.getByRole('button', exact('บันทึกโน้ต')).click()
+  const read = mira.getByRole('dialog', { name: 'บันทึกวันแรก' })
+  await read.getByText('นายกเทศมนตรีโกหกเรื่องบ่อน้ำ').waitFor()
+  await read.getByRole('button', exact('ปิด')).click()
+  // The DM gives a letter: it lands in her bag and in เอกสาร.
+  await command(dm, { type: 'inventoryAdd', actorId: hero.id, item: { name: 'จดหมายจากท่านเคานต์', description: '', note: 'มาคนเดียว' } })
+  await mira.getByRole('button', exact('อ่าน จดหมายจากท่านเคานต์')).click()
+  await mira.getByRole('dialog', { name: 'จดหมายจากท่านเคานต์' }).getByText('มาคนเดียว').waitFor()
+  await mira.screenshot({ path: '.data/0.19-note.png' })
+  const notes = (await state(dm)).actors.find(actor => actor.id === hero.id)!.inventory!.filter(item => item.note !== undefined).map(item => item.name)
+  assert.deepEqual(notes.sort(), ['จดหมายจากท่านเคานต์', 'บันทึกวันแรก'])
 })
 
 test('0.15–0.16: the DM builds and places an encounter, a player buys from a shop and edits their purse, and a world map is pinned, shared and presented', { timeout: 180000 }, async t => {

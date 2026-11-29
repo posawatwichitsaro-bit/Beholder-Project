@@ -9,6 +9,7 @@ import { itemLights } from '../../../shared/vision.ts'
 import { carryingLoad } from '../../../shared/encumbrance.ts'
 import { coinItem } from '../../../shared/shop.ts'
 import { PurseEditor } from './Shop.tsx'
+import { openNote } from '../documents/Documents.tsx'
 
 type Send = (command: Record<string, unknown>) => Promise<boolean>
 
@@ -97,6 +98,7 @@ export function InventoryPanel({ actor, send, expanded = false }: { actor: Actor
     {!monster && <PurseEditor actor={actor} send={send} />}
     {items.length ? <ul>{items.map(item => <li key={item.id}>
       <ItemName item={item} loot={monster} />
+      {item.note !== undefined && <button type="button" aria-label={'อ่าน ' + item.name} title="เปิดอ่านในแผงเอกสาร" onClick={() => openNote({ actorId: actor.id, itemId: item.id })}>📜 อ่าน</button>}
       {!monster && (item.base ?? item.ref)?.includes(':equipment:') && item.category === 'weapon' && <button type="button"
         disabled={actor.attacks?.some(attack => attack.name === item.name)} title="เพิ่มเป็นการโจมตีบนชีต (คิด Proficiency ให้แล้ว)"
         onClick={() => void equip(item, 'attack')}>{actor.attacks?.some(attack => attack.name === item.name) ? 'อยู่ในการโจมตีแล้ว' : 'ใช้เป็นการโจมตี'}</button>}

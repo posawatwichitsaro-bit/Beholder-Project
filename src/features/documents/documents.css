@@ -1,0 +1,17 @@
+/* เอกสาร (0.19): notes carried by characters. */
+.documents { display: grid; gap: var(--bh-space-3); }
+.documents-new { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.documents-new select { flex: 1; min-width: 8rem; }
+.documents-new button { display: inline-flex; align-items: center; gap: 6px; }
+.documents-owner h3 { margin: 0 0 4px; font-size: var(--bh-text-sm); color: var(--bh-text-muted); }
+.documents-owner ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.table .documents-note { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--bh-radius-md); border: 1px solid var(--bh-line); background: transparent; }
+.documents-note span { display: grid; gap: 2px; min-width: 0; }
+.documents-note small { color: var(--bh-text-muted); font-size: var(--bh-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-paper { display: grid; gap: var(--bh-space-3); padding: var(--bh-space-4); border-radius: var(--bh-radius-md); background: #f3e6c8; color: #3a2a1c;
+  box-shadow: inset 0 0 30px #b08a5544; font-family: var(--bh-font-display, serif); }
+.note-paper small { color: #7a5a3a; font-family: var(--bh-font-body); }
+.note-paper p { margin: 0; white-space: pre-wrap; line-height: 1.7; font-size: var(--bh-text-md); }
+.note-paper img { max-width: 100%; justify-self: center; border-radius: var(--bh-radius-sm); }
+.note-form { display: grid; gap: var(--bh-space-3); }
+.note-form label { display: grid; gap: 4px; }

@@ -43,3 +43,30 @@
 .handout-canva-open { margin: 0; font-size: var(--bh-text-sm); color: var(--bh-text-muted); text-align: center; }
 .handout-canva-open a { color: var(--bh-brass-bright); }
 .handout-form .field-warning { color: #9a6a10; font-size: var(--bh-text-xs); }
+
+/* ---------- 0.19: slides, the DM's presenting bar, players' locked view ---------- */
+.handout-slide { max-width: 100%; max-height: 70vh; justify-self: center; border-radius: var(--bh-radius-md); }
+.handout-full .handout-slide { max-height: calc(100vh - 90px); }
+.handout-canva.locked iframe { pointer-events: none; }
+.handout-canva.locked::after { content: ''; position: absolute; inset: 0; }
+.handout-slides { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+.handout-slides li { display: flex; align-items: center; gap: 8px; }
+.handout-slides img { width: 72px; height: 40px; object-fit: cover; border-radius: 4px; background: #000; }
+.handout-slides span { flex: 1; }
+.handout-slides button { min-width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; }
+.cutscene-pager { display: inline-flex; align-items: center; gap: 6px; justify-self: center; font-variant-numeric: tabular-nums; }
+.cutscene-pager button { min-width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; }
+.cutscene-dm-bar { position: fixed; z-index: 45; left: 50%; top: 66px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  max-width: calc(100vw - 32px); padding: 6px 12px; border-radius: var(--bh-radius-pill); background: #1b1411f2; border: 1px solid var(--bh-brass-bright);
+  color: var(--bh-text-strong); box-shadow: var(--bh-shadow-2); }
+.cutscene-reopen { position: fixed; z-index: 45; left: 50%; top: 66px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px;
+  border-color: var(--bh-brass-bright); }
+.cutscene-page { margin-left: auto; color: var(--bh-text-muted); font-variant-numeric: tabular-nums; }
+.handout-present header .cutscene-pager { margin-left: auto; }
+/* Slides are the stage: scaled up to fill the screen (a Canva frame, picture and text follow below). */
+.handout-full .handout-slide { width: min(100%, calc((100vh - 90px) * 16 / 9)); height: auto; max-height: calc(100vh - 90px); object-fit: contain; }
+.handout-present { background: #0b0806; }
+/* The DM's bar sits low in the middle, clear of the board tools and the dock at the top. */
+.cutscene-dm-bar { top: auto; bottom: 84px; flex-wrap: nowrap; max-width: min(640px, calc(100vw - 32px)); }
+.cutscene-dm-bar b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cutscene-dm-bar button { flex: none; }

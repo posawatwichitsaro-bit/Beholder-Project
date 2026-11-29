@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { createApp } from './app.ts'
 import { migrate } from './store.ts'
+import { blankSheet } from '../shared/model.ts'
 import type { Snapshot } from '../shared/model.ts'
 import { canvaEmbed, isCanvaShortLink } from '../shared/handouts.ts'
 
@@ -78,38 +79,76 @@ test('handouts reach only their recipients, pictures included, and the DM can pr
   assert.equal((await expand('https://example.com/abc123', dm)).status, 400)
   assert.equal((await expand('http://127.0.0.1:1/x', dm)).status, 400)
   await command({ type: 'handout', title: 'Deck', canva: 'https://www.canva.com/design/DAF1/edit' }, dm, 400)
-  const secret = await command({ type: 'handout', title: 'Secret map', text: 'For Mira only', recipients: [mira.id] })
+  const secret = await command({ type: 'handout', title: 'Secret map', text: 'The vault is under the chapel' })
   const all = await command({ type: 'handout', title: 'Town notice', canva: 'https://www.canva.com/design/DAF1abc/Xy/view' })
-  assert.equal((await state(mira.cookie)).handouts!.length, 2)
-  assert.deepEqual((await state(oren.cookie)).handouts!.map(item => item.title), ['Town notice'], 'Oren never receives the secret one')
-  assert.equal((await state(oren.cookie)).handouts![0].canva, 'https://www.canva.com/design/DAF1abc/Xy/view?embed')
-  assert.deepEqual((await state(mira.cookie)).handouts!.find(item => item.id === secret.handoutId)!.recipients, [mira.id])
+  // 0.19: Cutscenes are the DM's. Players get none of them until one is presented.
+  assert.equal((await state(dm)).handouts!.length, 2)
+  assert.equal((await state(mira.cookie)).handouts?.length ?? 0, 0)
 
-  // The picture: only the DM uploads it; only the DM and Mira can open it.
+  // The picture: only the DM uploads it; players can open it only while it is presented.
   const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP9sAAAAASUVORK5CYII=', 'base64')
   const upload = (cookie: string) => fetch(path + '/handouts/' + secret.handoutId + '/image', { method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'image/png' }, body: image })
   assert.equal((await upload(mira.cookie)).status, 403)
   assert.equal((await upload(dm)).status, 204)
   const picture = (cookie: string) => fetch(path + '/handouts/' + secret.handoutId + '/image', { headers: { Cookie: cookie } })
-  assert.equal((await picture(mira.cookie)).status, 200)
   assert.equal((await picture(dm)).status, 200)
-  assert.equal((await picture(oren.cookie)).status, 403)
+  assert.equal((await picture(mira.cookie)).status, 403, 'not presented yet')
 
-  // Sharing with Oren later lets him in; presenting reaches only those who have it.
+  // Slides: the DM adds three pages; presenting sends the one Cutscene to every player, on page 1.
+  const addSlide = (cookie: string) => fetch(path + '/handouts/' + secret.handoutId + '/slides', { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'image/png' }, body: image })
+  assert.equal((await addSlide(mira.cookie)).status, 403)
+  const slideIds: string[] = []
+  for (let page = 0; page < 3; page++) slideIds.push((await (await addSlide(dm)).json()).slideId)
+  assert.deepEqual((await state(dm)).handouts!.find(item => item.id === secret.handoutId)!.slides!.map(slide => slide.id), slideIds)
   await command({ type: 'present', handoutId: secret.handoutId })
-  assert.equal((await state(mira.cookie)).presenting?.handoutId, secret.handoutId)
-  assert.equal((await state(oren.cookie)).presenting, undefined)
-  await command({ type: 'handout', handoutId: secret.handoutId, recipients: [mira.id, oren.id] })
+  for (const seat of [mira, oren]) {
+    const view = await state(seat.cookie)
+    assert.deepEqual(view.handouts!.map(item => item.title), ['Secret map'], 'only the presented Cutscene')
+    assert.equal(view.presenting?.handoutId, secret.handoutId)
+  }
   assert.equal((await picture(oren.cookie)).status, 200)
-  assert.equal((await state(oren.cookie)).presenting?.handoutId, secret.handoutId)
+  const slide = (index: number, cookie: string) => fetch(path + '/handouts/' + secret.handoutId + '/slides/' + slideIds[index], { headers: { Cookie: cookie } })
+  assert.equal((await slide(0, mira.cookie)).status, 200)
+  assert.equal((await slide(1, mira.cookie)).status, 403, 'no peeking at the next page')
+  assert.equal((await slide(2, dm)).status, 200, 'the DM sees every page')
+  // The DM turns the page: players follow; the presentation keeps its start time (a closed one stays closed).
+  const started = (await state(mira.cookie)).presenting!.at
+  await command({ type: 'present', handoutId: secret.handoutId, page: 1 })
+  assert.deepEqual([(await state(mira.cookie)).presenting!.page, (await state(mira.cookie)).presenting!.at], [1, started])
+  assert.equal((await slide(1, mira.cookie)).status, 200)
+  assert.equal((await slide(0, mira.cookie)).status, 403)
+  await command({ type: 'present', handoutId: secret.handoutId, page: 3 }, dm, 400)
+  await command({ type: 'present', handoutId: secret.handoutId, page: 1 }, mira.cookie, 403)
+  // Reorder and drop a slide.
+  await command({ type: 'handout', handoutId: secret.handoutId, moveSlide: slideIds[2], by: -1 })
+  await command({ type: 'handout', handoutId: secret.handoutId, removeSlide: slideIds[0] })
+  assert.deepEqual((await state(dm)).handouts!.find(item => item.id === secret.handoutId)!.slides!.map(item => item.id), [slideIds[2], slideIds[1]])
   await command({ type: 'present', handoutId: null })
   assert.equal((await state(mira.cookie)).presenting, undefined)
+  assert.equal((await state(mira.cookie)).handouts?.length ?? 0, 0)
+  assert.equal((await picture(mira.cookie)).status, 403)
 
   // Removing one stops presenting it; the DM's undo brings it back.
   await command({ type: 'present', handoutId: all.handoutId })
+  assert.equal((await state(oren.cookie)).handouts![0].canva, 'https://www.canva.com/design/DAF1abc/Xy/view?embed')
   await command({ type: 'handout', handoutId: all.handoutId, remove: true })
   assert.equal((await state(oren.cookie)).presenting, undefined)
-  assert.deepEqual((await state(oren.cookie)).handouts!.map(item => item.title), ['Secret map'])
+  assert.deepEqual((await state(dm)).handouts!.map(item => item.title), ['Secret map'])
   await command({ type: 'undo' })
-  assert.deepEqual((await state(oren.cookie)).handouts!.map(item => item.title).sort(), ['Secret map', 'Town notice'])
+  assert.deepEqual((await state(dm)).handouts!.map(item => item.title).sort(), ['Secret map', 'Town notice'])
+
+  // 0.19 notes: a player writes one in their own bag and edits it; another player cannot touch it.
+  await command({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Mira Hero' } }, mira.cookie)
+  const hero = (await state(mira.cookie)).actors.find(actor => actor.name === 'Mira Hero')!
+  await command({ type: 'inventoryAdd', actorId: hero.id, item: { name: 'Diary', description: '', note: '' } }, mira.cookie)
+  const diary = (await state(mira.cookie)).actors.find(actor => actor.id === hero.id)!.inventory!.find(item => item.name === 'Diary')!
+  assert.equal(diary.note, '')
+  await command({ type: 'noteEdit', actorId: hero.id, itemId: diary.id, name: 'Diary, day 1', note: 'The mayor lied about the well.' }, mira.cookie)
+  await command({ type: 'noteEdit', actorId: hero.id, itemId: diary.id, note: 'Mine now' }, oren.cookie, 403)
+  const written = (await state(dm)).actors.find(actor => actor.id === hero.id)!.inventory!.find(item => item.id === diary.id)!
+  assert.deepEqual([written.name, written.note], ['Diary, day 1', 'The mayor lied about the well.'])
+  await command({ type: 'inventoryAdd', actorId: hero.id, item: { name: 'Long', description: '', note: 'x'.repeat(6001) } }, dm, 400)
+  // The DM hands Mira a letter; it is an item like any other.
+  await command({ type: 'inventoryAdd', actorId: hero.id, item: { name: 'Letter from the Count', description: '', note: 'Come alone.' } })
+  assert.ok((await state(mira.cookie)).actors.find(actor => actor.id === hero.id)!.inventory!.some(item => item.note === 'Come alone.'))
 })

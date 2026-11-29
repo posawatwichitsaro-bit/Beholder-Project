@@ -20,7 +20,9 @@ import { ActorActions } from '../sheets/ActorActions.tsx'
 import { SheetView } from '../sheets/SheetView.tsx'
 import { CharacterWizard } from '../sheets/CharacterWizard.tsx'
 import { AdventureLog } from '../dice/AdventureLog.tsx'
-import { HandoutInbox, HandoutsPanel, HandoutViewer } from '../handouts/Handouts.tsx'
+import { CutsceneStage, HandoutsPanel, HandoutViewer } from '../handouts/Handouts.tsx'
+import { DocumentsPanel, NoteReader, useOpenNoteRequests } from '../documents/Documents.tsx'
+import type { NoteRef } from '../documents/Documents.tsx'
 import { EncounterPanel } from '../encounters/EncounterPanel.tsx'
 import { WorldMapPanel, WorldMapPresenter, WorldMapViewer } from '../world/WorldMap.tsx'
 import type { EncounterPlacement } from '../encounters/EncounterPanel.tsx'
@@ -174,6 +176,9 @@ export function Table({ account, changeAccount }: AccountProps) {
   // Handouts (0.14): the one open in the viewer, by id so edits show at once.
   const [reading, setReading] = useState<string>()
   const readingHandout = room.handouts?.find(item => item.id === reading)
+  // Notes (0.19): the one open in the reader; the inventory's "อ่าน" asks through openNote().
+  const [readingNote, setReadingNote] = useState<NoteRef>()
+  useOpenNoteRequests(setReadingNote)
   // World maps (0.16): the one open full screen, by id so new pins show at once.
   const [viewingMap, setViewingMap] = useState<string>()
   const viewedMap = room.worldMaps?.find(item => item.id === viewingMap)
@@ -556,6 +561,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       send={send} /> : <EmptyState title="ยังไม่ได้เลือกตัวละคร" hint="เลือกจากชีตในห้อง (T) หรือคลิก Token บนกระดาน" />,
     log: () => <AdventureLog room={room} send={send} />,
     handouts: () => <HandoutsPanel room={room} send={send} open={handout => setReading(handout.id)} />,
+    documents: () => <DocumentsPanel room={room} send={send} open={setReadingNote} />,
     world: () => <WorldMapPanel room={room} send={send} open={setViewingMap} />,
     encounters: () => <EncounterPanel room={room} sceneId={scene?.id} send={send} place={placement => {
       if (!scene) return
@@ -784,8 +790,9 @@ export function Table({ account, changeAccount }: AccountProps) {
       chooseArea={kind => { setAreaPreview(undefined); setAreaKind(kind) }}
       send={commandHere} close={() => setDmCombat(false)}
       advanced={(acting, target) => <ActorActions key={acting.id} actor={acting} room={room} scene={scene} send={commandHere} combatTarget={target} />} />}
-    <HandoutInbox room={room} open={(handout: Handout) => setReading(handout.id)} />
-    {readingHandout && <HandoutViewer room={room} handout={readingHandout} close={() => setReading(undefined)} />}
+    <CutsceneStage room={room} send={send} />
+    {readingNote && <NoteReader key={readingNote.itemId} room={room} note={readingNote} send={send} close={() => setReadingNote(undefined)} />}
+    {readingHandout && dm && <HandoutViewer room={room} handout={readingHandout} close={() => setReading(undefined)} />}
     <WorldMapPresenter room={room} send={send} />
     {viewedMap && <WorldMapViewer room={room} map={viewedMap} send={send} close={() => setViewingMap(undefined)}
       placeEncounter={dm ? (encounter, sceneId) => {

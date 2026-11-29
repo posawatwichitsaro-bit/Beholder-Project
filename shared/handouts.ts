@@ -1,9 +1,10 @@
 import type { MapAsset } from './model.ts'
 
 /**
- * Handouts (0.14): a note, picture or Canva presentation the DM gives to the
- * whole table or to some players. Players are only ever sent the handouts they
- * were given (server/commands.ts snapshot), and only they can open the picture.
+ * Cutscenes (handouts, 0.14; DM-run since 0.19): text, a picture, slide pictures
+ * or a Canva design that only the DM opens and presents. Players never see the
+ * list: their snapshot holds the one being presented, and of its slides they can
+ * load only the page the DM is on (server/app.ts).
  */
 export type Handout = {
   id: string; title: string; text?: string
@@ -11,17 +12,21 @@ export type Handout = {
   image?: MapAsset
   /** A Canva design shared as a view link, kept as its embed address (see canvaEmbed). */
   canva?: string
-  /** Who has it: everyone, or these player member ids. */
-  recipients: 'all' | string[]
+  /** 0.19: pages exported as pictures; the DM turns them and every player follows. */
+  slides?: MapAsset[]
+  /** Before 0.19: who it was sent to. Kept on old rooms, no longer used (every Cutscene is the DM's). */
+  recipients?: 'all' | string[]
   at: number
 }
-/** The handout the DM is presenting now: it opens full screen for everyone who has it. */
-export type Presenting = { handoutId: string; at: number }
+/** The Cutscene the DM is presenting now (full screen for every player), and the slide page shown (0-based, 0.19). */
+export type Presenting = { handoutId: string; at: number; page?: number }
 
-export const handoutLimits = { title: 120, text: 5000, count: 200 }
+export const handoutLimits = { title: 120, text: 5000, count: 200, slides: 60 }
 
-export function canSee(handout: Pick<Handout, 'recipients'>, member: { id: string; role: string }) {
-  return member.role === 'dm' || handout.recipients === 'all' || handout.recipients.includes(member.id)
+/** The slide a presentation is on, kept inside the slides it has. */
+export function currentPage(handout: Pick<Handout, 'slides'>, presenting?: Pick<Presenting, 'page'>) {
+  const last = Math.max(0, (handout.slides?.length ?? 0) - 1)
+  return Math.min(last, Math.max(0, presenting?.page ?? 0))
 }
 
 /**

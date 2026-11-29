@@ -1,4 +1,4 @@
-import { abilities, blankSheet, damageKinds, nextLivingTurn, objectOwner, sizes } from '../shared/model.ts'
+import { abilities, blankSheet, damageKinds, nextLivingTurn, noteLimit, objectOwner, sizes } from '../shared/model.ts'
 import type { Actor, DamageKind, InventoryItem, LootSkill, Member, ObjectDefinition, Roll, Room, Scene, SceneObject, Sheet, Snapshot, Token, TokenRole } from '../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../shared/area.ts'
 import type { Area } from '../shared/area.ts'
@@ -21,7 +21,6 @@ import { afterCommand, beforeCommand, isUndoable, redoLast, undoLast } from './u
 import { freshUse, gapBetween, reachOf } from '../shared/economy.ts'
 import type { TurnUse } from '../shared/economy.ts'
 import { itemLights } from '../shared/vision.ts'
-import { canSee } from '../shared/handouts.ts'
 import { inspirationDie, isRaging, levelIn, plusModifier, rageDamage, resists } from '../shared/classFeatures.ts'
 import { boardArt, itemIcon, monsterPortrait, sceneArtByImage } from '../shared/catalogArt.ts'
 import type { Encounter } from '../shared/encounters.ts'
@@ -386,8 +385,9 @@ export function snapshot(room: Room, me: Member): Snapshot {
     rolls: rolls.slice(-40),
     log: visibleLog(room, me).slice(-80).map(entry => unseen.length ? { ...entry, text: mask(entry.text) } : entry),
     settings: room.settings,
-    handouts: room.handouts?.filter(item => canSee(item, me)).map(item => dm ? item : { ...item, recipients: item.recipients === 'all' ? 'all' : [me.id] }),
-    presenting: room.presenting && room.handouts?.some(item => item.id === room.presenting!.handoutId && canSee(item, me)) ? room.presenting : undefined,
+    // 0.19: Cutscenes are the DM's. A player gets only the one being presented.
+    handouts: dm ? room.handouts : room.handouts?.filter(item => item.id === room.presenting?.handoutId),
+    presenting: room.presenting && room.handouts?.some(item => item.id === room.presenting!.handoutId) ? room.presenting : undefined,
     encounters: dm ? room.encounters : undefined,
     worldMaps: room.worldMaps?.flatMap(map => worldMapFor(map, me) ?? []),
     presentingMap: room.presentingMap && room.worldMaps?.some(map => map.id === room.presentingMap!.mapId && worldMapFor(map, me)) ? room.presentingMap : undefined,
@@ -861,6 +861,16 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         const item = get(inventory, command.itemId)
         creature.inventory = inventory.filter(entry => entry.id !== item.id)
       }
+      return {}
+    }
+    case 'noteEdit': {
+      // 0.19: rewrite a note in a bag (title and text). The DM, or whoever controls the creature carrying it.
+      const creature = actor()
+      owns(member, creature)
+      const item = get(creature.inventory ?? [], command.itemId)
+      if (item.note === undefined) throw new Invalid('ไอเทมนี้ไม่ใช่โน้ต')
+      if (command.name !== undefined) item.name = text(command.name)
+      if (command.note !== undefined) item.note = command.note === '' ? '' : text(command.note, noteLimit)
       return {}
     }
     case 'inventoryBonus': {

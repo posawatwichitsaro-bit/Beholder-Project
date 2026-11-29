@@ -11,7 +11,7 @@ import type { BoardPiece, Command } from './commands.ts'
 import { Invalid } from './rules.ts'
 import type { Database, Query } from './store.ts'
 import { libraryRoutes } from './library.ts'
-import { canSee, isCanvaShortLink } from '../shared/handouts.ts'
+import { currentPage, handoutLimits, isCanvaShortLink } from '../shared/handouts.ts'
 import { worldMapFor } from '../shared/worldMaps.ts'
 import { playerView } from '../shared/vision.ts'
 import { maskedMap } from './mapMask.ts'
@@ -345,9 +345,49 @@ export async function createApp(database: Database, assetDirectory: string) {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
     const room = await roomBy(database.query, req.params.id)
     const member = memberOf(room, id)
-    const handout = room.handouts?.find(item => item.id === req.params.handoutId && canSee(item, member))
+    // 0.19: players may open a Cutscene's picture only while the DM presents it.
+    const handout = room.handouts?.find(item => item.id === req.params.handoutId && (member.role === 'dm' || room.presenting?.handoutId === item.id))
     if (!handout?.image) throw new Forbidden('ไม่สามารถเปิดภาพนี้ได้')
     res.type(handout.image.mime).set('Cache-Control', 'private, max-age=3600').sendFile(handout.image.id, { root: assets })
+  })
+  // 0.19: Cutscene slides. The DM adds one picture per upload (in order); a player may load only the page being presented.
+  app.post('/api/rooms/:id/handouts/:handoutId/slides', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
+    const id = await memberId(database.query, req.params.id, req.headers.cookie)
+    const initial = await roomBy(database.query, req.params.id)
+    if (memberOf(initial, id).role !== 'dm') throw new Forbidden('สงวนให้ DM')
+    if (!Buffer.isBuffer(req.body)) throw new Invalid('ใช้ไฟล์ PNG, JPEG หรือ WebP')
+    const mime = imageType(req.body)
+    if (mime !== req.headers['content-type']) throw new Invalid('ชนิดไฟล์ไม่ตรงกับข้อมูลภาพ')
+    const slide = { id: randomUUID(), mime }
+    const path = resolve(assets, slide.id)
+    await writeFile(path, req.body, { flag: 'wx' })
+    let room: Room
+    try {
+      room = await database.transaction(async query => {
+        const room = await roomBy(query, req.params.id, true)
+        const handout = room.handouts?.find(item => item.id === req.params.handoutId)
+        if (!handout) throw new Invalid('ไม่พบ Cutscene')
+        if ((handout.slides?.length ?? 0) >= handoutLimits.slides) throw new Invalid('สไลด์ได้สูงสุด ' + handoutLimits.slides + ' หน้า')
+        handout.slides = [...handout.slides ?? [], slide]
+        await save(query, room)
+        return room
+      })
+    } catch (error) {
+      await unlink(path).catch(() => {})
+      throw error
+    }
+    publish(room)
+    res.status(201).json({ slideId: slide.id })
+  })
+  app.get('/api/rooms/:id/handouts/:handoutId/slides/:slideId', async (req, res) => {
+    const id = await memberId(database.query, req.params.id, req.headers.cookie)
+    const room = await roomBy(database.query, req.params.id)
+    const member = memberOf(room, id)
+    const handout = room.handouts?.find(item => item.id === req.params.handoutId)
+    const at = handout?.slides?.findIndex(slide => slide.id === req.params.slideId) ?? -1
+    const shown = handout && room.presenting?.handoutId === handout.id && at === currentPage(handout, room.presenting)
+    if (!handout || at < 0 || (member.role !== 'dm' && !shown)) throw new Forbidden('ไม่สามารถเปิดสไลด์นี้ได้')
+    res.type(handout.slides![at].mime).set('Cache-Control', 'private, max-age=3600').sendFile(handout.slides![at].id, { root: assets })
   })
   // World map pictures (0.16): the DM uploads one per map; players can open it once the map is shared.
   app.put('/api/rooms/:id/world/:mapId/image', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '25mb' }), async (req, res) => {
