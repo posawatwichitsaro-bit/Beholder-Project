@@ -95,13 +95,13 @@ export function worldCommand(ctx: CommandContext): unknown {
       const list = room.handouts ??= []
       const existing = command.handoutId === undefined ? undefined : get(list, command.handoutId)
       if (command.remove === true) {
-        if (!existing) throw new Invalid('ไม่พบเอกสาร')
+        if (!existing) throw new Invalid('ไม่พบ Cutscene')
         room.handouts = list.filter(item => item !== existing)
         if (room.presenting?.handoutId === existing.id) delete room.presenting
         // The picture file stays on disk, so undo can bring the handout back whole.
         return {}
       }
-      if (!existing && list.length >= handoutLimits.count) throw new Invalid('เอกสารในห้องได้สูงสุด ' + handoutLimits.count + ' ชิ้น')
+      if (!existing && list.length >= handoutLimits.count) throw new Invalid('Cutscene ในห้องได้สูงสุด ' + handoutLimits.count + ' ชิ้น')
       const handout: Handout = existing ?? { id: id(), title: '', recipients: 'all', at: Date.now() }
       if (command.title !== undefined || !existing) handout.title = text(command.title, handoutLimits.title)
       if (command.text !== undefined) {

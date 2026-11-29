@@ -42,3 +42,4 @@
 /* 0.18: when Canva shows nothing (private design, wrong link), a way out. */
 .handout-canva-open { margin: 0; font-size: var(--bh-text-sm); color: var(--bh-text-muted); text-align: center; }
 .handout-canva-open a { color: var(--bh-brass-bright); }
+.handout-form .field-warning { color: #9a6a10; font-size: var(--bh-text-xs); }

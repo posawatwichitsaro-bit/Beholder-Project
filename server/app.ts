@@ -329,7 +329,7 @@ export async function createApp(database: Database, assetDirectory: string) {
       room = await database.transaction(async query => {
         const room = await roomBy(query, req.params.id, true)
         const handout = room.handouts?.find(item => item.id === req.params.handoutId)
-        if (!handout) throw new Invalid('ไม่พบเอกสาร')
+        if (!handout) throw new Invalid('ไม่พบ Cutscene')
         handout.image = image
         await save(query, room)
         return room

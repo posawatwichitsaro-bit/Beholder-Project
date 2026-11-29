@@ -26,8 +26,8 @@ export function HandoutsPanel({ room, send, open }: { room: Snapshot; send: Send
   const audience = (handout: Handout) => handout.recipients === 'all' ? 'ทุกคน'
     : handout.recipients.map(id => players.find(member => member.id === id)?.name ?? '?').join(', ')
   return <div className="handouts">
-    <div className="section-head"><h2>เอกสาร</h2>{dm && <button onClick={() => setEditing('new')}>+ เอกสาร</button>}</div>
-    {!handouts.length && <EmptyState title="ยังไม่มีเอกสาร"
+    <div className="section-head"><h2>Cutscene</h2>{dm && <button onClick={() => setEditing('new')}>+ Cutscene</button>}</div>
+    {!handouts.length && <EmptyState title="ยังไม่มี Cutscene"
       hint={dm ? 'ส่งจดหมาย ภาพ หรืองานนำเสนอจาก Canva ให้ผู้เล่นทุกคนหรือบางคน' : 'เอกสาร ภาพ และงานนำเสนอที่ DM ส่งให้จะเก็บไว้ที่นี่'} />}
     <ul className="handout-list">{handouts.map(handout => <li key={handout.id} className={room.presenting?.handoutId === handout.id ? 'presenting' : ''}>
       <button className="handout-open" onClick={() => open(handout)} aria-label={'เปิด ' + handout.title}>
@@ -57,7 +57,9 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
   const [chosen, setChosen] = useState<string[]>(handout && handout.recipients !== 'all' ? handout.recipients : [])
   const [busy, setBusy] = useState(false)
   const short = isCanvaShortLink(canva)
-  const canvaProblem = canva.trim() && !short ? ('error' in canvaEmbed(canva) ? (canvaEmbed(canva) as { error: string }).error : '') : ''
+  const checked = canva.trim() && !short ? canvaEmbed(canva) : undefined
+  const canvaProblem = checked && 'error' in checked ? checked.error : ''
+  const canvaWarning = checked && 'warning' in checked ? checked.warning : undefined
   const ready = title.trim() && !canvaProblem && (everyone || chosen.length) && !busy
   /** 0.18: a canva.link short link is followed by the server to the full design link, then checked like any other. */
   async function expand(link: string) {
@@ -89,16 +91,16 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
     setBusy(false)
     if (ok) close()
   }
-  return <Dialog title={handout ? 'แก้เอกสาร' : 'เอกสารใหม่'} onClose={close} footer={<>
+  return <Dialog title={handout ? 'แก้ Cutscene' : 'Cutscene ใหม่'} onClose={close} footer={<>
     <Button onClick={close}>ยกเลิก</Button>
-    <Button variant="primary" className="primary" disabled={!ready} pending={busy} onClick={() => void submit()}>{handout ? 'บันทึก' : 'ส่งเอกสาร'}</Button>
+    <Button variant="primary" className="primary" disabled={!ready} pending={busy} onClick={() => void submit()}>{handout ? 'บันทึก' : 'ส่ง Cutscene'}</Button>
   </>}>
     <form className="handout-form" onSubmit={event => { event.preventDefault(); if (ready) void submit() }}>
       <label>หัวข้อ<input value={title} maxLength={handoutLimits.title} onChange={event => setTitle(event.target.value)} placeholder="เช่น จดหมายจากท่านเคานต์" required /></label>
       <label>ข้อความ<textarea value={text} rows={5} maxLength={handoutLimits.text} onChange={event => setText(event.target.value)} /></label>
       <label>ลิงก์ Canva (ไม่บังคับ)<input value={canva} onChange={event => setCanva(event.target.value)} onBlur={() => { if (short) void expand(canva.trim()) }} inputMode="url"
         placeholder="https://www.canva.com/design/…/view" aria-invalid={Boolean(canvaProblem)} />
-        <small className={canvaProblem ? 'field-error' : 'field-hint'}>{canvaProblem || (short ? 'ลิงก์สั้น canva.link จะถูกแปลงเป็นลิงก์เต็มให้'
+        <small className={canvaProblem ? 'field-error' : canvaWarning ? 'field-warning' : 'field-hint'}>{canvaProblem || canvaWarning || (short ? 'ลิงก์สั้น canva.link จะถูกแปลงเป็นลิงก์เต็มให้'
           : 'ใน Canva กด แชร์ → ตั้ง "ทุกคนที่มีลิงก์" ให้ดูได้ แล้วคัดลอกลิงก์ ถ้าไม่ตั้ง ผู้เล่นจะเห็นกรอบว่าง')}</small></label>
       <label>ภาพ (ไม่บังคับ){handout?.image && !file && <small className="field-hint"> · มีภาพอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทน</small>}
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => setFile(event.target.files?.[0])} /></label>
@@ -157,7 +159,7 @@ export function HandoutInbox({ room, open }: { room: Snapshot; open: (handout: H
     {presented && !dm && <HandoutViewer room={room} handout={presented} presenting close={() => setClosedAt(room.presenting!.at)} />}
     {fresh && !presented && <div className="handout-card" role="status">
       <FileText size={18} aria-hidden="true" />
-      <span>DM ส่งเอกสาร: <b>{fresh.title}</b></span>
+      <span>DM ส่ง Cutscene: <b>{fresh.title}</b></span>
       <button className="primary" onClick={() => { mark(fresh.id); open(fresh) }}>เปิดอ่าน</button>
       <button onClick={() => mark(fresh.id)}>ไว้ทีหลัง</button>
     </div>}
