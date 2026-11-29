@@ -1,4 +1,4 @@
-import { ArrowDown, Ban, BedDouble, CircleDot, EarOff, EyeOff, FlaskConical, Ghost, Hand, Heart, Link, Lock, Moon, Mountain, Sparkles, Tag, Zap } from 'lucide-react'
+import { Flame, Music, Shield, Droplet, ArrowDown, Ban, BedDouble, CircleDot, EarOff, EyeOff, FlaskConical, Ghost, Hand, Heart, Link, Lock, Moon, Mountain, Sparkles, Tag, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { conditionBase, conditionThai, isSrdCondition, rankConditions } from '../../../shared/conditions.ts'
 import { activeConditions } from '../../../shared/effects.ts'
@@ -12,9 +12,12 @@ export const conditionIcons: Record<ConditionName, LucideIcon> = {
   Prone: ArrowDown, Restrained: Link, Stunned: Zap, Unconscious: BedDouble, Concentration: CircleDot
 }
 
+/** 0.20: effects that are not SRD conditions but have a clear look (Rage, Bardic Inspiration, AC changes, ongoing damage). */
+export const effectIcons: Record<string, LucideIcon> = { Raging: Flame, Inspired: Music, AC: Shield, Bleeding: Droplet, Burning: Flame }
+
 export function ConditionIcon({ name, size = 14 }: { name: string; size?: number }) {
   const { base } = conditionBase(name)
-  const Icon = isSrdCondition(base) ? conditionIcons[base] : Tag
+  const Icon = isSrdCondition(base) ? conditionIcons[base] : effectIcons[base] ?? Tag
   return <Icon size={size} aria-hidden="true" />
 }
 
