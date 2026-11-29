@@ -793,16 +793,20 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     }, token ? 450 : 250)
   }
   useEffect(() => () => clearTimeout(hoverTimer.current), [])
-  // 0.20: Esc also closes the token wheel (the wheel grew an AC command and covered more of the map).
+  // 0.20: Esc also closes the token wheel (the wheel grew an AC command and covers more of the map).
+  // Registered once, reading the latest selection from a ref: the table re-renders during the same Esc press,
+  // and a listener swapped out mid-event would never run.
+  const latestPick = useRef({ selected, select })
+  latestPick.current = { selected, select }
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('.scrim') || editableTarget(event.target)) return
       setHover(undefined)
-      if (selected) select('')
+      if (latestPick.current.selected) latestPick.current.select('')
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [selected, select])
+  }, [])
   const hoverToken = hover && !menu && !draft ? scene.tokens.find(token => token.id === hover.tokenId) : undefined
   const canCondition = Boolean(command && barSheet && (dm || barSheet.ownerId === room.me.id))
   function toggleCondition(name: string) {
