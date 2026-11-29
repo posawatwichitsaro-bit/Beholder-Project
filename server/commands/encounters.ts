@@ -56,7 +56,7 @@ export function parseEncounterGroups(value: unknown) {
 
 /** Saved encounters and placing them (0.15, pins in 0.18). Returns `unhandled` for any other command. */
 export function encounterCommand(ctx: CommandContext): unknown {
-  const { room, member, command, scene } = ctx
+  const { room, member, command, scene, dmLayer } = ctx
   switch (command.type) {
     case 'encounter': {
       // 0.15: the DM prepares an encounter (create, edit by encounterId, or remove). Players never see these.
@@ -104,7 +104,7 @@ export function encounterCommand(ctx: CommandContext): unknown {
       const placed = sheets.map((sheet, index) => {
         const creature: Actor = { ...sheet, id: id(), ownerId: member.id, name: monsterName(room, sheet.name) }
         room.actors.push(creature)
-        target.tokens = [...target.tokens, { id: id(), actorId: creature.id, x: spots[index].x, y: spots[index].y }]
+        target.tokens = [...target.tokens, { id: id(), actorId: creature.id, x: spots[index].x, y: spots[index].y, ...dmLayer() }]
         return creature
       })
       const xp = groups.reduce((sum, group) => sum + xpForCr(group.cr) * group.count, 0)

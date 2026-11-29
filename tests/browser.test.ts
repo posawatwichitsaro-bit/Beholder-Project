@@ -1738,6 +1738,101 @@ test('0.20: token card and AC badge, temporary AC, group HP, ongoing damage and 
   await mira.getByRole('group', { name: 'เพลงที่เล่นอยู่' }).getByText('tavern').waitFor()
 })
 
+test('0.21: the DM hides a monster on the DM layer, reveals it, locks and hides layers; players see only what they should', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const mira = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.21', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async (page: Page = dm) => (await page.request.get(path)).json() as Promise<Snapshot>
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    return response
+  }
+  await command(dm, { type: 'scene', name: 'Crypt', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command(dm, { type: 'activate', sceneId })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Ghast', hp: 20, maxHp: 20 }, x: 5, y: 2 })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra' } })
+  const lyra = (await state()).actors.find(actor => actor.name === 'Lyra')!
+  await command(mira, { type: 'place', sceneId, actorId: lyra.id, role: 'character', x: 2, y: 2 })
+  const miraSees = async (name: string) => (await state(mira)).publicActors.some(actor => actor.name === name)
+
+  await dm.goto(base + '/room/' + room.id)
+  const canvas = dm.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  const frame = (await canvas.boundingBox())!
+  const cell = (x: number, y: number) => ({ x: frame.x + 36 + (x + .5) * 48, y: frame.y + 36 + (y + .5) * 48 })
+  const pageFor = async (wheel: ReturnType<Page['getByRole']>, name: string) => {
+    for (let page = 0; page < 4 && !(await wheel.getByRole('button', exact(name)).count()); page++) await wheel.getByRole('button', exact('หน้าถัดไปของคำสั่ง')).click()
+  }
+
+  // Move the Ghast to the DM layer from its wheel: it leaves Mira's table entirely.
+  await dm.mouse.click(cell(5, 2).x, cell(5, 2).y)
+  const wheel = dm.getByRole('toolbar', exact('คำสั่งของ Ghast'))
+  await wheel.waitFor()
+  await pageFor(wheel, 'ย้ายชั้น')
+  await wheel.getByRole('button', exact('ย้ายชั้น')).click()
+  await dm.getByRole('group', { name: 'ย้ายไปชั้น' }).getByRole('button', exact('DM')).click()
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).scenes[0].tokens.some((token: { layer?: string }) => token.layer === 'dm'), path)
+  assert.equal(await miraSees('Ghast'), false)
+  assert.equal(await miraSees('Lyra'), true)
+
+  // Reveal it in one click.
+  await pageFor(wheel, 'เผยตัว')
+  await wheel.getByRole('button', exact('เผยตัว')).click()
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).scenes[0].tokens.every((token: { layer?: string }) => !token.layer), path)
+  assert.equal(await miraSees('Ghast'), true)
+  await dm.keyboard.press('Escape')
+
+  // The layer panel: lock the board (nothing moves, players included), then hide it from players.
+  await dm.getByRole('button', exact('Layers')).click()
+  const panel = dm.getByRole('group', { name: 'Layers' })
+  await panel.getByRole('button', exact('ล็อกชั้น กระดาน')).click()
+  await waitInPage(dm, async url => ((await (await fetch(url)).json()).scenes[0].layers?.locked ?? []).includes('board'), path)
+  const token = (await state()).scenes[0].tokens.find(item => item.actorId === lyra.id)!
+  assert.equal((await command(mira, { type: 'move', sceneId, tokenId: token.id, x: 3, y: 2 })).status(), 400)
+  await panel.getByRole('button', exact('ปลดล็อกชั้น กระดาน')).click()
+  await panel.getByRole('button', exact('ซ่อนชั้น กระดาน จากผู้เล่น')).click()
+  await waitInPage(dm, async url => ((await (await fetch(url)).json()).scenes[0].layers?.hidden ?? []).includes('board'), path)
+  assert.equal(await miraSees('Ghast'), false, 'the board layer hidden: the Ghast is gone again')
+  assert.equal(await miraSees('Lyra'), true, 'her own token stays')
+  // "Layers ที่เลือกอยู่" decides where the next piece goes.
+  await panel.getByRole('radio', exact('DM')).check()
+  await dm.getByRole('button', exact('Layers')).getByText('DM').waitFor()
+  await panel.getByRole('button', exact('แสดงชั้น กระดาน จากผู้เล่น')).click()
+})
+
+test('0.21: a player starts from a ready-made wizard at level 5 and gets a full sheet with gear and spells', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const mira = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Pregens', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  await mira.goto(base + '/room/' + room.id)
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.getByRole('button', exact('+ ตัวละคร')).click()
+  const wizard = mira.getByRole('dialog', { name: 'สร้างตัวละคร' })
+  await wizard.getByRole('button', { name: /^เริ่มจากตัวละครสำเร็จรูป/ }).click()
+  const picker = wizard.getByRole('group', { name: 'ตัวละครสำเร็จรูป' })
+  assert.equal(await picker.getByRole('button', { name: /^เลือก / }).count(), 12)
+  await picker.getByLabel('เลเวลเริ่มต้น').selectOption('5')
+  await picker.getByRole('button', exact('เลือก Fizzwick Brassgear')).click()
+  await picker.getByRole('button', exact('ใช้ตัวละครนี้')).click()
+  await wizard.waitFor({ state: 'detached' })
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.some((actor: { name: string }) => actor.name === 'Fizzwick Brassgear'), path)
+  const sheet = (await (await mira.request.get(path)).json() as Snapshot).actors.find(actor => actor.name === 'Fizzwick Brassgear')!
+  assert.equal(sheet.classLevel, 'Wizard 5')
+  assert.equal(sheet.subclass, 'Evoker')
+  assert.ok(sheet.spellbook!.some(entry => entry.id === 'srd-5.2.1:spell:fireball'))
+  assert.ok(sheet.inventory!.some(item => item.name === 'Quarterstaff'))
+  assert.match(sheet.slots, /L3 2\/2/)
+})
+
 /** 0.20: every picture upload asks for its size first; keep the default 100 %. */
 async function confirmImageScale(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })

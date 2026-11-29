@@ -5,6 +5,7 @@ import type { Ability, Sheet } from '../../../shared/model.ts'
 import { abilityModifier, armorPresets, hitDiceByClass } from '../../../shared/characterStats.ts'
 import { Button, Dialog } from '../../ui/index.ts'
 import { PictureInput } from './PictureInput.tsx'
+import { PregenPicker } from './PregenPicker.tsx'
 import { buildCharacter, classInfo, suggestedAbilities, weapons } from './wizard.ts'
 import { backgrounds, isBackground, isSpecies, pointBuyBudget, pointBuyCost, rollAbilityScores, species, withBackground } from './origins.ts'
 import type { BackgroundBonus, BackgroundName, SpeciesName } from './origins.ts'
@@ -42,6 +43,8 @@ export function CharacterWizard({ save, close, openEditor }: {
   const [loadingImage, setLoadingImage] = useState(false)
   const [pdfState, setPdfState] = useState<'idle' | 'reading' | string>('idle')
   const [saving, setSaving] = useState(false)
+  // 0.21: start from a ready-made character instead.
+  const [pregen, setPregen] = useState(false)
   const sheet = useMemo(() => buildCharacter({ ...choices, name: choices.name || 'ตัวละครใหม่' }), [choices])
   const set = (patch: Partial<WizardChoices>) => setChoices(current => ({ ...current, ...patch }))
   function chooseClass(className: ClassName) {
@@ -99,7 +102,13 @@ export function CharacterWizard({ save, close, openEditor }: {
       </li>)}
     </ol>
 
-    {step === 0 && <div className="wizard-page">
+    {step === 0 && pregen && <PregenPicker back={() => setPregen(false)} choose={async built => {
+      if (!await save(built)) return false
+      close()
+      return true
+    }} />}
+    {step === 0 && !pregen && <div className="wizard-page">
+      <button type="button" className="wizard-pregen" onClick={() => setPregen(true)}>เริ่มจากตัวละครสำเร็จรูป<small>12 คลาส เลือกเลเวล 1–5 แล้วเล่นได้ทันที</small></button>
       <label>ชื่อตัวละคร<input autoFocus value={choices.name} maxLength={120} onChange={event => set({ name: event.target.value })} placeholder="เช่น Mira Ash" /></label>
       <PictureInput label="รูปตัวละครบน Token" value={choices.portrait} pending={setLoadingImage} change={portrait => set({ portrait })} />
       <div className="wizard-alt">

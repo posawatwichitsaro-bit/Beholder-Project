@@ -1,4 +1,7 @@
+import { hiddenLayer, isLocked, layerOf, layers } from '../../../shared/layers.ts'
+import type { Layer } from '../../../shared/layers.ts'
 import { AcControl } from '../combat/AcControl.tsx'
+import { LayerBar, MoveToLayer } from './LayerBar.tsx'
 import { OngoingDamage } from '../combat/OngoingDamage.tsx'
 import { GroupHp, TokenCard } from './TokenCard.tsx'
 import { conditionImage, onIconsLoaded } from './conditionArt.ts'
@@ -80,6 +83,12 @@ type Gesture = {
 }
 const editableTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement && Boolean(target.closest('input,select,textarea,[contenteditable]'))
+
+/** Background first, then the board, then the DM layer (keeps the order within a layer). */
+function sortByLayer<T extends { layer?: Layer }>(list: T[]) {
+  const rank = (piece: T) => layers.indexOf(layerOf(piece))
+  return [...list].sort((a, b) => rank(a) - rank(b))
+}
 
 export function Board({ room, scene, selected, targetId, select, move, copy, paste, place, placementLabel, mainTokenId, actions, focus, areaKind, areaSize, areaLabel, preview, onArea, drop, moveObject, calibrate, gridOverride, quickHp, command, attackDrop }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -354,17 +363,23 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     const board = pixi.current!
     board.setDetail(detailZoom)
     const ready2 = (picture?: HTMLImageElement) => picture && picture.complete && picture.naturalWidth ? picture : undefined
-    const objects: ObjectLook[] = (scene.objects ?? []).map(object => {
+    // 0.21: draw by layer (background, board, DM); the background may sit above the tokens.
+    const settings = scene.layers
+    const objects: ObjectLook[] = sortByLayer(scene.objects ?? []).map(object => {
       const shift = objectDraft?.id === object.id ? objectDraft.delta : { x: 0, y: 0 }
       const picture = ready2(object.image ? images.current.get(object.image) : undefined)
       return {
         id: object.id, x: object.x + shift.x, y: object.y + shift.y, width: object.width, height: object.height, name: object.name,
         color: objectColors[object.kind], picture, contained: Boolean(object.image && sceneArtByImage(object.image)),
         faded: object.kind === 'structure' && object.hp <= 0, selected: selectedObject === object.id || objectGroup.includes(object.id),
-        hp: object.kind === 'structure' && object.hp > 0 ? { hp: object.hp, maxHp: object.maxHp } : undefined
+        hp: object.kind === 'structure' && object.hp > 0 ? { hp: object.hp, maxHp: object.maxHp } : undefined,
+        top: Boolean(settings?.backgroundAbove && layerOf(object) === 'background'),
+        hiddenTag: dm && hiddenLayer(settings, layerOf(object))
       }
     })
-    const tokens: TokenLook[] = scene.tokens.map((token, index) => {
+    const tokens: TokenLook[] = sortByLayer(scene.tokens).map(token => {
+      const index = scene.tokens.indexOf(token)
+      const veiled = hiddenLayer(settings, layerOf(token))
       const delta = draft?.tokenIds.includes(token.id) ? draft.delta : undefined
       const actor = creature(token)
       const affected = Boolean(outline && areaContains(outline, { x: token.x + span(token) / 2, y: token.y + span(token) / 2 }))
@@ -377,6 +392,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       const marks: MarkLook[] = conditions.slice(0, room).map(item => ({ text: conditionGlyph(item.name), image: conditionImage(item.name) }))
       if (conditions.length > room) marks.push({ text: '+' + (conditions.length - room) })
       if (waiting) marks.unshift({ text: '!', alert: true })
+      // On a layer players do not see: faded, and tagged for the DM.
+      if (veiled && dm) marks.unshift({ text: 'DM' })
       // AC only when this seat may know it (players: player characters and their own creatures).
       const armor = actor && actor.ac !== undefined ? acOf({ ac: actor.ac, effects: actor.effects }) : undefined
       const highlighted = affected || targetId === token.actorId || group.includes(token.id) || selected === token.actorId
@@ -387,7 +404,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         monsterArt: Boolean(actor?.portrait && isMonsterArt(actor.portrait)),
         ring: affected || targetId === token.actorId ? '#ff9e88' : group.includes(token.id) ? '#9fc4f0' : current === token.actorId ? '#ffd08a' : selected === token.actorId ? '#e0b878' : tokenColor(index),
         ringWidth: highlighted ? 4 : 2, current: current === token.actorId, main: mainTokenId === token.id,
-        faint: Boolean(actor && hasCondition(actor, 'Invisible')),
+        faint: veiled || Boolean(actor && hasCondition(actor, 'Invisible')),
         hp: actor ? { hp: actor.hp, maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
         ac: armor !== undefined && actor ? { value: armor, changed: armor > actor.ac! ? 1 : armor < actor.ac! ? -1 : 0 } : undefined
       }
@@ -449,11 +466,12 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   function canMove(token: Token) {
     return dm || room.actors.some(actor => actor.id === token.actorId)
   }
+  // 0.21: pieces on a locked layer cannot be picked: clicks fall through to what is below (or pan the board).
   function objectAt(point: Point) {
-    return pieceAt(transformNow, scene.objects ?? [], point, object => object)
+    return pieceAt(transformNow, (scene.objects ?? []).filter(object => !isLocked(scene.layers, object)), point, object => object)
   }
   function tokenAt(point: Point) {
-    return pieceAt(transformNow, scene.tokens, point, token => ({ width: span(token), height: span(token) }))
+    return pieceAt(transformNow, scene.tokens.filter(token => !isLocked(scene.layers, token)), point, token => ({ width: span(token), height: span(token) }))
   }
   function openMenuAt(point: Point) {
     const token = tokenAt(point)
@@ -774,6 +792,12 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   // One-click conditions on the token bar (the DM, or the token's owner).
   const [conditionsOpen, setConditionsOpen] = useState(false)
   const [acOpen, setAcOpen] = useState(false)
+  // 0.21: the DM moves the picked piece to another layer, or reveals a hidden creature in one click.
+  const [layerOpen, setLayerOpen] = useState(false)
+  useEffect(() => setLayerOpen(false), [selected, selectedObject])
+  const barPiece = selectedToken ?? barObject
+  const moveLayer = (layer: Layer, tokenIds: string[], objectIds: string[]) =>
+    command && void command({ type: 'setLayer', layer, ...(tokenIds.length ? { tokenIds } : {}), ...(objectIds.length ? { objectIds } : {}) })
   useEffect(() => { setConditionsOpen(false); setAcOpen(false) }, [selected])
   // 0.20: the owner (or the DM) changes AC for a while from the wheel.
   const canAc = Boolean(command && barSheet && (dm || barSheet.ownerId === room.me.id))
@@ -913,6 +937,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         <Ruler size={16} aria-hidden="true" /><span className="board-tool-label">วัดระยะ</span></button>
       <button aria-label="แสดง Grid" aria-pressed={gridPref} onClick={() => usePrefs.getState().update({ showGrid: !gridPref })} title="แสดงหรือซ่อนเส้น Grid (G)">
         <Grid3x3 size={16} aria-hidden="true" /></button>
+      {dm && command && <LayerBar settings={scene.layers} command={command} />}
       {dm && command && <button aria-label="เครื่องมือฉาก" aria-pressed={visionOpen} onClick={() => setVisionOpen(open => !open)} title="ผนัง ประตู แสง ความมืด Difficult Terrain และการมองเห็นของผู้เล่น">
         <EyeIcon size={16} aria-hidden="true" /></button>}
       <span className="board-tools-sep" aria-hidden="true" />
@@ -943,6 +968,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       const wheelActions = wheelOrder([
         ...barActions,
         ...(canAc ? [{ label: 'AC', pressed: acOpen, run: () => setAcOpen(open => !open) }] : []),
+        ...(dm && command && selectedToken && layerOf(selectedToken) === 'dm' ? [{ label: 'เผยตัว', run: () => moveLayer('board', [selectedToken.id], []) }] : []),
+        ...(dm && command && barPiece ? [{ label: 'ย้ายชั้น', pressed: layerOpen, run: () => setLayerOpen(open => !open) }] : []),
         ...(canCondition ? [{ label: 'สภาพ', pressed: conditionsOpen, run: () => setConditionsOpen(open => !open) }] : [])
       ] as WheelAction[])
       return <ActionWheel center={middle} radius={Math.min(w, h) * scene.cell * zoom * .42} bounds={size}
@@ -965,6 +992,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         extra={<>
           {barSheet && (dm || barSheet.ownerId === room.me.id) && <TurnChips actor={barSheet} scene={scene} command={command} />}
           {canAc && acOpen && barSheet && command && <AcControl actor={barSheet} command={command} />}
+          {dm && layerOpen && barPiece && <MoveToLayer current={layerOf(barPiece)} move={layer => moveLayer(layer, selectedToken ? [selectedToken.id] : [], barObject ? [barObject.id] : [])} />}
           {canCondition && conditionsOpen && barSheet && <span className="selection-bar-chips" role="group" aria-label={'สภาพของ ' + barSheet.name}>
             {srdConditions.filter(name => name !== 'Exhaustion').map(name => {
               const on = parseConditions(barSheet.conditions).some(item => item.name === name)
@@ -979,6 +1007,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     {dragBudget && <div className={'move-budget' + (dragBudget.used > dragBudget.speed ? ' over' : '')} role="status">
       เดิน {dragBudget.used}/{dragBudget.speed} ฟุต{dragBudget.used > dragBudget.speed ? ' · เกิน Speed' : ''}</div>}
     {selectionCount > 1 && <div className="selection-count" role="status">เลือก {selectionCount} {objectGroup.length ? 'ชิ้น' : 'Token'}</div>}
+    {dm && command && selectionCount > 1 && !draft && <div className="group-layer"><MoveToLayer move={layer => moveLayer(layer, group, objectGroup)} /></div>}
     {dm && command && group.length > 1 && !objectGroup.length && !draft && <GroupHp actorIds={group.map(id => scene.tokens.find(token => token.id === id)?.actorId).filter((id): id is string => Boolean(id))} command={command} />}
     {hoverToken && (() => {
       const view = room.publicActors.find(actor => actor.id === hoverToken.actorId)

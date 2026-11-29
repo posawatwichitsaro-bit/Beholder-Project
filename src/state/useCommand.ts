@@ -1,6 +1,7 @@
 import { api, commandId, json } from '../lib/api.ts'
 import { refreshRoom } from './connection.ts'
 import { roomPath, useRoomStore } from './roomStore.ts'
+import { placingCommands, useBoardLayer } from './boardLayer.ts'
 
 export type Command = Record<string, unknown>
 export type Send = (command: Command) => Promise<boolean>
@@ -44,7 +45,10 @@ async function deliver(command: Command, created?: (sceneId: string) => void, an
   store.setError('')
   try {
     const silent = room.me.role === 'dm' && store.privateRoll && privateRollTypes.has(String(command.type))
-    const payload = json({ ...command, privateRoll: silent, commandId: commandId(), revision: room.revision })
+    // 0.21: the DM's new pieces go to "Layers ที่เลือกอยู่".
+    const layer = useBoardLayer.getState().layer
+    const layered = room.me.role === 'dm' && layer !== 'board' && command.layer === undefined && placingCommands.has(String(command.type)) ? { layer } : {}
+    const payload = json({ ...command, ...layered, privateRoll: silent, commandId: commandId(), revision: room.revision })
     let receipt: { sceneId?: string; notice?: string }
     try { receipt = await api(roomPath(room.id) + '/commands', payload) }
     catch (error) {
