@@ -527,7 +527,7 @@ test('first visit shows the role tour once; display settings stay on this device
   await openPanel(page, 'ตั้งค่าการแสดงผล')
   await page.getByRole('button', exact('เริ่มทัวร์แนะนำอีกครั้ง')).click()
   await page.getByRole('heading', exact('ยินดีต้อนรับสู่โต๊ะของคุณ')).waitFor()
-  for (let step = 0; step < 5; step++) await page.getByRole('button', exact('ถัดไป')).click()
+  for (let step = 0; step < 7; step++) await page.getByRole('button', exact('ถัดไป')).click()
   await page.getByRole('button', exact('เริ่มเล่น')).click()
   await page.locator('.tour').waitFor({ state: 'detached' })
 })
