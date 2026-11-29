@@ -193,3 +193,7 @@
 .whats-new .primary { justify-self: end; }
 .handouts-lead { margin: 0 0 6px; font-size: var(--bh-text-xs); }
 .present-maps h3 { margin: 6px 0 4px; font: 700 var(--bh-text-sm) var(--bh-font-heading); }
+.hud-ping { margin-left: 4px; opacity: .8; font-variant-numeric: tabular-nums; }
+.hud-ping.slow { color: #ffb08a; opacity: 1; }
+.table-status p { margin: 0 0 4px; font-size: var(--bh-text-sm); }
+.table-status legend { display: inline-flex; align-items: center; gap: 4px; }

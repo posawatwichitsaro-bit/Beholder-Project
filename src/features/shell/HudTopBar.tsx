@@ -1,3 +1,4 @@
+import { usePing } from '../help/TableStatus.tsx'
 import { Boxes, Menu, Search, Wifi, WifiOff } from 'lucide-react'
 import { BeholderEyeIcon, Button } from '../../ui/index.ts'
 
@@ -20,6 +21,8 @@ export function HudTopBar({ sceneName, roomName, preparing, live, canPublish, pu
   bringParty?: { names: string[]; run: () => void }
   online: boolean; me: string; dm: boolean
 }) {
+  // 0.22: round trip to the server, so lag shows as a number.
+  const ping = usePing()
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   return <header className="table-header hud-top">
     <button type="button" className="hud-menu" aria-label="เมนูโต๊ะ" aria-expanded={railOpen} aria-controls="hud-rail" onClick={toggleRail}>
@@ -49,6 +52,7 @@ export function HudTopBar({ sceneName, roomName, preparing, live, canPublish, pu
       <span className={online ? 'online' : 'offline'} title={online ? 'เชื่อมต่อสด' : 'กำลังเชื่อมต่อใหม่'}>
         {online ? <Wifi size={14} aria-hidden="true" /> : <WifiOff size={14} aria-hidden="true" />}
         {online ? 'สด' : 'กำลังเชื่อมต่อ'}
+        {online && ping !== undefined && <small className={'hud-ping' + (ping > 300 ? ' slow' : '')} title="เวลาไปกลับถึง server">{ping} ms</small>}
       </span>
       <span className="hud-me">{me} · {dm ? 'DM' : 'ผู้เล่น'}</span>
     </div>

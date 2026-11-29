@@ -1,3 +1,4 @@
+import { recordCommand, tableStatus } from './status.ts'
 import { sceneForPlayer } from '../shared/layers.ts'
 import express from 'express'
 import type { Request, Response, NextFunction } from 'express'
@@ -176,6 +177,12 @@ export async function createApp(database: Database, assetDirectory: string) {
     })
     res.json(tables)
   })
+  // 0.22: the DM's "สถานะโต๊ะ": command times and how busy this computer is.
+  app.get('/api/rooms/:id/status', async (req, res) => {
+    const id = await memberId(database.query, req.params.id, req.headers.cookie)
+    if (memberOf(await roomBy(database.query, req.params.id), id).role !== 'dm') throw new Forbidden('สงวนให้ DM')
+    res.set('Cache-Control', 'no-store').json(tableStatus())
+  })
   app.get('/api/health', async (_req, res) => {
     await database.query('SELECT 1')
     res.json({ status: 'ok' })
@@ -263,6 +270,7 @@ export async function createApp(database: Database, assetDirectory: string) {
     const command = req.body as Command
     if (!command || typeof command.commandId !== 'string' || !uuid.test(command.commandId)) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
     const roomId = req.params.id
+    const started = performance.now()
     const result = await database.transaction(async query => {
       const id = await memberId(query, roomId, req.headers.cookie, true)
       const room = await roomBy(query, roomId, true)
@@ -289,6 +297,8 @@ export async function createApp(database: Database, assetDirectory: string) {
       return { room, receipt }
     })
     if (result.room) publish(result.room)
+    // 0.22: how long the whole command took (lock, apply, save, publish), for the DM's table status.
+    recordCommand(String(command.type), performance.now() - started)
     res.json(result.receipt)
   })
   /**

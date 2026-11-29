@@ -1,3 +1,4 @@
+import { TableStatusPanel } from './TableStatus.tsx'
 import type { AttackPace } from '../../state/prefs.ts'
 import { usePrefs, uiScales } from '../../state/prefs.ts'
 import type { Role } from '../shell/panelRegistry.ts'
@@ -13,6 +14,7 @@ import { sendCommand } from '../../state/useCommand.ts'
 export function SettingsPanel({ role, replayTour }: { role: Role; replayTour: () => void }) {
   const prefs = usePrefs()
   const rules = useRoomStore(state => state.room?.settings)
+  const roomId = useRoomStore(state => state.room?.id)
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   const shortcuts: [string, string][] = [
     [mac ? '⌘ K' : 'Ctrl K', 'ค้นหาคำสั่ง'],
@@ -49,6 +51,7 @@ export function SettingsPanel({ role, replayTour }: { role: Role; replayTour: ()
         <option value="fast">เร็ว · ขึ้นผลทันที</option>
       </select></label>
     </fieldset>
+    {role === 'dm' && roomId && <TableStatusPanel roomId={roomId} />}
     {role === 'dm' && <fieldset className="settings-group">
       <legend>กติกาของห้อง</legend>
       <label className="settings-toggle"><input type="checkbox" checked={rules?.encumbrance !== false}
