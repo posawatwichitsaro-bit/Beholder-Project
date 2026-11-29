@@ -1834,6 +1834,57 @@ test('0.21: a player starts from a ready-made wizard at level 5 and gets a full 
   assert.match(sheet.slots, /L3 2\/2/)
 })
 
+test('0.22: rail names, the นำเสนอ panel, resizing a token by its handle with a foot label, attack pace and table status', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.22', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await dm.request.get(path)).json() as Promise<Snapshot>
+  const command = async (body: Record<string, unknown>) => {
+    const response = await dm.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command({ type: 'scene', name: 'Keep', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command({ type: 'activate', sceneId })
+  await command({ type: 'place', sceneId, kind: 'pc', sheet: { ...blankSheet(), name: 'Bram' }, x: 4, y: 3 })
+  await dm.goto(base + '/room/' + room.id)
+
+  // Names next to the rail icons; แผนที่โลก and นำเสนอ are easy to find.
+  const rail = dm.getByRole('navigation', { name: 'ระบบในห้อง' })
+  await rail.locator('.hud-rail-name', { hasText: 'แผนที่โลก' }).waitFor()
+  await rail.locator('.hud-rail-name', { hasText: 'นำเสนอ' }).waitFor()
+  await openPanel(dm, 'นำเสนอ')
+  await dm.locator('.handouts-lead').waitFor()
+
+  // Pick Bram and drag the corner handle out: the label counts whole feet, and the token keeps its rules size.
+  const canvas = dm.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  const frame = (await canvas.boundingBox())!
+  await dm.mouse.click(frame.x + 36 + 4.5 * 48, frame.y + 36 + 3.5 * 48)
+  const handle = dm.locator('.transform-handle[data-handle=se]')
+  await handle.waitFor()
+  const box = (await handle.boundingBox())!
+  await dm.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await dm.mouse.down()
+  await dm.mouse.move(box.x + box.width / 2 + 24, box.y + box.height / 2 + 24, { steps: 6 })
+  await dm.locator('.transform-label').filter({ hasText: /^\d+ ฟุต$/ }).waitFor()
+  await dm.mouse.up()
+  await waitInPage(dm, async url => ((await (await fetch(url)).json()).scenes[0].tokens[0].size ?? 0) > 5, path)
+  const after = await state()
+  assert.ok(Number.isInteger(after.scenes[0].tokens[0].size))
+  assert.equal(after.actors[0].size, 'Medium', 'rules unchanged')
+
+  // Attack pace and table status live in the display settings.
+  await openPanel(dm, 'ตั้งค่าการแสดงผล')
+  await dm.getByLabel('จังหวะการโจมตี').selectOption('slow')
+  assert.equal(await dm.evaluate(() => JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}').attackPace), 'slow')
+  const status = dm.locator('.table-status')
+  await status.getByText(/คำสั่งใน 30 นาทีล่าสุด/).waitFor()
+  await dm.locator('.hud-ping').waitFor()
+})
+
 /** 0.20: every picture upload asks for its size first; keep the default 100 %. */
 async function confirmImageScale(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })

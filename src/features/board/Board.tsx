@@ -1039,7 +1039,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
             x: barObject.x + (change.anchor?.dx ?? 0) / 5, y: barObject.y + (change.anchor?.dy ?? 0) / 5 })
         }} />
     })()}
-    {showBar && barTarget && (() => {
+    {showBar && barTarget && !shapeDraft && (() => {
       // 0.18: the commands sit in a wheel around the token (prototype C), several pages when there are many.
       const w = barObject ? barObject.width : span(selectedToken!)
       const h = barObject ? barObject.height : span(selectedToken!)
@@ -1052,7 +1052,10 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         ...(canShape ? [{ label: 'ปรับรูป', pressed: shapeOpen, run: () => setShapeOpen(open => !open) }] : []),
         ...(canCondition ? [{ label: 'สภาพ', pressed: conditionsOpen, run: () => setConditionsOpen(open => !open) }] : [])
       ] as WheelAction[])
-      return <ActionWheel center={middle} radius={Math.min(w, h) * scene.cell * zoom * .42} bounds={size}
+      // 0.22: with resize handles showing, the wheel orbits outside their frame so both can be reached.
+      const drawn = selectedToken ? (selectedToken.size ?? span(selectedToken) * 5) / 5 : Math.max(w, h)
+      const wheelRadius = canShape ? Math.max(Math.min(w, h) * scene.cell * zoom * .42, drawn * grid * .71 + 16) : Math.min(w, h) * scene.cell * zoom * .42
+      return <ActionWheel center={middle} radius={wheelRadius} bounds={size}
         title={'คำสั่งของ ' + (barActor?.name ?? barObject?.name ?? '')} actions={wheelActions}
         info={<>
           <span className="selection-bar-name">
