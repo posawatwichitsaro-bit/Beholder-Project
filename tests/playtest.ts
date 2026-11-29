@@ -34,7 +34,7 @@ const browser = await chromium.launch({ channel: 'msedge' })
 const seat = async () => {
   const page = await browser.newPage({ viewport: { width: 1366, height: 820 } })
   page.setDefaultTimeout(8000)
-  await page.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true } })))
+  await page.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true }, seenNews: 'all' })))
   return page
 }
 const dm = await seat()

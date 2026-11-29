@@ -1,3 +1,4 @@
+import { appVersion } from '../shared/version.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -33,12 +34,12 @@ async function waitInPage<A>(page: Page, check: (arg: A) => Promise<unknown>, ar
  */
 async function seat(browser: Browser, options?: Parameters<Browser['newPage']>[0]) {
   const page = await browser.newPage(options)
-  await page.addInitScript(() => {
+  await page.addInitScript(version => {
     try {
       const stored = JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}') ?? {}
-      localStorage.setItem('beholder.prefs', JSON.stringify({ ...stored, tourSeen: { dm: true, player: true } }))
+      localStorage.setItem('beholder.prefs', JSON.stringify({ ...stored, tourSeen: { dm: true, player: true }, seenNews: version }))
     } catch { /* storage blocked: the tour shows, and Esc closes it */ }
-  })
+  }, appVersion)
   return page
 }
 
@@ -1588,7 +1589,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await dm.getByRole('button', exact('เครื่องมือฉาก')).click()
   await tools.waitFor({ state: 'detached' })
   const slidePng = async (color: string) => (await import('sharp')).default({ create: { width: 320, height: 180, channels: 3, background: color } }).png().toBuffer()
-  await openPanel(dm, 'Cutscene')
+  await openPanel(dm, 'นำเสนอ')
   await dm.getByRole('button', exact('+ Cutscene')).click()
   const form = dm.getByRole('dialog', { name: 'Cutscene ใหม่' })
   await form.getByLabel('หัวข้อ').fill('จดหมายจากท่านเคานต์')
@@ -1604,7 +1605,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await form.waitFor({ state: 'detached' })
   await waitInPage(dm, async url => (await (await fetch(url)).json()).handouts?.[0]?.slides?.length === 2, path)
   assert.equal((await state(mira)).handouts?.length ?? 0, 0, 'players get no Cutscene until it is presented')
-  assert.equal(await mira.getByRole('button', exact('Cutscene')).count(), 0, 'no Cutscene panel for players')
+  assert.equal(await mira.getByRole('button', exact('นำเสนอ')).count(), 0, 'no นำเสนอ panel for players')
   // Presenting: Mira sees page 1 full screen with the Canva frame locked; the DM turns to page 2 and she follows.
   await dm.getByRole('button', exact('นำเสนอ จดหมายจากท่านเคานต์')).click()
   const show = mira.getByRole('dialog', { name: 'DM กำลังนำเสนอ · จดหมายจากท่านเคานต์' })

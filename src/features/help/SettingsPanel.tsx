@@ -1,3 +1,4 @@
+import type { AttackPace } from '../../state/prefs.ts'
 import { usePrefs, uiScales } from '../../state/prefs.ts'
 import type { Role } from '../shell/panelRegistry.ts'
 import { appVersion } from '../../../shared/version.ts'
@@ -40,6 +41,13 @@ export function SettingsPanel({ role, replayTour }: { role: Role; replayTour: ()
         <span><b>แสดงเส้น Grid บนกระดาน</b><small>Token ยังเดินตามช่องเหมือนเดิมแม้ซ่อนเส้น</small></span></label>
       <label className="settings-toggle"><input type="checkbox" checked={prefs.dice3d} disabled={prefs.reduceMotion} onChange={event => prefs.update({ dice3d: event.target.checked })} />
         <span><b>ลูกเต๋า 3D</b><small>ลูกเต๋ากลิ้งแล้วหยุดที่หน้าที่ทอยได้ (ปิดเองเมื่อเปิดลดแอนิเมชัน)</small></span></label>
+      <label className="settings-toggle"><input type="checkbox" checked={prefs.railLabels} onChange={event => prefs.update({ railLabels: event.target.checked })} />
+        <span><b>แสดงชื่อปุ่ม</b><small>ชื่อสั้น ๆ ข้างไอคอนบนแถบด้านขวา ปิดได้ถ้าจอเล็ก</small></span></label>
+      <label>จังหวะการโจมตี<select value={prefs.attackPace} onChange={event => prefs.update({ attackPace: event.target.value as AttackPace })} aria-label="จังหวะการโจมตี">
+        <option value="normal">ปกติ · ทอย → โดน/พลาด → ความเสียหาย → HP ลด</option>
+        <option value="slow">ช้า (ดราม่า)</option>
+        <option value="fast">เร็ว · ขึ้นผลทันที</option>
+      </select></label>
     </fieldset>
     {role === 'dm' && <fieldset className="settings-group">
       <legend>กติกาของห้อง</legend>

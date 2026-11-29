@@ -176,3 +176,20 @@
 .hud-rail-button {
   height: clamp(26px, calc((100dvh - var(--header-height) - 2 * var(--hud-gap) - (var(--rail-groups, 3) - 1) * var(--_sep)) / var(--rail-count, 15) - var(--_gap)), 44px);
 }
+
+/* 0.22: names next to the rail icons (DMs could not find แผนที่โลก and นำเสนอ by icon alone). */
+.table:has(.hud-rail.labelled) { --hud-rail: 118px; }
+.hud-rail.labelled .hud-rail-button { width: 110px; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 6px 0 10px; }
+.hud-rail.labelled .hud-rail-button:hover { width: 114px; }
+.hud-rail.labelled .hud-rail-button[aria-pressed=true] { width: 118px; }
+.hud-rail-name { font: 600 var(--bh-text-xs)/1.1 var(--bh-font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.whats-new {
+  position: absolute; z-index: 20; top: calc(var(--header-height) + 16px); left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px));
+  display: grid; gap: 8px; padding: 14px 16px; background: var(--bh-parchment); color: var(--bh-ink); border: 1px solid var(--bh-brass); border-radius: var(--bh-radius-lg, 12px); box-shadow: 0 12px 32px #000a;
+}
+.whats-new h2 { display: flex; gap: 6px; align-items: center; margin: 0; font: 700 var(--bh-text-lg) var(--bh-font-heading); }
+.whats-new ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--bh-text-sm); }
+.whats-new li button { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.whats-new .primary { justify-self: end; }
+.handouts-lead { margin: 0 0 6px; font-size: var(--bh-text-xs); }
+.present-maps h3 { margin: 6px 0 4px; font: 700 var(--bh-text-sm) var(--bh-font-heading); }

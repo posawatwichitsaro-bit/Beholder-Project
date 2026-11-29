@@ -1,3 +1,5 @@
+import { appVersion } from '../../../shared/version.ts'
+import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
 import type { LibrarySection } from '../library/PersonalLibrary.tsx'
 import { StoragePanel } from '../account/StoragePanel.tsx'
@@ -200,8 +202,13 @@ export function Table({ account, changeAccount }: AccountProps) {
   useEffect(() => { if (!usePrefs.getState().tourSeen[role]) setTouring(true) }, [role])
   function endTour() {
     setTouring(false)
-    usePrefs.getState().update({ tourSeen: { ...usePrefs.getState().tourSeen, [role]: true } })
+    // A finished tour already covers what is new in this release.
+    usePrefs.getState().update({ tourSeen: { ...usePrefs.getState().tourSeen, [role]: true }, seenNews: appVersion })
   }
+  // 0.22: DMs who saw the tour before get a one-time "มีอะไรใหม่" card after an update.
+  const seenNews = usePrefs(state => state.seenNews)
+  // ('all' is for scripted runs that never want the card.)
+  const showNews = dm && !touring && usePrefs.getState().tourSeen.dm && seenNews !== appVersion && seenNews !== 'all'
 
   /** Open a panel. The DM's combat tracker is its own side panel, not a dock panel. */
   function openPanel(id: PanelId, stack = false) {
@@ -832,6 +839,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       copyScene={item => setSceneOperation({ mode: 'copy', scene: item })}
       deleteScene={item => setSceneOperation({ mode: 'delete', scene: item })} />}
     {touring && <Tour key={role} role={role} close={endTour} />}
+    {showNews && <WhatsNew close={() => usePrefs.getState().update({ seenNews: appVersion })} openPanel={id => { usePrefs.getState().update({ seenNews: appVersion }); openPanel(id) }} />}
     {conditionCreature && <EffectsPanel key={conditionCreature.id} room={room} creature={conditionCreature} send={commandHere} close={() => setConditionTarget(undefined)}
       sources={(dm ? room.publicActors : room.actors).filter(item => scene?.tokens.some(token => token.actorId === item.id)).map(item => ({ id: item.id, name: item.name }))} />}
     {paletteOpen && <CommandPalette commands={paletteCommands} close={() => setPaletteOpen(false)} />}
