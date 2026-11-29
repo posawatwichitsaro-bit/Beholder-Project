@@ -1,3 +1,5 @@
+import { TransformControls, TransformHandles } from './TransformHandles.tsx'
+import type { Shape } from './TransformHandles.tsx'
 import { hiddenLayer, isLocked, layerOf, layers } from '../../../shared/layers.ts'
 import type { Layer } from '../../../shared/layers.ts'
 import { AcControl } from '../combat/AcControl.tsx'
@@ -102,6 +104,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const [draft, setDraft] = useState<{ tokenIds: string[]; delta: Point }>()
   const [objectDraft, setObjectDraft] = useState<{ id: string; delta: Point }>()
   const [selectedObject, setSelectedObject] = useState<string>()
+  // 0.22: the shape being dragged with the handles (drawn before it is sent).
+  const [shapeDraft, setShapeDraft] = useState<{ id: string; feet?: { width: number; height: number }; anchor?: { dx: number; dy: number }; rotation?: number }>()
   const [selection, setSelection] = useState<{ from: Point; to: Point }>()
   const [calibration, setCalibration] = useState<{ from: Point; to: Point }>()
   const [areaDraft, setAreaDraft] = useState<Area>()
@@ -374,6 +378,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         faded: object.kind === 'structure' && object.hp <= 0, selected: selectedObject === object.id || objectGroup.includes(object.id),
         hp: object.kind === 'structure' && object.hp > 0 ? { hp: object.hp, maxHp: object.maxHp } : undefined,
         top: Boolean(settings?.backgroundAbove && layerOf(object) === 'background'),
+        rotation: shapeDraft?.id === object.id && shapeDraft.rotation !== undefined ? shapeDraft.rotation : object.rotation, flip: object.flip,
+        ...(shapeDraft?.id === object.id && shapeDraft.feet ? { width: shapeDraft.feet.width / 5, height: shapeDraft.feet.height / 5,
+          x: object.x + (shapeDraft.anchor?.dx ?? 0) / 5 + shift.x, y: object.y + (shapeDraft.anchor?.dy ?? 0) / 5 + shift.y } : {}),
         hiddenTag: dm && hiddenLayer(settings, layerOf(object))
       }
     })
@@ -406,14 +413,20 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         ringWidth: highlighted ? 4 : 2, current: current === token.actorId, main: mainTokenId === token.id,
         faint: veiled || Boolean(actor && hasCondition(actor, 'Invisible')),
         hp: actor ? { hp: actor.hp, maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
-        ac: armor !== undefined && actor ? { value: armor, changed: armor > actor.ac! ? 1 : armor < actor.ac! ? -1 : 0 } : undefined
+        ac: armor !== undefined && actor ? { value: armor, changed: armor > actor.ac! ? 1 : armor < actor.ac! ? -1 : 0 } : undefined,
+        look: (() => {
+          const draftHere = shapeDraft?.id === token.id ? shapeDraft : undefined
+          const size = draftHere?.feet?.width ?? token.size
+          const rotation = draftHere?.rotation ?? token.rotation
+          return size || rotation || token.flip ? { span: size ? size / 5 : undefined, rotation, flip: token.flip } : undefined
+        })()
       }
     })
     board.setObjects(objects)
     board.setTokens(tokens, new Set(draft?.tokenIds ?? []))
     const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture), ...tokens.flatMap(item => item.marks.map(mark => mark.image))].filter((item): item is HTMLImageElement => Boolean(item)))
     board.prune(inUse)
-  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
+  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
   useEffect(() => {
     if (!ready) return
     const areas = outline ? [{ shape: outline, color: '#ffb384' }] : []
@@ -796,6 +809,15 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const [layerOpen, setLayerOpen] = useState(false)
   useEffect(() => setLayerOpen(false), [selected, selectedObject])
   const barPiece = selectedToken ?? barObject
+  // 0.22: resize / rotate / mirror the picked piece (the look only). Owners and the DM for tokens; objects as dragging.
+  const [shapeOpen, setShapeOpen] = useState(false)
+  useEffect(() => setShapeOpen(false), [selected, selectedObject])
+  const canShape = Boolean(command && barPiece && !isLocked(scene.layers, barPiece) &&
+    (selectedToken ? canMove(selectedToken) : dm || Boolean(barObject?.temp)))
+  function reshape(patch: Record<string, unknown>) {
+    if (!command || !barPiece) return
+    void command({ type: 'transform', ...(selectedToken ? { tokenId: selectedToken.id } : { objectId: barObject!.id }), ...patch })
+  }
   const moveLayer = (layer: Layer, tokenIds: string[], objectIds: string[]) =>
     command && void command({ type: 'setLayer', layer, ...(tokenIds.length ? { tokenIds } : {}), ...(objectIds.length ? { objectIds } : {}) })
   useEffect(() => { setConditionsOpen(false); setAcOpen(false) }, [selected])
@@ -960,6 +982,28 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       }}>{action.label}</button>)}
       <button onClick={closeMenu}>ปิดเมนูคลิกขวา</button>
     </div>}
+    {showBar && canShape && barPiece && !draft && (() => {
+      const grid5 = grid / 5
+      const tokenFeet = selectedToken ? selectedToken.size ?? span(selectedToken) * 5 : 0
+      const feet = shapeDraft?.feet ?? (selectedToken ? { width: tokenFeet, height: tokenFeet } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) })
+      let rect: Shape
+      if (selectedToken) {
+        const middle = pixel({ x: selectedToken.x + span(selectedToken) / 2, y: selectedToken.y + span(selectedToken) / 2 })
+        rect = { x: middle.x - feet.width * grid5 / 2, y: middle.y - feet.height * grid5 / 2, width: feet.width * grid5, height: feet.height * grid5, rotation: shapeDraft?.rotation ?? selectedToken.rotation ?? 0 }
+      } else {
+        const corner = pixel({ x: barObject!.x + (shapeDraft?.anchor?.dx ?? 0) / 5, y: barObject!.y + (shapeDraft?.anchor?.dy ?? 0) / 5 })
+        rect = { x: corner.x, y: corner.y, width: feet.width * grid5, height: feet.height * grid5, rotation: shapeDraft?.rotation ?? barObject!.rotation ?? 0 }
+      }
+      const base = selectedToken ? { width: tokenFeet, height: tokenFeet } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) }
+      return <TransformHandles rect={rect} pxPerFoot={grid5} kind={selectedToken ? 'token' : 'object'} feet={base}
+        preview={next => setShapeDraft(next ? { id: barPiece.id, ...next } : undefined)}
+        commit={change => {
+          if (change.rotation !== undefined) reshape({ rotation: change.rotation })
+          else if (change.feet && selectedToken) reshape({ size: change.feet.width })
+          else if (change.feet && barObject) reshape({ widthFeet: change.feet.width, heightFeet: change.feet.height,
+            x: barObject.x + (change.anchor?.dx ?? 0) / 5, y: barObject.y + (change.anchor?.dy ?? 0) / 5 })
+        }} />
+    })()}
     {showBar && barTarget && (() => {
       // 0.18: the commands sit in a wheel around the token (prototype C), several pages when there are many.
       const w = barObject ? barObject.width : span(selectedToken!)
@@ -970,6 +1014,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         ...(canAc ? [{ label: 'AC', pressed: acOpen, run: () => setAcOpen(open => !open) }] : []),
         ...(dm && command && selectedToken && layerOf(selectedToken) === 'dm' ? [{ label: 'เผยตัว', run: () => moveLayer('board', [selectedToken.id], []) }] : []),
         ...(dm && command && barPiece ? [{ label: 'ย้ายชั้น', pressed: layerOpen, run: () => setLayerOpen(open => !open) }] : []),
+        ...(canShape ? [{ label: 'ปรับรูป', pressed: shapeOpen, run: () => setShapeOpen(open => !open) }] : []),
         ...(canCondition ? [{ label: 'สภาพ', pressed: conditionsOpen, run: () => setConditionsOpen(open => !open) }] : [])
       ] as WheelAction[])
       return <ActionWheel center={middle} radius={Math.min(w, h) * scene.cell * zoom * .42} bounds={size}
@@ -992,6 +1037,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         extra={<>
           {barSheet && (dm || barSheet.ownerId === room.me.id) && <TurnChips actor={barSheet} scene={scene} command={command} />}
           {canAc && acOpen && barSheet && command && <AcControl actor={barSheet} command={command} />}
+          {canShape && shapeOpen && barPiece && <TransformControls key={barPiece.id} kind={selectedToken ? 'token' : 'object'}
+            feet={selectedToken ? { width: selectedToken.size ?? span(selectedToken) * 5, height: selectedToken.size ?? span(selectedToken) * 5 } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) }}
+            rotation={barPiece.rotation ?? 0} flip={Boolean(barPiece.flip)} change={reshape} />}
           {dm && layerOpen && barPiece && <MoveToLayer current={layerOf(barPiece)} move={layer => moveLayer(layer, selectedToken ? [selectedToken.id] : [], barObject ? [barObject.id] : [])} />}
           {canCondition && conditionsOpen && barSheet && <span className="selection-bar-chips" role="group" aria-label={'สภาพของ ' + barSheet.name}>
             {srdConditions.filter(name => name !== 'Exhaustion').map(name => {

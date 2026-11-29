@@ -66,12 +66,17 @@ function withTokenRoles(scene: Scene, actors: Actor[]) {
     return { ...token, role }
   })
 }
+/** An object side in squares: whole feet since 0.22 (0.2 of a square), 2 ft to 250 ft. */
+function squares(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < .4 || value > 50) throw new Invalid('ขนาด Object ไม่ถูกต้อง')
+  return Math.round(value * 5) / 5
+}
 export function parseObjectDefinition(value: unknown): ObjectDefinition {
   const input = record(value)
   const kind = input.kind
   const fields = {
     name: text(input.name), description: description(input.description), image: image(input.image),
-    width: number(input.width ?? 1, .5, 50, .5), height: number(input.height ?? 1, .5, 50, .5)
+    width: squares(input.width ?? 1), height: squares(input.height ?? 1)
   }
   if (kind === 'container') {
     const items = input.items ?? []
@@ -1104,6 +1109,48 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       opportunities(target, token.actorId, { x: token.x, y: token.y }, to)
       turnToward(token, to.x - token.x, to.y - token.y)
       Object.assign(token, to)
+      return {}
+    }
+    case 'transform': {
+      // 0.22: resize, rotate or mirror a token or object, just the look (a token's rules keep the sheet's Size).
+      // Owners change their own tokens; objects follow the drag rule (the DM, or anyone for temp ones).
+      const target = board()
+      const token = command.tokenId !== undefined ? get(target.tokens, command.tokenId) : undefined
+      const piece = token ?? get(target.objects ?? [], command.objectId)
+      if (token) owns(member, get(room.actors, token.actorId))
+      else if (!(piece as SceneObject).temp) requireDM(member)
+      unlocked(target, piece)
+      if (command.reset === true) {
+        delete piece.rotation
+        delete piece.flip
+        if (token) delete token.size
+        return {}
+      }
+      if (command.rotation !== undefined) {
+        const rotation = ((Math.round(number(command.rotation, -3600, 3600)) % 360) + 360) % 360
+        if (rotation) piece.rotation = rotation
+        else delete piece.rotation
+        // A token's Bullseye Lantern points where the token is turned.
+        if (token) { if (rotation) token.facing = rotation; else delete token.facing }
+      }
+      if (command.flip !== undefined) { if (command.flip === true) piece.flip = true; else delete piece.flip }
+      if (token && command.size !== undefined) {
+        if (command.size === null) delete token.size
+        else token.size = number(command.size, 2, 60, 1)
+      }
+      if (!token) {
+        // Objects in whole feet (1 ft is 0.2 of a 5-ft square); resizing from the left or top edge moves that edge.
+        const object = piece as SceneObject
+        const feet = (value: unknown, min: number, max: number) => number(value, min, max) / 5
+        const onFoot = (value: unknown) => {
+          if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1000) throw new Invalid('ตำแหน่งไม่ถูกต้อง')
+          return Math.round(value * 5) / 5
+        }
+        if (command.widthFeet !== undefined) object.width = feet(command.widthFeet, 2, 250)
+        if (command.heightFeet !== undefined) object.height = feet(command.heightFeet, 2, 250)
+        if (command.x !== undefined) object.x = onFoot(command.x)
+        if (command.y !== undefined) object.y = onFoot(command.y)
+      }
       return {}
     }
     case 'face': {
