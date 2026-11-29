@@ -52,6 +52,10 @@ export type MarkLook = { text: string; image?: HTMLImageElement; alert?: boolean
 export type ObjectLook = {
   id: string; x: number; y: number; width: number; height: number; name: string
   color: string; picture?: HTMLImageElement; contained: boolean; faded: boolean; selected: boolean; hp?: HpLook
+  /** 0.21: drawn above the tokens (the background lifted for roofs and canopies). */
+  top?: boolean
+  /** 0.21: on a layer players do not see; the DM sees it faded and tagged. */
+  hiddenTag?: boolean
 }
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Overlay = {
@@ -85,6 +89,8 @@ export class PixiBoard {
   private terrainLayer = new Graphics()
   private objectLayer = new Container()
   private tokenLayer = new Container()
+  /** 0.21: background objects drawn above the tokens when the DM lifts the background. */
+  private roofLayer = new Container()
   private rulerLayer = new Container()
   private fogLayer = new Container()
   private fogBorder = new Graphics()
@@ -114,7 +120,7 @@ export class PixiBoard {
     this.app = app
     this.gridHolder.addChild(this.gridLayer)
     this.fogLayer.addChild(this.fogBorder)
-    this.world.addChild(this.mapLayer, this.gridHolder, this.terrainLayer, this.areaLayer, this.objectLayer, this.tokenLayer, this.fogLayer, this.wallLayer, this.rulerLayer, this.effectLayer)
+    this.world.addChild(this.mapLayer, this.gridHolder, this.terrainLayer, this.areaLayer, this.objectLayer, this.tokenLayer, this.roofLayer, this.fogLayer, this.wallLayer, this.rulerLayer, this.effectLayer)
     this.screen.addChild(this.boxLayer)
     app.stage.addChild(this.world, this.screen)
     this.effects = new BoardEffects(this.effectLayer)
@@ -215,7 +221,8 @@ export class PixiBoard {
     this.dirty = true
     const keep = new Set(list.map(item => item.id))
     for (const [id, entry] of this.objects) if (!keep.has(id)) { entry.view.destroy({ children: true }); this.objects.delete(id) }
-    list.forEach((item, index) => {
+    const counts = new Map<Container, number>()
+    list.forEach(item => {
       const look = lookKey(item, this.detail)
       let entry = this.objects.get(item.id)
       if (!entry || entry.look !== look) {
@@ -223,7 +230,10 @@ export class PixiBoard {
         entry = { view: this.drawObject(item), look }
         this.objects.set(item.id, entry)
       }
-      if (entry.view.parent !== this.objectLayer || this.objectLayer.getChildIndex(entry.view) !== index) this.objectLayer.addChildAt(entry.view, Math.min(index, this.objectLayer.children.length))
+      const parent = item.top ? this.roofLayer : this.objectLayer
+      const index = counts.get(parent) ?? 0
+      counts.set(parent, index + 1)
+      if (entry.view.parent !== parent || parent.getChildIndex(entry.view) !== index) parent.addChildAt(entry.view, Math.min(index, parent.children.length))
       const at = this.cellToWorld(item)
       entry.view.position.set(at.x, at.y)
     })
@@ -235,7 +245,7 @@ export class PixiBoard {
     const h = item.height * cell
     const view = new Container()
     const body = new Container()
-    body.alpha = item.faded ? .38 : .92
+    body.alpha = item.faded ? .38 : item.hiddenTag ? .45 : .92
     view.addChild(body)
     if (item.contained && item.picture) body.addChild(contain(new Sprite(this.texture(item.picture)), item.picture, 2, 2, Math.max(1, w - 4), Math.max(1, h - 4)))
     else {
@@ -249,7 +259,7 @@ export class PixiBoard {
     }
     if (h * this.detail >= 18 && w * this.detail >= 18) {
       body.addChild(new Graphics().rect(2, Math.max(2, h - 16), w - 4, Math.min(h - 4, 14)).fill({ color: '#150e0b', alpha: .93 }))
-      const label = new Text({ text: item.name, style: { fontFamily: sans, fontSize: 11, fill: ink }, resolution: this.textResolution })
+      const label = new Text({ text: (item.hiddenTag ? 'DM · ' : '') + item.name, style: { fontFamily: sans, fontSize: 11, fill: ink }, resolution: this.textResolution })
       label.anchor.set(.5)
       label.position.set(w / 2, h - 9)
       if (label.width > w - 7) label.scale.set((w - 7) / label.width)

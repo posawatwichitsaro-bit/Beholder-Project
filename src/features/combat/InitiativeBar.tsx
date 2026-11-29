@@ -12,6 +12,7 @@ import { playTurnSound } from '../dice/sound.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
 import { hasCondition } from '../../../shared/effects.ts'
 import { TurnChips } from './TurnChips.tsx'
+import { hiddenLayer, layerOf } from '../../../shared/layers.ts'
 import type { Send } from '../../state/useCommand.ts'
 
 /**
@@ -66,6 +67,9 @@ export function InitiativeBar({ scene, room, focus, send }: {
         const tokenIndex = scene.tokens.findIndex(token => token.actorId === actorId)
         const side = actor.kind === 'monster' ? 'foe' : 'ally'
         const unseen = hasCondition(actor, 'Invisible')
+        // 0.21: the DM sees who is still hidden on a layer (players do not get them at all).
+        const token = scene.tokens.find(item => item.actorId === actorId)
+        const layerHidden = dm && token && hiddenLayer(scene.layers, layerOf(token))
         return <li key={actorId}>
           <button type="button" aria-current={active ? 'step' : undefined} disabled={tokenIndex < 0} onClick={() => focus(actorId)}
             className={'initiative-entry' + (actor.hp === 0 ? ' turn-down' : '') + (owned.has(actorId) && !dm ? ' mine' : '')}
@@ -75,7 +79,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
             <span className="initiative-tag" aria-hidden="true">{active ? 'กำลังเล่น' : upNext ? 'ถัดไป' : ''}</span>
             <span className="initiative-portrait" aria-hidden="true">{actor.portrait ? <img src={actor.portrait} alt="" /> : tokenInitials(actor.name)}</span>
             <HpBar hp={actor.hp} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} />
-            <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}</span>
+            <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}{layerHidden && <small className="initiative-unseen"> · ซ่อน (DM)</small>}</span>
             {/* 0.20: the DM sees how far the creature in play has moved (players get only their own sheets). */}
             {active && moved && <small className={'initiative-moved' + (moved.used > moved.speed ? ' over' : '')}>เดินแล้ว {moved.used}/{moved.speed} ฟุต</small>}
             {(actor.conditions || actor.effects?.length) ? <ConditionBadges creature={actor} max={2} size={11} /> : null}
