@@ -78,3 +78,13 @@ export function advanceEffects(owner: string, effects: Effect[], ended?: string,
 
 /** Effects that end when `casterId` loses Concentration (on anyone, including the caster). */
 export const tiedTo = (casterId: string, effect: Effect) => Boolean(effect.concentration && effect.sourceId === casterId)
+
+/** AC with every AC effect added (0.20): what attacks are rolled against. */
+export function acOf(sheet: { ac: number; effects?: Effect[] }) {
+  return sheet.ac + (sheet.effects ?? []).reduce((sum, effect) => sum + (effect.ac ?? 0), 0)
+}
+/** Where an AC comes from: "16 + Shield of Faith 2". */
+export function acSources(sheet: { ac: number; effects?: Effect[] }) {
+  const parts = (sheet.effects ?? []).filter(effect => effect.ac).map(effect => (effect.sourceLabel ?? effect.condition) + ' ' + (effect.ac! > 0 ? '+' : '') + effect.ac)
+  return parts.length ? sheet.ac + ' · ' + parts.join(' · ') : String(sheet.ac)
+}

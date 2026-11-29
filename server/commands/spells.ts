@@ -10,6 +10,9 @@ import { d20Penalty } from '../../shared/effects.ts'
 import { chooseMode, chosenMode, rollOdds } from '../../shared/advantage.ts'
 import { characterLevel } from '../../shared/progression.ts'
 import { key } from '../../shared/vision.ts'
+
+/** SRD spells that change AC while they last (0.20). */
+const acSpells: Record<string, number> = { 'Shield': 5, 'Shield of Faith': 2, 'Haste': 2 }
 import type { TurnUse } from '../../shared/economy.ts'
 import { freshUse } from '../../shared/economy.ts'
 import { serverSpell } from '../spellCatalog.ts'
@@ -128,6 +131,17 @@ export function spellCommand(ctx: CommandContext): unknown {
         } else if (/Action/i.test(spell.castingTime)) noteUse(fight, caster.id, 'spell')
       }
       if (spell.concentration) concentrate(caster, spell.name)
+      // 0.20: spells that change AC put it on for you (Shield on the caster; the others on the creature touched, else the caster).
+      const acBonus = acSpells[spell.name]
+      if (acBonus) {
+        const wearers = spell.name === 'Shield' || !targets.length ? [caster] : targets
+        for (const wearer of wearers) {
+          wearer.effects = [...(wearer.effects ?? []).filter(effect => !(effect.ac && effect.sourceLabel === spell.name)), {
+            id: id(), condition: 'AC', ac: acBonus, sourceId: caster.id, sourceLabel: spell.name,
+            ...(spell.concentration ? { concentration: true } : { ends: { at: 'start' as const, actorId: caster.id, turns: 1 } })
+          }]
+        }
+      }
       const level = characterLevel(caster)
       const damage = scaledDice(spell, spell.damage, slotLevel, level)
       const damageKind = spell.damageType && Object.hasOwn(damageKinds, spell.damageType) ? spell.damageType as DamageKind : undefined

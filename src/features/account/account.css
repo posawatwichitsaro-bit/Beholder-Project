@@ -1,0 +1,52 @@
+/* "พื้นที่ของฉัน" and the picture size dialog (0.20). Works on parchment (lobby) and leather (table panel). */
+.storage-panel { display: grid; gap: var(--bh-space-2); margin-top: var(--bh-space-3); }
+.storage-panel h2 { display: flex; align-items: center; gap: 6px; margin: 0; font: 700 var(--bh-text-md) var(--bh-font-heading); }
+.storage-meter { height: 10px; border-radius: var(--bh-radius-pill); background: color-mix(in srgb, currentColor 14%, transparent); overflow: hidden; }
+.storage-meter span { display: block; height: 100%; background: var(--bh-brass); }
+.storage-meter span[data-full] { background: var(--bh-crimson); }
+.storage-total { margin: 0; font-size: var(--bh-text-sm); }
+.storage-warn { margin: 0; padding: 6px 10px; border-radius: var(--bh-radius-md); background: #f3e0b8; color: #6b3d0c; font-size: var(--bh-text-sm); }
+.storage-tools { flex-wrap: wrap; gap: 6px; }
+.storage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; max-height: 320px; overflow: auto; }
+.storage-list label { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: var(--bh-radius-sm); border: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.storage-list li[data-unused] label { opacity: .75; border-style: dashed; }
+.storage-name { display: grid; min-width: 0; }
+.storage-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storage-name small { opacity: .75; font-size: var(--bh-text-xs); }
+.storage-size { font-variant-numeric: tabular-nums; font-size: var(--bh-text-sm); }
+.storage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: var(--bh-radius-md); background: color-mix(in srgb, currentColor 8%, transparent); }
+.storage-actions span { flex: 1 1 100%; font-size: var(--bh-text-sm); }
+.storage-actions button { display: inline-flex; align-items: center; gap: 4px; }
+.image-scale fieldset { display: grid; gap: 4px; border: 0; padding: 0; margin: 0; }
+.image-scale-option { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--bh-line); border-radius: var(--bh-radius-sm); }
+.image-scale-option span { justify-self: end; font-variant-numeric: tabular-nums; opacity: .8; }
+.image-scale-option:has(input:checked) { border-color: var(--bh-brass); }
+
+/* Token library (0.20) */
+.token-library { display: grid; gap: var(--bh-space-2); }
+.token-upload { justify-self: start; }
+.token-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 420px; overflow: auto; }
+.token-grid li { display: grid; gap: 4px; padding: 4px; border-radius: var(--bh-radius-sm); border: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.token-grid figure { margin: 0; display: grid; gap: 2px; cursor: grab; }
+.token-grid img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: var(--bh-radius-sm); background: color-mix(in srgb, currentColor 6%, transparent); }
+.token-grid figcaption { font-size: var(--bh-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.token-grid .inline { gap: 4px; }
+.token-pick { display: flex; flex-wrap: wrap; gap: 4px; max-height: 160px; overflow: auto; }
+.token-pick button img { width: 44px; height: 44px; object-fit: contain; display: block; }
+
+/* Background music (0.20) */
+.music-panel { display: grid; gap: var(--bh-space-2); }
+.music-panel .button.file { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.music-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: var(--bh-radius-md); border: 1px solid var(--bh-brass); }
+.music-now b { flex: 1; }
+.music-now button, .music-list button { display: inline-flex; align-items: center; gap: 4px; }
+.music-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.music-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; padding: 4px 8px; border-radius: var(--bh-radius-sm); border: 1px solid var(--bh-line); }
+.music-list li[data-playing] { border-color: var(--bh-brass); }
+.music-chip {
+  position: fixed; left: 12px; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 6px; max-width: min(360px, calc(100vw - 24px));
+  padding: 5px 10px; border-radius: var(--bh-radius-pill); background: var(--bh-surface); color: var(--bh-text); border: 1px solid var(--bh-line-strong); font-size: var(--bh-text-sm);
+}
+.music-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-chip input[type=range] { width: 80px; }
+.music-mute { padding: 2px 4px; }

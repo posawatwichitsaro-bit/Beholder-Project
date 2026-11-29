@@ -78,7 +78,7 @@ test('players get the map with unseen squares painted black; the DM and plain sc
     assert.equal(response.status, 200)
     return { type: response.headers.get('content-type'), bytes: Buffer.from(await response.arrayBuffer()) }
   }
-  assert.equal((await map(mira)).type, 'image/png', 'vision off: the whole map')
+  assert.equal((await map(mira)).type, 'image/webp', 'vision off: the whole map')
 
   // Mira's hero stands in the top-left square, with a wall boxing that square in. Vision on: she sees only it.
   await command({ type: 'walls', sceneId, add: [{ a: { x: 1, y: 0 }, b: { x: 1, y: 1 } }, { a: { x: 0, y: 1 }, b: { x: 1, y: 1 } }] })
@@ -91,7 +91,7 @@ test('players get the map with unseen squares painted black; the DM and plain sc
   assert.ok((await pixel(masked.bytes, 25, 25)).every(value => value > 240), 'her own square is the map')
   assert.ok((await pixel(masked.bytes, 175, 75)).every(value => value < 20), 'the far square is black')
   assert.ok((await pixel(masked.bytes, 75, 25)).every(value => value < 20), 'behind the wall is black')
-  assert.equal((await map(dm)).type, 'image/png', 'the DM always gets the whole map')
+  assert.equal((await map(dm)).type, 'image/webp', 'the DM always gets the whole map')
 
   // Knock the wall down: she sees the next square, and it stays on her map after the wall goes back up.
   const walls = (await state(dm)).scenes[0].vision!.walls!

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
-async function prepare(file: File) {
+/** A picture as a small inline portrait (WebP data URL, at most ~32 KB). */
+export async function portraitFrom(file: Blob) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
     throw new Error('ใช้ PNG, JPEG หรือ WebP ขนาดไม่เกิน 10 MB')
   }
@@ -34,11 +35,34 @@ export function PictureInput({ label, value, change, pending }: {
       setError('')
       setBusy(true)
       pending(true)
-      try { change(await prepare(file)) }
+      try { change(await portraitFrom(file)) }
       catch { setError('อ่านรูปไม่ได้ กรุณาเลือก PNG, JPEG หรือ WebP ขนาดไม่เกิน 10 MB') }
       finally { setBusy(false); pending(false) }
     }} /></label>
+    <TokenPick pick={async id => {
+      setBusy(true); pending(true); setError('')
+      try { change(await portraitFrom(await (await fetch('/api/files/tokens/' + id)).blob())) }
+      catch { setError('เปิดรูปจากคลังไม่ได้') }
+      finally { setBusy(false); pending(false) }
+    }} />
     {value && <button type="button" disabled={busy} onClick={() => change(undefined)}>เอารูปออก</button>}
     {error && <small role="alert">{error}</small>}
+  </div>
+}
+
+/** 0.20: pick a sheet picture from the account's Token library (signed-in only). */
+function TokenPick({ pick }: { pick: (id: string) => void }) {
+  const [tokens, setTokens] = useState<{ id: string; name: string }[]>()
+  const [problem, setProblem] = useState('')
+  if (!tokens) return <button type="button" onClick={async () => {
+    const response = await fetch('/api/files/tokens')
+    if (response.ok) setTokens(await response.json())
+    else setProblem(response.status === 403 ? 'เข้าสู่ระบบเพื่อใช้คลัง Token' : 'เปิดคลัง Token ไม่ได้')
+  }}>เลือกจากคลัง Token{problem && ' · ' + problem}</button>
+  return <div className="token-pick" role="group" aria-label="เลือกรูปจากคลัง Token">
+    {!tokens.length && <small>คลัง Token ยังว่าง · อัปโหลดได้ที่คลังส่วนตัว</small>}
+    {tokens.map(token => <button type="button" key={token.id} title={token.name} aria-label={'ใช้รูป ' + (token.name || 'Token')} onClick={() => { pick(token.id); setTokens(undefined) }}>
+      <img src={'/api/files/tokens/' + token.id} alt="" loading="lazy" /></button>)}
+    <button type="button" onClick={() => setTokens(undefined)}>ปิด</button>
   </div>
 }

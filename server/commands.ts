@@ -7,7 +7,7 @@ import { center, isNear, structureCover } from './cover.ts'
 import { createRoadsideEncounter } from './encounter.ts'
 import { bonusForCheck, calculatedSheet, commonSkills } from '../shared/characterStats.ts'
 import { conditionBase, formatConditions, parseConditions, tickConditions } from '../shared/conditions.ts'
-import { advanceEffects, concentrationDc, d20Penalty, effectName, hasCondition, incapacitating } from '../shared/effects.ts'
+import { advanceEffects, concentrationDc, d20Penalty, effectName, hasCondition, incapacitating, acOf } from '../shared/effects.ts'
 import { hitDiceLeft, hitDieHealing, restedSheet } from '../shared/rest.ts'
 import type { ClassResource, Effect, HitDie as RestDie } from '../shared/model.ts'
 import type { CharacterCalculations, CheckBonus, HitDie, Skill } from '../shared/characterStats.ts'
@@ -33,6 +33,7 @@ import { shopCommand, parseShopItem, parseMarkup, parseCoins } from './commands/
 import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
+import { musicCommand } from './commands/music.ts'
 
 // Kept for older importers (app, account, tests).
 export { Forbidden, Conflict, text, addLog, breakConcentration } from './commandKit.ts'
@@ -328,6 +329,8 @@ export function visibleRolls(room: Room, me: Member) {
 
 /** Effects a player may see: everything except DM-only ones. */
 const visibleEffects = (effects: Effect[] | undefined, dm: boolean) => dm ? effects : effects?.filter(effect => !effect.hidden)
+/** 0.20: a monster's AC, and what changes it, stay with the DM. */
+const withoutAc = (effects: Effect[] | undefined) => effects?.map(({ ac: _ac, ...effect }) => effect)
 
 export function snapshot(room: Room, me: Member): Snapshot {
   const publicMember = ({ id, name, role }: Member): Member => ({ id, name, role })
@@ -379,12 +382,17 @@ export function snapshot(room: Room, me: Member): Snapshot {
     activeSceneId: room.activeSceneId, scenes, invite: dm ? room.invite : undefined, dmInvite: dm ? room.dmInvite : undefined,
     actors: room.actors.filter(actor => dm || actor.ownerId === me.id || (actor.temp && visible.has(actor.id)))
       .map(({ dmNotes, ...actor }) => ({ ...actor, ...(dm && dmNotes ? { dmNotes } : {}), portrait: actor.portrait ?? monsterPortrait(actor.monsterReference?.id), effects: visibleEffects(actor.effects, dm) })),
-    publicActors: room.actors.filter(actor => dm || visible.has(actor.id)).map(({ id, name, kind, size, portrait, monsterReference, hp, maxHp, tempHp, life, lootResult, conditions, effects }) =>
-      ({ id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), hp, maxHp, tempHp, lootResult, conditions, effects: visibleEffects(effects, dm), lootable: kind === 'monster' && life === 'dead' })),
+    publicActors: room.actors.filter(actor => dm || visible.has(actor.id)).map(({ id, name, kind, size, portrait, monsterReference, hp, maxHp, tempHp, life, lootResult, conditions, effects, ac, ownerId }) => {
+      // 0.20: everyone sees player characters' AC; a monster's AC only the DM (and its controller).
+      const showAc = dm || kind === 'pc' || ownerId === me.id
+      return { id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), hp, maxHp, tempHp, lootResult, conditions,
+        effects: showAc ? visibleEffects(effects, dm) : withoutAc(visibleEffects(effects, dm)), lootable: kind === 'monster' && life === 'dead', ...(showAc ? { ac } : {}) }
+    }),
     templates: dm ? room.templates : [],
     rolls: rolls.slice(-40),
     log: visibleLog(room, me).slice(-80).map(entry => unseen.length ? { ...entry, text: mask(entry.text) } : entry),
     settings: room.settings,
+    music: room.music,
     // 0.19: Cutscenes are the DM's. A player gets only the one being presented.
     handouts: dm ? room.handouts : room.handouts?.filter(item => item.id === room.presenting?.handoutId),
     presenting: room.presenting && room.handouts?.some(item => item.id === room.presenting!.handoutId) ? room.presenting : undefined,
@@ -640,7 +648,8 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     const archery = !how.spell && creature.feats?.includes('Archery') && /Ammunition/.test(how.weapon?.notes ?? '') ? 2 : 0
     const hitRoll = inspired(creature, d20((how.spell ? creature.spellAttack : how.weapon?.bonus ?? creature.attack) + archery + d20Penalty(creature), odds.advantage, odds.disadvantage))
     const critical = hitRoll.natural >= (how.spell ? 20 : criticalFrom(creature))
-    const hit = critical || (hitRoll.natural !== 1 && hitRoll.total >= victim.ac + cover)
+    // 0.20: AC effects (Shield, Shield of Faith…) count.
+    const hit = critical || (hitRoll.natural !== 1 && hitRoll.total >= acOf(victim) + cover)
     const context = { sceneId: target.id, sourceId: creature.id, targetId: victim.id }
     saveRoll(how.label + ' · ' + creature.name + odds.note, hitRoll, { ...context, outcome: critical ? 'คริติคัล' : hit ? 'โดน' : 'พลาด' })
     if (!hit) return {}
@@ -694,6 +703,18 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     if (started && target.combat) target.combat.uses = { ...target.combat.uses, [started]: freshUse() }
     // Unanswered Opportunity Attacks lapse when the turn moves on.
     if (target.combat) delete target.combat.prompts
+    // 0.20: ongoing damage comes due at the end of the creature's turn that ended, or the start of the one starting.
+    for (const [moment, actorId] of [['end', ended], ['start', started]] as const) {
+      const creature = actorId ? room.actors.find(item => item.id === actorId) : undefined
+      if (!creature || creature.life === 'dead') continue
+      for (const effect of creature.effects ?? []) {
+        if (effect.damage?.at !== moment) continue
+        const result = rollDice(effect.damage.formula)
+        const lost = applyDamage(target, creature, Math.max(0, result.total), effect.damage.kind, false, room)
+        saveRoll(effectName(effect) + ' · ' + creature.name, result, { sceneId: target.id, targetId: creature.id, outcome: 'เสีย ' + lost + ' HP' })
+        if (!effect.hidden) addLog(room, { kind: 'hp', sceneId: target.id, text: damageText(creature, lost, effect.damage.kind) + ' จาก ' + effectName(effect) })
+      }
+    }
     for (const creature of room.actors) {
       if (!creature.effects?.length) continue
       const result = advanceEffects(creature.id, creature.effects, ended, started)
@@ -709,7 +730,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
-const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand]
+const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand]
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
   const ctx = makeContext(room, member, command, clipboard)
@@ -1526,13 +1547,24 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       })()
       const concentration = command.concentration === true && Boolean(source)
       const label = command.sourceLabel ? text(command.sourceLabel, 60) : undefined
+      // 0.20: ongoing damage, and AC changes (owners change only their own creatures' AC).
+      const damage = command.damage === undefined ? undefined : (() => {
+        const value = record(command.damage)
+        const formula = text(value.formula, 20)
+        parseDice(formula)
+        return { formula, kind: damageKind(value.kind), at: value.at === 'start' ? 'start' as const : 'end' as const }
+      })()
+      const ac = command.ac === undefined ? undefined : number(command.ac, -10, 10)
+      if (ac === 0) throw new Invalid('ใส่ค่า AC ที่เปลี่ยน')
+      if (ac !== undefined && member.role !== 'dm') targets.forEach(creature => owns(member, creature))
       // One Concentration at a time: a new spell ends the old one.
       if (concentration && source) concentrate(source, label, command.hidden === true)
       for (const creature of targets) {
         if ((creature.effects?.length ?? 0) >= 30) throw new Invalid(creature.name + ' มี Condition มากเกินไป')
         const effect: Effect = {
           id: id(), condition, level: condition === 'Exhaustion' ? number(command.level ?? 1, 1, 6) : undefined,
-          sourceId: source?.id, sourceLabel: label, concentration: concentration || undefined, ends, save, hidden: command.hidden === true || undefined
+          sourceId: source?.id, sourceLabel: label, concentration: concentration || undefined, ends, save, hidden: command.hidden === true || undefined,
+          ...(damage ? { damage } : {}), ...(ac ? { ac } : {})
         }
         creature.effects = [...(creature.effects ?? []), effect]
         if (incapacitating.includes(condition) && creature.effects.some(entry => entry.condition === 'Concentration')) breakConcentration(room, creature, 'ทำอะไรไม่ได้')
@@ -1665,6 +1697,25 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       heal(creature, amount, true)
       const sceneId = sceneOf(room, creature.id)
       if (sceneId) addLog(room, { kind: 'hp', text: healText(creature, amount, revived), sceneId })
+      return {}
+    }
+    case 'groupHp': {
+      // 0.20, DM: the same ±HP to every picked creature (Resistance per creature), one undo step.
+      requireDM(member)
+      const where = scene()
+      if (!Array.isArray(command.actorIds) || command.actorIds.length < 1 || command.actorIds.length > 50) throw new Invalid('เลือก 1–50 ตัว')
+      const creatures = [...new Set(command.actorIds)].map(key => get(room.actors, key))
+      if (creatures.some(creature => !where.tokens.some(token => token.actorId === creature.id))) throw new Invalid('ทุกตัวต้องอยู่ในฉากนี้')
+      const amount = number(command.amount, 1, 9999)
+      if (command.mode === 'damage') {
+        const kind = damageKind(command.damageKind)
+        const hits = creatures.map(creature => ({ creature, lost: applyDamage(where, creature, amount, kind, false, room) }))
+        addLog(room, { kind: 'hp', sceneId: where.id, text: 'หัก ' + amount + (kind === 'untyped' ? '' : ' (' + damageKinds[kind][0] + ')') + ' · ' +
+          hits.map(hit => hit.creature.name + ' −' + hit.lost + (hit.creature.hp === 0 ? ' ล้มลง' : '')).join(', ') })
+      } else if (command.mode === 'heal') {
+        for (const creature of creatures) heal(creature, amount)
+        addLog(room, { kind: 'hp', sceneId: where.id, text: creatures.map(creature => creature.name).join(', ') + ' ฟื้น ' + amount + ' HP' })
+      } else throw new Invalid('ประเภทการปรับ HP ไม่ถูกต้อง')
       return {}
     }
     case 'adjustHp': {

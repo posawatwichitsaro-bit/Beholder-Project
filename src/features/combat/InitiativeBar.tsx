@@ -1,3 +1,4 @@
+import { feetMoved, speedNow } from '../../../shared/movement.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -41,6 +42,9 @@ export function InitiativeBar({ scene, room, focus, send }: {
   const next = nextLivingTurn(fight, id => room.publicActors.find(actor => actor.id === id)?.hp === 0 &&
     room.publicActors.find(actor => actor.id === id)?.kind === 'monster')
   const owned = new Set(room.actors.map(actor => actor.id))
+  const playing = fight.order[fight.turn]?.actorId
+  const playingSheet = dm ? room.actors.find(actor => actor.id === playing) : undefined
+  const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedNow(playingSheet, room.settings?.encumbrance !== false) } : undefined
 
   return <>
     <div className="combat-vignette" aria-hidden="true" />
@@ -72,6 +76,8 @@ export function InitiativeBar({ scene, room, focus, send }: {
             <span className="initiative-portrait" aria-hidden="true">{actor.portrait ? <img src={actor.portrait} alt="" /> : tokenInitials(actor.name)}</span>
             <HpBar hp={actor.hp} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} />
             <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}</span>
+            {/* 0.20: the DM sees how far the creature in play has moved (players get only their own sheets). */}
+            {active && moved && <small className={'initiative-moved' + (moved.used > moved.speed ? ' over' : '')}>เดินแล้ว {moved.used}/{moved.speed} ฟุต</small>}
             {(actor.conditions || actor.effects?.length) ? <ConditionBadges creature={actor} max={2} size={11} /> : null}
             <b className="initiative-score">{initiative}</b>
           </button>

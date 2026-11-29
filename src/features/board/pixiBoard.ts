@@ -43,8 +43,12 @@ export type TokenLook = {
   id: string; x: number; y: number; span: number; name: string; initials: string
   portrait?: HTMLImageElement; monsterArt: boolean
   ring: string; ringWidth: number; current: boolean; main: boolean; faint: boolean
-  hp?: HpLook; marks: string[]
+  hp?: HpLook; marks: MarkLook[]
+  /** 0.20: AC with its changes, when this viewer may know it; `changed` tints it (raised or lowered). */
+  ac?: { value: number; changed: -1 | 0 | 1 }
 }
+/** A mark around a token: a condition icon (text when it has none yet), "+N", or "!" for a save to roll. */
+export type MarkLook = { text: string; image?: HTMLImageElement; alert?: boolean }
 export type ObjectLook = {
   id: string; x: number; y: number; width: number; height: number; name: string
   color: string; picture?: HTMLImageElement; contained: boolean; faded: boolean; selected: boolean; hp?: HpLook
@@ -359,22 +363,47 @@ export class PixiBoard {
     }
     if (item.hp && width * zoom >= 16) view.addChild(hpBar(c - radius, c + radius - 4 / zoom, 2 * radius, item.hp, zoom))
     if (item.marks.length && width * zoom >= 20) {
-      // Leather-and-brass marks above the token: the most limiting conditions, then "+N".
-      const size = Math.max(11, Math.min(18, width * zoom / 3.2)) / zoom
-      const gap = 2 / zoom
-      const total = item.marks.length * size + (item.marks.length - 1) * gap
-      let x = c - total / 2
-      const y = c - radius - size * .6
-      for (const mark of item.marks) {
-        view.addChild(new Graphics().roundRect(x, y - size / 2, size, size, size * .25)
-          .fill(mark === '!' ? '#9e3b3b' : mark.startsWith('+') ? '#3a2b20' : '#2a1f18')
+      // 0.20: condition icons in a ring along the top of the token, most limiting first, then "+N".
+      const size = Math.max(12, Math.min(20, width * zoom / 3)) / zoom
+      const orbit = radius + size * .15
+      const step = Math.min(40, 360 / Math.max(6, item.marks.length * 2.2)) * Math.PI / 180
+      const first = -Math.PI / 2 - step * (item.marks.length - 1) / 2
+      item.marks.forEach((mark, index) => {
+        const angle = first + step * index
+        const x = c + Math.cos(angle) * orbit
+        const y = c + Math.sin(angle) * orbit
+        view.addChild(new Graphics().circle(x, y, size / 2)
+          .fill(mark.alert ? '#9e3b3b' : mark.text.startsWith('+') ? '#3a2b20' : '#2a1f18')
           .stroke({ width: 1.25 / zoom, color: '#c79a5b' }))
-        const text = new Text({ text: mark, style: { fontFamily: sans, fontWeight: '700', fontSize: size * .55, fill: ink }, resolution: this.textResolution })
-        text.anchor.set(.5)
-        text.position.set(x + size / 2, y + .5 / zoom)
-        view.addChild(text)
-        x += size + gap
-      }
+        if (mark.image) {
+          const icon = new Sprite(this.texture(mark.image))
+          const edge = size * .62
+          icon.width = edge
+          icon.height = edge
+          icon.position.set(x - edge / 2, y - edge / 2)
+          view.addChild(icon)
+        } else {
+          const text = new Text({ text: mark.text, style: { fontFamily: sans, fontWeight: '700', fontSize: size * .5, fill: ink }, resolution: this.textResolution })
+          text.anchor.set(.5)
+          text.position.set(x, y + .5 / zoom)
+          view.addChild(text)
+        }
+      })
+    }
+    if (item.ac && width * zoom >= 24) {
+      // 0.20: AC on a small shield at the lower left; brighter when something raised it, red when lowered.
+      const size = Math.max(13, Math.min(20, width * zoom / 3)) / zoom
+      const x = c - radius * .78 - size / 2
+      const y = c + radius * .78 - size / 2
+      const fill = item.ac.changed > 0 ? '#3d5a2a' : item.ac.changed < 0 ? '#7a2a22' : '#2a1f18'
+      view.addChild(new Graphics()
+        .moveTo(x, y).lineTo(x + size, y).lineTo(x + size, y + size * .55).quadraticCurveTo(x + size, y + size * .9, x + size / 2, y + size * 1.1)
+        .quadraticCurveTo(x, y + size * .9, x, y + size * .55).closePath()
+        .fill(fill).stroke({ width: 1.25 / zoom, color: '#c79a5b' }))
+      const text = new Text({ text: String(item.ac.value), style: { fontFamily: sans, fontWeight: '700', fontSize: size * .5, fill: ink }, resolution: this.textResolution })
+      text.anchor.set(.5)
+      text.position.set(x + size / 2, y + size * .5)
+      view.addChild(text)
     }
     return view
   }
@@ -610,7 +639,8 @@ const moveMs = 220
 function lookKey(item: TokenLook | ObjectLook, zoom: number) {
   const { x: _x, y: _y, ...rest } = item
   const images = 'portrait' in rest ? rest.portrait : 'picture' in rest ? rest.picture : undefined
-  return JSON.stringify(rest, (key, value) => key === 'portrait' || key === 'picture' ? undefined : value)
+  // A mark's picture counts as loaded or not, so a token redraws once its condition icons arrive.
+  return JSON.stringify(rest, (key, value) => key === 'portrait' || key === 'picture' ? undefined : key === 'image' ? Boolean(value) : value)
     + '|' + (images ? images.src + ':' + images.naturalWidth : '') + '|' + Math.round(zoom * 16)
 }
 

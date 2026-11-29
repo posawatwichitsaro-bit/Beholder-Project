@@ -1,3 +1,4 @@
+import { askImageScale } from '../../ui/ImageScale.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Eye, EyeOff, Flag, MapPin, Presentation, Trash2, Upload } from 'lucide-react'
@@ -23,8 +24,10 @@ export const worldImageUrl = (roomId: string, map: WorldMap) => roomPath(roomId)
 const pinIcons: Record<PinKind, string> = { city: '🏰', town: '🏘️', dungeon: '💀', wild: '🌲', water: '🌊', poi: '⭐', danger: '⚠️', note: '📜' }
 
 async function uploadPicture(roomId: string, mapId: string, file: File) {
+  const scale = await askImageScale([file])
+  if (!scale) return
   try {
-    await api(roomPath(roomId) + '/world/' + mapId + '/image', { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
+    await api(roomPath(roomId) + '/world/' + mapId + '/image?scale=' + scale, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
     await refreshRoom(roomId)
   } catch (error) { useRoomStore.getState().setError((error as Error).message) }
 }

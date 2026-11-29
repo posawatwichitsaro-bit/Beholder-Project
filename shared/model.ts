@@ -99,6 +99,10 @@ export type Effect = {
   pending?: { ability: Ability; dc: number; reason: 'repeat' | 'concentration' }
   /** Only the DM sees it. */
   hidden?: boolean
+  /** 0.20: damage rolled and taken at the start or end of the creature's own turn (Bleeding, Burning…). */
+  damage?: { formula: string; kind: DamageKind; at: 'start' | 'end' }
+  /** 0.20: a change to AC while it lasts (Shield +5, Shield of Faith +2, a penalty as a negative number). */
+  ac?: number
 }
 export type HitDie = 'd6' | 'd8' | 'd10' | 'd12'
 /** What a Short Rest gives back: all uses, one use, or nothing (Long Rest only). */
@@ -255,12 +259,14 @@ export type Room = {
   encounters?: Encounter[]
   /** World maps (0.16, shared/worldMaps.ts); players get only shared ones and their visible pins. */
   worldMaps?: WorldMap[]
+  /** Background music (0.20): the DM's songs, and what plays for everyone (`startedAt` in ms; the clients work out the position). */
+  music?: RoomMusic
   /** A world map the DM has open full screen for everyone. */
   presentingMap?: PresentingMap
 }
 export type Snapshot = Omit<Room, 'invite' | 'dmInvite' | 'actors' | 'members'> & {
   me: Member; members: Member[]; invite?: string; dmInvite?: string; actors: Actor[]
-  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean })[]
+  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number })[]
   combatQueue?: Roll[]
 }
 export function blankSheet(kind: Sheet['kind'] = 'pc'): Sheet {
@@ -271,4 +277,11 @@ export function blankSheet(kind: Sheet['kind'] = 'pc'): Sheet {
     initiative: 0, attack: 0, damage: '1d6', spellAttack: 0, spellDC: 10,
     spells: '', slots: '', conditions: '', successes: 0, failures: 0, life: 'active'
   }
+}
+
+/** A room's songs and what is playing (0.20). */
+export type MusicTrack = { id: string; name: string; mime: string }
+export type RoomMusic = {
+  tracks: MusicTrack[]
+  playing?: { trackId: string; startedAt: number; loop: boolean }
 }

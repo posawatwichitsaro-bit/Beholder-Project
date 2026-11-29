@@ -1,3 +1,8 @@
+import { AcControl } from '../combat/AcControl.tsx'
+import { OngoingDamage } from '../combat/OngoingDamage.tsx'
+import { GroupHp, TokenCard } from './TokenCard.tsx'
+import { conditionImage, onIconsLoaded } from './conditionArt.ts'
+import type { MarkLook } from './pixiBoard.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
 import { Crosshair, Grid3x3, Maximize, Minus, MousePointer2, MoreHorizontal, Plus, Ruler } from 'lucide-react'
@@ -12,7 +17,7 @@ import { clampZoom, dragThreshold, holdToSelectMs, longPressMs, pinchView, wheel
 import type { Point } from './gestures.ts'
 import { carriesToken, readTokenDrag } from './tokenDrag.ts'
 import { conditionGlyph, rankConditions } from '../../../shared/conditions.ts'
-import { activeConditions } from '../../../shared/effects.ts'
+import { activeConditions, acOf } from '../../../shared/effects.ts'
 import type { TokenDragPayload } from './tokenDrag.ts'
 import { usePrefs } from '../../state/prefs.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
@@ -197,6 +202,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       picture.src = source
     }
   }, [room.publicActors, scene.objects])
+  // Condition icon pictures load once; repaint when they arrive.
+  useEffect(() => onIconsLoaded(() => repaintImages(value => value + 1)), [])
   useEffect(() => () => {
     for (const picture of images.current.values()) picture.onload = null
     images.current.clear()
@@ -361,13 +368,17 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       const delta = draft?.tokenIds.includes(token.id) ? draft.delta : undefined
       const actor = creature(token)
       const affected = Boolean(outline && areaContains(outline, { x: token.x + span(token) / 2, y: token.y + span(token) / 2 }))
-      const conditions = actor ? rankConditions(activeConditions(actor)) : []
+      // AC changes show on the AC shield, not as another icon.
+      const conditions = actor ? rankConditions(activeConditions(actor)).filter(item => item.name !== 'AC') : []
       const waiting = actor?.effects?.some(effect => effect.pending)
-      // The two most limiting conditions as marks, then "+N"; zoomed far out only one fits.
-      const room = gridCell * detailZoom * span(token) >= 40 ? 2 : 1
-      const marks = conditions.slice(0, room).map(item => conditionGlyph(item.name))
-      if (conditions.length > room) marks.push('+' + (conditions.length - room))
-      if (waiting) marks.unshift('!')
+      // 0.20: the most limiting conditions as an icon ring (4 on a large token, 2 small, 1 far out), then "+N".
+      const across = gridCell * detailZoom * span(token)
+      const room = across >= 72 ? 4 : across >= 40 ? 2 : 1
+      const marks: MarkLook[] = conditions.slice(0, room).map(item => ({ text: conditionGlyph(item.name), image: conditionImage(item.name) }))
+      if (conditions.length > room) marks.push({ text: '+' + (conditions.length - room) })
+      if (waiting) marks.unshift({ text: '!', alert: true })
+      // AC only when this seat may know it (players: player characters and their own creatures).
+      const armor = actor && actor.ac !== undefined ? acOf({ ac: actor.ac, effects: actor.effects }) : undefined
       const highlighted = affected || targetId === token.actorId || group.includes(token.id) || selected === token.actorId
       return {
         id: token.id, x: token.x + (delta?.x ?? 0), y: token.y + (delta?.y ?? 0), span: span(token),
@@ -377,12 +388,13 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         ring: affected || targetId === token.actorId ? '#ff9e88' : group.includes(token.id) ? '#9fc4f0' : current === token.actorId ? '#ffd08a' : selected === token.actorId ? '#e0b878' : tokenColor(index),
         ringWidth: highlighted ? 4 : 2, current: current === token.actorId, main: mainTokenId === token.id,
         faint: Boolean(actor && hasCondition(actor, 'Invisible')),
-        hp: actor ? { hp: actor.hp, maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks
+        hp: actor ? { hp: actor.hp, maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
+        ac: armor !== undefined && actor ? { value: armor, changed: armor > actor.ac! ? 1 : armor < actor.ac! ? -1 : 0 } : undefined
       }
     })
     board.setObjects(objects)
     board.setTokens(tokens, new Set(draft?.tokenIds ?? []))
-    const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture)].filter((item): item is HTMLImageElement => Boolean(item)))
+    const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture), ...tokens.flatMap(item => item.marks.map(mark => mark.image))].filter((item): item is HTMLImageElement => Boolean(item)))
     board.prune(inUse)
   }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
   useEffect(() => {
@@ -761,7 +773,41 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const dragBudget = dragging && draft ? budget(dragging, moveCost(scene, room.actors.find(actor => actor.id === dragging.actorId), dragging, { x: dragging.x + draft.delta.x, y: dragging.y + draft.delta.y })) : undefined
   // One-click conditions on the token bar (the DM, or the token's owner).
   const [conditionsOpen, setConditionsOpen] = useState(false)
-  useEffect(() => setConditionsOpen(false), [selected])
+  const [acOpen, setAcOpen] = useState(false)
+  useEffect(() => { setConditionsOpen(false); setAcOpen(false) }, [selected])
+  // 0.20: the owner (or the DM) changes AC for a while from the wheel.
+  const canAc = Boolean(command && barSheet && (dm || barSheet.ownerId === room.me.id))
+  // 0.20: hovering a token with the mouse shows its card; the card stays while the pointer is on it.
+  const [hover, setHover] = useState<{ tokenId: string; at: Point }>()
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const onCard = useRef(false)
+  function hoverAt(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.pointerType !== 'mouse' || pointers.current.size) return
+    const point = pointer(event)
+    const token = tokenAt(point)
+    clearTimeout(hoverTimer.current)
+    if (token?.id === hover?.tokenId) return
+    hoverTimer.current = setTimeout(() => {
+      if (onCard.current) return
+      setHover(token ? { tokenId: token.id, at: point } : undefined)
+    }, token ? 450 : 250)
+  }
+  useEffect(() => () => clearTimeout(hoverTimer.current), [])
+  // 0.20: Esc also closes the token wheel (the wheel grew an AC command and covers more of the map).
+  // Registered once, reading the latest selection from a ref: the table re-renders during the same Esc press,
+  // and a listener swapped out mid-event would never run.
+  const latestPick = useRef({ selected, select })
+  latestPick.current = { selected, select }
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('.scrim') || editableTarget(event.target)) return
+      setHover(undefined)
+      if (latestPick.current.selected) latestPick.current.select('')
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [])
+  const hoverToken = hover && !menu && !draft ? scene.tokens.find(token => token.id === hover.tokenId) : undefined
   const canCondition = Boolean(command && barSheet && (dm || barSheet.ownerId === room.me.id))
   function toggleCondition(name: string) {
     if (!barSheet || !command) return
@@ -820,7 +866,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   return <section className="board">
     <canvas ref={canvas} className={'board-canvas' + (areaKind || calibrate ? ' drawing-aoe' : '') + (panning ? ' panning' : '') + (tool === 'measure' ? ' measuring' : '')}
       tabIndex={0} aria-label="กระดานแผนที่" data-camera={Math.round(camera.x) + ',' + Math.round(camera.y)} data-zoom={zoom}
-      data-renderer={ready ? 'pixi' : 'loading'} onPointerDown={down} onPointerMove={drag} onPointerUp={up}
+      data-renderer={ready ? 'pixi' : 'loading'} onPointerDown={event => { setHover(undefined); down(event) }} onPointerMove={event => { hoverAt(event); drag(event) }} onPointerUp={up}
+      onPointerLeave={() => { clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => { if (!onCard.current) setHover(undefined) }, 250) }}
       onContextMenu={event => {
         event.preventDefault()
         if (drawing.length) { setDrawing([]); setCursor(undefined); return }
@@ -895,6 +942,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       const middle = pixel({ x: barTarget.x + w / 2, y: barTarget.y + h / 2 })
       const wheelActions = wheelOrder([
         ...barActions,
+        ...(canAc ? [{ label: 'AC', pressed: acOpen, run: () => setAcOpen(open => !open) }] : []),
         ...(canCondition ? [{ label: 'สภาพ', pressed: conditionsOpen, run: () => setConditionsOpen(open => !open) }] : [])
       ] as WheelAction[])
       return <ActionWheel center={middle} radius={Math.min(w, h) * scene.cell * zoom * .42} bounds={size}
@@ -903,7 +951,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
           <span className="selection-bar-name">
             <Crosshair size={14} aria-hidden="true" />
             <b>{barActor?.name ?? barObject?.name}</b>
-            {barActor && <span className="selection-bar-hp">{barActor.hp}/{barActor.maxHp} HP{barSheet ? ' · AC ' + barSheet.ac : ''}</span>}
+            {barActor && <span className="selection-bar-hp">{barActor.hp}/{barActor.maxHp} HP{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
             {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
               เดินแล้ว {barBudget.used}/{barBudget.speed} ฟุต{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
@@ -916,12 +964,14 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         </>}
         extra={<>
           {barSheet && (dm || barSheet.ownerId === room.me.id) && <TurnChips actor={barSheet} scene={scene} command={command} />}
+          {canAc && acOpen && barSheet && command && <AcControl actor={barSheet} command={command} />}
           {canCondition && conditionsOpen && barSheet && <span className="selection-bar-chips" role="group" aria-label={'สภาพของ ' + barSheet.name}>
             {srdConditions.filter(name => name !== 'Exhaustion').map(name => {
               const on = parseConditions(barSheet.conditions).some(item => item.name === name)
               return <button key={name} type="button" className="bh-chip" aria-pressed={on} onClick={() => toggleCondition(name)}>{name}</button>
             })}
           </span>}
+          {canCondition && conditionsOpen && barSheet && command && <OngoingDamage actor={barSheet} command={command} />}
         </>} />
     })()}
     {place && <div className="placing">{placementLabel ?? 'คลิกช่องเพื่อวาง Token'}</div>}
@@ -929,6 +979,16 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     {dragBudget && <div className={'move-budget' + (dragBudget.used > dragBudget.speed ? ' over' : '')} role="status">
       เดิน {dragBudget.used}/{dragBudget.speed} ฟุต{dragBudget.used > dragBudget.speed ? ' · เกิน Speed' : ''}</div>}
     {selectionCount > 1 && <div className="selection-count" role="status">เลือก {selectionCount} {objectGroup.length ? 'ชิ้น' : 'Token'}</div>}
+    {dm && command && group.length > 1 && !objectGroup.length && !draft && <GroupHp actorIds={group.map(id => scene.tokens.find(token => token.id === id)?.actorId).filter((id): id is string => Boolean(id))} command={command} />}
+    {hoverToken && (() => {
+      const view = room.publicActors.find(actor => actor.id === hoverToken.actorId)
+      if (!view) return null
+      const sheet = room.actors.find(actor => actor.id === hoverToken.actorId)
+      const at = pixel({ x: hoverToken.x + span(hoverToken), y: hoverToken.y })
+      return <TokenCard view={view} sheet={sheet} at={{ x: Math.min(at.x + 8, size.x - 270), y: Math.max(8, Math.min(at.y, size.y - 280)) }}
+        command={command && sheet && (dm || sheet.ownerId === room.me.id) ? command : undefined}
+        enter={() => { onCard.current = true; clearTimeout(hoverTimer.current) }} leave={() => { onCard.current = false; setHover(undefined) }} />
+    })()}
     <div className="scale">1 ช่อง · 5 ฟุต</div>
   </section>
 }

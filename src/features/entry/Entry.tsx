@@ -1,3 +1,4 @@
+import { StoragePanel } from '../account/StoragePanel.tsx'
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -147,6 +148,7 @@ export function Entry({ invite, roomId, dmLink, enter, initialError, account, ch
       <aside className="lobby-journal bh-on-parchment" aria-label="บัญชีและลิงก์เชิญ">
         <span className="lobby-ribbon" aria-hidden="true" />
         <AccountPanel account={account} change={changeAccount} />
+        {account && <StoragePanel />}
         {!invite && <form className="lobby-link" onSubmit={openLink}>
           <h2><GrimoireIcon size={18} /> มีลิงก์เชิญจากเพื่อน?</h2>
           <label>วางลิงก์ที่ DM ส่งมา<input value={link} onChange={event => setLink(event.target.value)} placeholder="https://…/?invite=…" /></label>
