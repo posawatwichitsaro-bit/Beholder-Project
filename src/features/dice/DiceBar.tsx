@@ -174,8 +174,10 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
         <span>{signed(modifier)}</span>
         <button type="button" aria-label="เพิ่มตัวปรับ" onClick={() => setModifier(value => Math.min(99, value + 1))}><Plus size={13} aria-hidden="true" /></button>
       </div>
-      <button type="button" className="primary dice-go" disabled={!formula} onClick={() => void roll(formula)}>{formula ? 'ทอย ' + formula : 'ทอย'}</button>
-      {(formula || modifier !== 0) && <button type="button" className="dice-clear" aria-label="ล้างลูกเต๋าที่เลือก" onClick={clear}><RotateCcw size={14} aria-hidden="true" /></button>}
+      {/* A fixed-size button: the formula sits small under "ทอย" and shortens with "…", so picking dice never shifts the bar. */}
+      <button type="button" className="primary dice-go" disabled={!formula} aria-label={formula ? 'ทอย ' + formula : 'ทอย'} title={formula ? 'ทอย ' + formula + ' (Enter)' : 'เลือกลูกเต๋าก่อน'}
+        onClick={() => void roll(formula)}><b>ทอย</b>{formula && <small>{formula}</small>}</button>
+      <button type="button" className="dice-clear" aria-label="ล้างลูกเต๋าที่เลือก" hidden={!formula && modifier === 0} onClick={clear}><RotateCcw size={14} aria-hidden="true" /></button>
       {dm && <button type="button" className="dice-secret" aria-pressed={privateRoll} aria-label="ทอยลับ"
         title={privateRoll ? 'ทอยลับเปิดอยู่: ผลทอยของคุณเห็นแค่ DM · คลิกเพื่อให้ทุกคนเห็น' : 'ตอนนี้ทุกคนเห็นผลทอยของคุณ · คลิกเพื่อทอยลับ (เห็นแค่ DM)'}
         onClick={() => setPrivateRoll(!privateRoll)}>{privateRoll ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}

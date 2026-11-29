@@ -295,3 +295,16 @@
 @keyframes roll-feed-out { to { opacity: 0; transform: translateX(16px); } }
 @media (max-width: 640px) { .roll-feed { right: 8px; bottom: 110px; } .roll-feed li:not(:last-child) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .roll-feed li { animation: roll-feed-out .01s linear 5.4s forwards; } }
+
+/* 0.23 feedback: the roll button keeps one size whatever is picked; the clear button keeps its slot. */
+.table .dice-bar .dice-go { flex: none; width: 92px; min-width: 0; height: 46px; padding: 2px 6px; display: grid; place-content: center; gap: 0; line-height: 1.1; overflow: hidden; }
+.dice-bar .dice-go b { font-size: var(--bh-text-md); }
+.dice-bar .dice-go small { display: block; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; opacity: .9; }
+.table .dice-bar .dice-clear { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.table .dice-bar .dice-clear[hidden] { display: grid; visibility: hidden; }
+.table:has(> .hud-dock:not([hidden])) .dice-bar .dice-go, .table .dice-bar.edge-bottom .dice-go { width: 78px; }
+.dice-bar.edge-bottom .dice-go small { max-width: 68px; }
+@media (min-width: 1181px) { .table:not(:has(> .hud-dock:not([hidden]))) .dice-bar.edge-bottom .dice-go { width: 92px; } .table:not(:has(> .hud-dock:not([hidden]))) .dice-bar.edge-bottom .dice-go small { max-width: 80px; } }
+.table .dice-bar.edge-right .dice-go { width: 52px; height: 44px; padding: 2px; }
+.dice-bar.edge-right .dice-go small { max-width: 48px; font-size: 9px; }
+.table .dice-bar.edge-right .dice-clear { width: 28px; height: 28px; }
