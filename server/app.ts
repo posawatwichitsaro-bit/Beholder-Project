@@ -381,7 +381,7 @@ export async function createApp(database: Database, assetDirectory: string) {
     if (member.role !== 'dm' && scene.vision?.enabled) {
       const known = new Set([...(scene.vision.explored?.[member.id] ?? []), ...playerView(scene, room.actors, member.id).visible])
       const bytes = await maskedMap(assets, map, member.id, { cell: scene.cell, originX: scene.originX, originY: scene.originY }, known)
-      res.type('image/webp').set('Cache-Control', 'private, no-cache').send(bytes)
+      res.type('image/jpeg').set('Cache-Control', 'private, no-cache').send(bytes)
       return
     }
     res.type(map.mime).sendFile(map.id, { root: assets })

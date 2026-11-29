@@ -4,6 +4,7 @@ import { Eye, EyeOff, Flag, MapPin, Presentation, Trash2, Upload } from 'lucide-
 import type { Snapshot } from '../../../shared/model.ts'
 import { canEditPin, pinKinds, worldLimits } from '../../../shared/worldMaps.ts'
 import type { PinKind, WorldMap, WorldPin } from '../../../shared/worldMaps.ts'
+import type { Encounter } from '../../../shared/encounters.ts'
 import { EmptyState } from '../../ui/index.ts'
 import { api } from '../../lib/api.ts'
 import { refreshRoom } from '../../state/connection.ts'
@@ -77,8 +78,10 @@ type Mode = 'look' | 'pin' | 'party'
 type Draft = { x: number; y: number }
 
 /** The map full screen: drag to pan, wheel or buttons to zoom, click pins for details. */
-export function WorldMapViewer({ room, map, send, close, presenting = false }: {
+export function WorldMapViewer({ room, map, send, close, presenting = false, placeEncounter }: {
   room: Snapshot; map: WorldMap; send: Send; close: () => void; presenting?: boolean
+  /** 0.18 (DM): place a saved encounter linked to a pin, in the pin's scene. */
+  placeEncounter?: (encounter: Encounter, sceneId?: string) => void
 }) {
   const dm = room.me.role === 'dm'
   const frame = useRef<HTMLDivElement>(null)
@@ -175,7 +178,7 @@ export function WorldMapViewer({ room, map, send, close, presenting = false }: {
     </div>
     {(pin || draft) && <aside className="world-card">
       {draft ? <PinForm room={room} map={map} at={draft} send={send} done={() => { setDraft(undefined); setMode('look') }} />
-        : pin && <PinDetails room={room} map={map} pin={pin} send={send} close={() => setOpenPin(undefined)} />}
+        : pin && <PinDetails room={room} map={map} pin={pin} send={send} close={() => setOpenPin(undefined)} placeEncounter={placeEncounter} />}
     </aside>}
   </div>
 }
@@ -210,7 +213,9 @@ function PinForm({ room, map, pin, at, send, done }: { room: Snapshot; map: Worl
   </form>
 }
 
-function PinDetails({ room, map, pin, send, close }: { room: Snapshot; map: WorldMap; pin: WorldPin; send: Send; close: () => void }) {
+function PinDetails({ room, map, pin, send, close, placeEncounter }: {
+  room: Snapshot; map: WorldMap; pin: WorldPin; send: Send; close: () => void; placeEncounter?: (encounter: Encounter, sceneId?: string) => void
+}) {
   const dm = room.me.role === 'dm'
   const [editing, setEditing] = useState(false)
   if (editing) return <PinForm room={room} map={map} pin={pin} send={send} done={() => setEditing(false)} />
@@ -222,6 +227,13 @@ function PinDetails({ room, map, pin, send, close }: { room: Snapshot; map: Worl
     {pin.note && <p className="world-note">{pin.note}</p>}
     {dm && scene && <button className="primary" disabled={room.activeSceneId === scene.id}
       onClick={() => void send({ type: 'activate', sceneId: scene.id })}>{room.activeSceneId === scene.id ? 'กำลังเล่นฉาก ' + scene.name : 'ไปฉาก ' + scene.name}</button>}
+    {dm && placeEncounter && (() => {
+      // Encounters saved on this pin, or on the scene it leads to.
+      const linked = (room.encounters ?? []).filter(item => item.pinId === pin.id || (pin.sceneId && item.sceneId === pin.sceneId))
+      return linked.length > 0 && <div className="world-pin-encounters" role="group" aria-label="Encounter ที่หมุดนี้">
+        {linked.map(item => <button key={item.id} onClick={() => placeEncounter(item, pin.sceneId)}>⚔ วาง {item.name}</button>)}
+      </div>
+    })()}
     {dm && <button onClick={() => void send({ type: 'pin', mapId: map.id, pinId: pin.id, hidden: !pin.hidden })}>{pin.hidden ? 'เปิดเผยให้ผู้เล่น' : 'ซ่อนจากผู้เล่น'}</button>}
     {canEditPin(pin, room.me) && <div className="inline">
       <button onClick={() => setEditing(true)}>แก้หมุด</button>

@@ -698,6 +698,11 @@ export function Table({ account, changeAccount }: AccountProps) {
               { label: 'เปิดคลัง Object ส่วนตัว', run: openObjectLibrary },
               { label: 'ตั้งค่า Grid', run: () => setModal({ sceneId: scene.id }) }
             ] : []),
+            // 0.18: encounters saved on this scene go straight onto the clicked square.
+            ...(dm ? (room.encounters ?? []).filter(item => item.sceneId === scene.id).map(item => ({
+              label: 'วาง Encounter ' + item.name + ' ที่นี่',
+              run: () => void commandHere({ type: 'placeEncounter', encounterId: item.id, x: Math.floor(point.x), y: Math.floor(point.y) })
+            })) : []),
             { label: 'เปิดลูกเต๋า', run: () => openPanel('dice') }
           ]
           const accessible = room.actors.find(item => item.id === token.actorId)
@@ -726,6 +731,8 @@ export function Table({ account, changeAccount }: AccountProps) {
               run: () => void commandHere({ type: 'tokenRole', tokenId: token.id, role: token.role === 'character' ? 'companion' : 'character' })
             }] : []),
             ...(dm ? [
+              // 0.18: the DM brings the dead back by healing them (the HP dialog, heal mode).
+              ...(accessible?.life === 'dead' ? [{ label: 'ชุบชีวิต', run: () => setHpTarget(token.actorId) }] : []),
               { label: 'ปรับ HP', run: () => setHpTarget(token.actorId) },
               { label: 'นำ Token ออกจากฉาก', disabled: combat?.order.some(entry => entry.actorId === token.actorId),
                 run: () => void commandHere({ type: 'removeToken', tokenId: token.id }) }
@@ -780,7 +787,17 @@ export function Table({ account, changeAccount }: AccountProps) {
     <HandoutInbox room={room} open={(handout: Handout) => setReading(handout.id)} />
     {readingHandout && <HandoutViewer room={room} handout={readingHandout} close={() => setReading(undefined)} />}
     <WorldMapPresenter room={room} send={send} />
-    {viewedMap && <WorldMapViewer room={room} map={viewedMap} send={send} close={() => setViewingMap(undefined)} />}
+    {viewedMap && <WorldMapViewer room={room} map={viewedMap} send={send} close={() => setViewingMap(undefined)}
+      placeEncounter={dm ? (encounter, sceneId) => {
+        // 0.18: from a pin, straight to placing its encounter in the pin's scene (or the scene on screen).
+        const target = sceneId ?? scene?.id
+        if (!target) { setError('ยังไม่มีฉากให้วาง Encounter'); return }
+        if (target !== scene?.id) setFocusScene(target)
+        setPlacing(undefined); setObjectPlacement(undefined); setItemPlacement(undefined)
+        setEncounterPlacement({ label: encounter.name, start: false, encounterId: encounter.id, sceneId: target })
+        setViewingMap(undefined)
+        closePanels()
+      } : undefined} />}
     <RollMenuHost />
     <XpAward room={room} scene={scene} send={commandHere} />
     {sending && <div className="send-status" aria-live="polite">กำลังส่ง…{sending > 1 ? ` (${sending})` : ''}</div>}
@@ -836,6 +853,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     }}>
       <header><h2>ปรับ HP · {hpActor.name}</h2><button type="button" aria-label="ปิด" onClick={() => setHpTarget(undefined)}>×</button></header>
       <p>HP {hpActor.hp}/{hpActor.maxHp} · Temp HP {hpActor.tempHp}</p>
+      {hpActor.life === 'dead' && <p className="hp-revive-hint">เสียชีวิตแล้ว · ใส่จำนวนบวก เช่น 8 เพื่อชุบชีวิตด้วย HP เท่านั้น</p>}
       <label>จำนวน (ใส่ 8 = รักษา · -15 = ลด HP)<input aria-label="จำนวน" name="amount" inputMode="numeric" autoFocus required placeholder="เช่น -15 หรือ 8" /></label>
       <label>ประเภทเมื่อเป็นความเสียหาย<DamageTypeSelect /></label>
       <label>การปรับ<select name="mode"><option value="auto">เพิ่ม/ลด HP ตามเครื่องหมาย</option><option value="temp">ตั้ง Temporary HP</option></select></label>

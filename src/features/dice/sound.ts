@@ -80,3 +80,62 @@ export function playEncounterEndSound() {
     for (const [index, note] of [392, 494, 587, 784].entries()) tone(ctx, now + index * 0.07, note, note, 1.4, 'sine', 0.09)
   } catch { /* audio unavailable */ }
 }
+
+/** A burst of filtered noise whose filter sweeps from `from` to `to` Hz: whooshes, swishes and scrapes. */
+function swish(ctx: AudioContext, at: number, length: number, from: number, to: number, loudness: number, type: BiquadFilterType = 'bandpass', attack = 0.03) {
+  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * length), ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let sample = 0; sample < data.length; sample++) data[sample] = Math.random() * 2 - 1
+  const noise = ctx.createBufferSource()
+  const filter = ctx.createBiquadFilter()
+  const gain = ctx.createGain()
+  noise.buffer = buffer
+  filter.type = type
+  filter.Q.value = 1.2
+  filter.frequency.setValueAtTime(from, at)
+  filter.frequency.exponentialRampToValueAtTime(to, at + length)
+  gain.gain.setValueAtTime(0.0001, at)
+  gain.gain.exponentialRampToValueAtTime(loudness, at + attack)
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
+  noise.connect(filter).connect(gain).connect(ctx.destination)
+  noise.start(at)
+}
+
+/** A struck metal plate: a few inharmonic partials that ring and fade ("เปร้ง"). */
+function clang(ctx: AudioContext, at: number, loudness: number) {
+  const base = 480 + Math.random() * 120
+  for (const [index, ratio] of [1, 2.76, 5.4, 8.93].entries()) {
+    tone(ctx, at, base * ratio, base * ratio * 0.995, 0.9 - index * 0.15, 'sine', loudness / (index + 1.5))
+  }
+  swish(ctx, at, 0.05, 6000, 3000, loudness * 0.8, 'highpass', 0.002)
+}
+
+export type MissKind = 'dodge' | 'parry'
+
+/**
+ * An attack landing or missing (0.18), synthesized like the dice:
+ *   hit      · a blade swish, then a heavy cut with a low thump
+ *   critical · the same, harder, with a second, deeper blow
+ *   miss     · a soft "ฟุบ" whoosh past (dodge), or a ringing "เปร้ง" off a shield (parry)
+ */
+export function playStrikeSound(outcome: 'hit' | 'miss' | 'critical', miss: MissKind = 'dodge', ranged = false) {
+  try {
+    const ctx = audio()
+    const now = ctx.currentTime
+    swish(ctx, now, ranged ? 0.22 : 0.14, ranged ? 2400 : 900, ranged ? 900 : 3200, ranged ? 0.12 : 0.18)
+    const impact = now + (ranged ? 0.2 : 0.11)
+    if (outcome === 'miss') {
+      if (miss === 'parry') clang(ctx, impact, 0.32)
+      else swish(ctx, impact - 0.04, 0.3, 1500, 350, 0.22, 'bandpass', 0.06)
+      return
+    }
+    const heavy = outcome === 'critical' ? 1.5 : 1
+    swish(ctx, impact, 0.09, 2600, 700, 0.3 * heavy, 'bandpass', 0.004)
+    tone(ctx, impact, 140, 55, 0.22, 'sine', 0.38 * heavy)
+    knock(ctx, impact + 0.01, 0.25 * heavy, 110)
+    if (outcome === 'critical') {
+      tone(ctx, impact + 0.09, 95, 40, 0.35, 'sine', 0.42)
+      swish(ctx, impact + 0.08, 0.2, 1800, 400, 0.25, 'bandpass', 0.004)
+    }
+  } catch { /* audio unavailable */ }
+}

@@ -40,7 +40,8 @@ export function difficultyOf(xp: number, budget: Record<Difficulty, number>): Di
 /** One kind of monster in an encounter: the Manual entry and how many. */
 export type EncounterGroup = { monsterId: string; name: string; cr: string; count: number }
 /** A prepared encounter (DM only, never sent to players). */
-export type Encounter = { id: string; name: string; sceneId?: string; groups: EncounterGroup[] }
+/** A saved group; it may belong to a scene and/or a world-map pin (0.18), so the DM can place it from there. */
+export type Encounter = { id: string; name: string; sceneId?: string; pinId?: string; groups: EncounterGroup[] }
 
 export const encounterLimits = { encounters: 50, groups: 20, count: 50, placed: 50 }
 

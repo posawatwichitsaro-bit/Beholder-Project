@@ -71,8 +71,10 @@ export function harm(actor: Sheet, amount: number, critical = false) {
   }
 }
 
-export function heal(actor: Sheet, amount: number) {
-  if (actor.life === 'dead') throw new Invalid('สิ่งมีชีวิตนี้เสียชีวิตแล้ว')
+/** Heal; `revive` (DM only, 0.18) brings the dead straight back with the healed HP. */
+export function heal(actor: Sheet, amount: number, revive = false) {
+  if (actor.life === 'dead' && !revive) throw new Invalid('สิ่งมีชีวิตนี้เสียชีวิตแล้ว')
+  if (actor.life === 'dead') actor.hp = 0
   actor.hp = Math.min(actor.maxHp, actor.hp + amount)
   if (actor.hp > 0) {
     actor.life = 'active'

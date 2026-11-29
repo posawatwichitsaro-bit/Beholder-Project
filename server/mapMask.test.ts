@@ -85,7 +85,7 @@ test('players get the map with unseen squares painted black; the DM and plain sc
   await command({ type: 'visionSettings', sceneId, enabled: true })
   await command({ type: 'place', sceneId, sheet: { ...blankSheet(), name: 'Hero' }, x: 0, y: 0 }, mira)
   const masked = await map(mira)
-  assert.equal(masked.type, 'image/webp')
+  assert.equal(masked.type, 'image/jpeg')
   const meta = await sharp(masked.bytes).metadata()
   assert.deepEqual([meta.width, meta.height], [200, 100], 'same size as the original, so the board lines up')
   assert.ok((await pixel(masked.bytes, 25, 25)).every(value => value > 240), 'her own square is the map')

@@ -1625,7 +1625,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
     return data[(Math.round(y) * info.width + Math.round(x)) * info.channels]
   }
   const mine = await mira.request.get(path + '/maps/' + mapId)
-  assert.equal(mine.headers()['content-type'], 'image/webp')
+  assert.equal(mine.headers()['content-type'], 'image/jpeg')
   const bytes = await mine.body()
   assert.ok(await pixel(bytes, 2.5 * 48, 3.5 * 48) > 240, 'her room is on her map')
   assert.ok(await pixel(bytes, 11.5 * 48, 3.5 * 48) < 20, 'behind the shut door is black')

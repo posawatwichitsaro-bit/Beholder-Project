@@ -483,6 +483,11 @@ export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory
   return sheet
 }
 
+/** "X ฟื้น 5 HP", or "X ฟื้นคืนชีพ (5 HP)" when the DM brought them back from death. */
+function healText(creature: Sheet, amount: number, revived: boolean) {
+  return creature.name + (revived ? ' ฟื้นคืนชีพ (' + creature.hp + ' HP)' : ' ฟื้น ' + amount + ' HP')
+}
+
 const logLimit = 300
 
 /** Append an Adventure Log entry (keeps the most recent 300). */
@@ -1858,10 +1863,13 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         return {}
       }
       const sceneId = command.sceneId === undefined || command.sceneId === null ? undefined : get(room.scenes, command.sceneId).id
-      const fields: Omit<Encounter, 'id'> = { name: text(command.name), groups: parseEncounterGroups(command.groups), ...(sceneId ? { sceneId } : {}) }
+      const pinId = command.pinId === undefined || command.pinId === null ? undefined : text(command.pinId, 80)
+      if (pinId && !(room.worldMaps ?? []).some(map => map.pins.some(pin => pin.id === pinId))) throw new Invalid('ไม่พบหมุดบนแผนที่โลก')
+      const fields: Omit<Encounter, 'id'> = { name: text(command.name), groups: parseEncounterGroups(command.groups), ...(sceneId ? { sceneId } : {}), ...(pinId ? { pinId } : {}) }
       if (command.encounterId !== undefined) {
         const existing = get(list, command.encounterId)
         delete existing.sceneId
+        delete existing.pinId
         Object.assign(existing, fields)
         return { encounterId: existing.id }
       }
@@ -2409,9 +2417,10 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       requireDM(member)
       const creature = actor()
       const amount = number(command.amount, 1, 9999)
-      heal(creature, amount)
+      const revived = creature.life === 'dead'
+      heal(creature, amount, true)
       const sceneId = sceneOf(room, creature.id)
-      if (sceneId) addLog(room, { kind: 'hp', text: creature.name + ' ฟื้น ' + amount + ' HP', sceneId })
+      if (sceneId) addLog(room, { kind: 'hp', text: healText(creature, amount, revived), sceneId })
       return {}
     }
     case 'adjustHp': {
@@ -2425,8 +2434,9 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         const lost = applyDamage(where, creature, amount, kind, false, room)
         if (lost > 0) addLog(room, { kind: 'hp', text: damageText(creature, lost, kind), sceneId: where.id })
       } else if (command.mode === 'heal') {
-        heal(creature, amount)
-        addLog(room, { kind: 'hp', text: creature.name + ' ฟื้น ' + amount + ' HP', sceneId: where.id })
+        const revived = creature.life === 'dead'
+        heal(creature, amount, true)
+        addLog(room, { kind: 'hp', text: healText(creature, amount, revived), sceneId: where.id })
       } else if (command.mode === 'temp') {
         creature.tempHp = amount
         addLog(room, { kind: 'hp', text: creature.name + ' ได้ Temp HP ' + amount, sceneId: where.id })
