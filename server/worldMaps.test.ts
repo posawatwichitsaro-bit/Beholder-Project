@@ -103,4 +103,13 @@ test('world maps: hidden until shared, DM pins hidden until revealed, players pi
   assert.equal((await state(oren)).worldMaps!.length, 1)
   await command({ type: 'worldMap', mapId: city, remove: true })
   assert.equal((await state(dm)).worldMaps!.length, 1)
+
+  // 0.18: a saved encounter hangs on a pin (and a scene); a pin that does not exist is refused.
+  await command({ type: 'pin', mapId, x: .3, y: .3, name: 'Cragmaw Hideout', kind: 'danger' })
+  const cave = (await state(dm)).worldMaps![0].pins.find(pin => pin.name === 'Cragmaw Hideout')!
+  const { encounterId } = await command({ type: 'encounter', name: 'Ambush', sceneId, pinId: cave.id, groups: [{ monsterId: 'srd-5.2.1:goblin-warrior', count: 2 }] })
+  assert.deepEqual((await state(dm)).encounters!.map(item => [item.id, item.pinId, item.sceneId]), [[encounterId, cave.id, sceneId]])
+  assert.equal((await send({ type: 'encounter', name: 'Nowhere', pinId: 'missing', groups: [{ monsterId: 'srd-5.2.1:goblin-warrior', count: 1 }] })).status, 400)
+  await command({ type: 'encounter', encounterId, name: 'Ambush', groups: [{ monsterId: 'srd-5.2.1:goblin-warrior', count: 2 }] })
+  assert.equal((await state(dm)).encounters![0].pinId, undefined, 'saving without a pin unlinks it')
 })

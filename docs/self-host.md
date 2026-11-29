@@ -25,5 +25,18 @@
 - ทุกคน (รวม DM) เปิด `https://beholder.<tailnet>.ts.net` แล้วคัดลอกลิงก์เชิญจากหน้านั้น
 - เมื่อตั้ง `BEHOLDER_PUBLIC_ORIGIN` แล้ว การเข้าทาง `http://localhost:3000` จะโดนปฏิเสธ (Origin ไม่ตรง)
 - ทุก service ตั้ง `restart: unless-stopped` จึงกลับมาเองหลังรีบูต ถ้า Docker Desktop เปิดตอน login
-- สำรองข้อมูล: `powershell -File scripts\backup.ps1` ได้ `backups\<วันที่>\beholder.sql` และ `maps.tar`
+- **สำรองข้อมูลอัตโนมัติ (0.18):** service `backup` เริ่มพร้อม profile `tailscale`
+  - ทุก 6 ชั่วโมงจะบันทึก `backups\<วันที่_เวลา>\beholder.sql` และ `maps.tar` ไว้ในโฟลเดอร์ที่มี `compose.yaml`
+  - เก็บชุดล่าสุดไว้ 28 ชุด (ประมาณ 1 สัปดาห์)
+  - ปรับได้ด้วย `BEHOLDER_BACKUP_HOURS` และ `BEHOLDER_BACKUP_KEEP`
+  - ดูผลได้ด้วย `docker compose -p project logs backup`
+- สำรองข้อมูลทันที: `powershell -File scripts\backup.ps1` ได้ไฟล์ชุดเดียวกัน
+- **กู้คืน** จาก `backups\<วันที่_เวลา>` (หยุด app ก่อน):
+  ```powershell
+  docker compose -p project stop app
+  Get-Content backups\<วันที่_เวลา>\beholder.sql -Raw | docker compose -p project exec -T db psql -U beholder -d beholder
+  docker compose -p project cp backups\<วันที่_เวลา>\maps.tar app:/tmp/maps.tar
+  docker compose -p project start app
+  docker compose -p project exec app tar -C /data -xf /tmp/maps.tar
+  ```
 - หยุด: `docker compose -p project --profile tailscale stop` (ห้าม `down -v`)

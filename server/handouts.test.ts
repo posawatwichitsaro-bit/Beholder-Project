@@ -9,17 +9,26 @@ import { PGlite } from '@electric-sql/pglite'
 import { createApp } from './app.ts'
 import { migrate } from './store.ts'
 import type { Snapshot } from '../shared/model.ts'
-import { canvaEmbed } from '../shared/handouts.ts'
+import { canvaEmbed, isCanvaShortLink } from '../shared/handouts.ts'
 
 test('Canva links: view links become embeds; edit links and other sites are refused', () => {
   assert.deepEqual(canvaEmbed('https://www.canva.com/design/DAF1abc/Xy-9z/view?utm_content=DAF1abc&utm_source=link'),
     { url: 'https://www.canva.com/design/DAF1abc/Xy-9z/view?embed' })
   assert.deepEqual(canvaEmbed('https://canva.com/design/DAF1abc/watch'), { url: 'https://www.canva.com/design/DAF1abc/view?embed' })
-  assert.match((canvaEmbed('https://www.canva.com/design/DAF1abc/Xy/edit') as { error: string }).error, /view/)
+  // 0.18: an edit link with its share token embeds as a view (with a warning to the DM); without a token it cannot.
+  const editLink = canvaEmbed('https://www.canva.com/design/DAHbzKomDy0/J24ejZrFEp2GUUGDXbWPdw/edit?utm_content=DAHbzKomDy0&utm_source=sharebutton')
+  assert.equal((editLink as { url: string }).url, 'https://www.canva.com/design/DAHbzKomDy0/J24ejZrFEp2GUUGDXbWPdw/view?embed')
+  assert.match((editLink as { warning: string }).warning, /แก้ไข/)
+  assert.match((canvaEmbed('https://www.canva.com/design/DAF1abc/edit') as { error: string }).error, /รหัสแชร์/)
   assert.ok('error' in canvaEmbed('https://evil.example/design/DAF1abc/view'))
   assert.ok('error' in canvaEmbed('http://www.canva.com/design/DAF1abc/view'))
   assert.ok('error' in canvaEmbed('https://www.canva.com.evil.example/design/DAF1abc/view'))
   assert.ok('error' in canvaEmbed('not a link'))
+  // 0.18: canva.link short links are recognised (and only those), for the server to follow.
+  assert.ok(isCanvaShortLink('https://canva.link/abc123'))
+  assert.ok(!isCanvaShortLink('http://canva.link/abc123'))
+  assert.ok(!isCanvaShortLink('https://canva.link.evil.example/abc'))
+  assert.ok(!isCanvaShortLink('https://canva.link/a/b'))
 })
 
 test('handouts reach only their recipients, pictures included, and the DM can present one', { timeout: 30000 }, async t => {
@@ -63,7 +72,12 @@ test('handouts reach only their recipients, pictures included, and the DM can pr
   }
 
   await command({ type: 'handout', title: 'Letter', text: 'Meet me at dawn' }, mira.cookie, 403)
-  await command({ type: 'handout', title: 'Deck', canva: 'https://www.canva.com/design/DAF1/x/edit' }, dm, 400)
+  // 0.18: only the DM may ask the server to follow a short link, and only a canva.link one (never another host).
+  const expand = (url: string, cookie: string) => fetch(path + '/canva-link', post({ url }, cookie))
+  assert.equal((await expand('https://canva.link/abc123', mira.cookie)).status, 403)
+  assert.equal((await expand('https://example.com/abc123', dm)).status, 400)
+  assert.equal((await expand('http://127.0.0.1:1/x', dm)).status, 400)
+  await command({ type: 'handout', title: 'Deck', canva: 'https://www.canva.com/design/DAF1/edit' }, dm, 400)
   const secret = await command({ type: 'handout', title: 'Secret map', text: 'For Mira only', recipients: [mira.id] })
   const all = await command({ type: 'handout', title: 'Town notice', canva: 'https://www.canva.com/design/DAF1abc/Xy/view' })
   assert.equal((await state(mira.cookie)).handouts!.length, 2)

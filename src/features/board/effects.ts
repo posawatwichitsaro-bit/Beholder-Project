@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js'
+import { Container, Graphics, Text } from 'pixi.js'
 import type { AreaOutline } from '../../../shared/area.ts'
 
 /**
@@ -11,7 +11,7 @@ import type { AreaOutline } from '../../../shared/area.ts'
  *   area   · the template flashes in its damage colour and fades, with rising embers
  */
 export type Outcome = 'hit' | 'miss' | 'critical'
-type Live = { start: number; duration: number; draw: (g: Graphics, t: number) => void; g: Graphics }
+type Live = { start: number; duration: number; draw: (g: Graphics, t: number) => void; g: Graphics; extra?: Container }
 
 const palette = {
   hit: { core: '#fff3e0', glow: '#ff9e5a' },
@@ -26,24 +26,26 @@ export class BoardEffects {
 
   get playing() { return this.live.length }
 
-  private add(duration: number, draw: Live['draw']) {
+  private add(duration: number, draw: Live['draw'], extra?: Container, delay = 0) {
     const g = new Graphics()
     this.layer.addChild(g)
-    this.live.push({ start: performance.now(), duration, draw, g })
+    if (extra) { extra.alpha = 0; this.layer.addChild(extra) }
+    this.live.push({ start: performance.now() + delay, duration, draw, g, extra })
   }
 
   /** Advance every effect; called from the renderer's ticker. */
   step(now = performance.now()) {
     this.live = this.live.filter(effect => {
       const t = (now - effect.start) / effect.duration
-      if (t >= 1) { effect.g.destroy(); return false }
-      effect.draw(effect.g.clear(), Math.max(0, t))
+      if (t >= 1) { effect.g.destroy(); effect.extra?.destroy({ children: true }); return false }
+      if (t < 0) return true
+      effect.draw(effect.g.clear(), t)
       return true
     })
   }
 
   clear() {
-    for (const effect of this.live) effect.g.destroy()
+    for (const effect of this.live) { effect.g.destroy(); effect.extra?.destroy({ children: true }) }
     this.live = []
   }
 
@@ -62,6 +64,44 @@ export class BoardEffects {
       g.arc(to.x, to.y, reach, start - .9, start).stroke({ width, color: colors.core, alpha })
       if (t > .35) drawSparks(g, sparks, to, to.radius * 1.6, (t - .35) / .65, colors.glow, scale)
     })
+    if (outcome !== 'miss') this.wound(to, angle, outcome, scale, 220)
+  }
+
+  /**
+   * Claw-like cuts across the target (0.18): two red slashes on a hit, three and a
+   * gold shock ring on a critical. Drawn after the swing or bolt arrives.
+   */
+  wound(to: { x: number; y: number; radius: number }, angle: number, outcome: Outcome, scale: number, delay: number) {
+    const cuts = outcome === 'critical' ? 3 : 2
+    const tilt = angle + Math.PI / 2 + .5
+    this.add(700, (g, t) => {
+      const grow = ease(Math.min(1, t / .25))
+      const alpha = t < .5 ? 1 : 1 - (t - .5) / .5
+      for (let index = 0; index < cuts; index++) {
+        const offset = (index - (cuts - 1) / 2) * to.radius * .42
+        const nx = Math.cos(tilt + Math.PI / 2) * offset, ny = Math.sin(tilt + Math.PI / 2) * offset
+        const half = to.radius * 1.05 * grow
+        const ax = to.x + nx - Math.cos(tilt) * half, ay = to.y + ny - Math.sin(tilt) * half
+        const bx = to.x + nx + Math.cos(tilt) * half, by = to.y + ny + Math.sin(tilt) * half
+        g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 9 * scale, color: '#8a0d0d', alpha: alpha * .55 })
+        g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 3.5 * scale, color: '#ff3b2f', alpha })
+      }
+      if (outcome === 'critical') {
+        g.circle(to.x, to.y, to.radius * (1 + ease(t) * 1.6)).stroke({ width: 5 * scale * (1 - t), color: '#ffd36a', alpha: 1 - t })
+      }
+    }, undefined, delay)
+  }
+
+  /** Words or numbers that pop up over a token and float away: "หลบ", "−7", "คริติคอล!". */
+  float(at: { x: number; y: number; radius: number }, words: string, color: string, scale: number, delay = 0, big = false) {
+    const text = new Text({ text: words, style: { fontFamily: 'Georgia, serif', fontWeight: '700', fontSize: (big ? 30 : 22) * scale, fill: color, stroke: { color: '#1d1714', width: 5 * scale } }, resolution: 3 })
+    text.anchor.set(.5)
+    this.add(1100, (_g, t) => {
+      const pop = t < .15 ? .6 + t / .15 * .6 : 1.2 - Math.min(.2, (t - .15))
+      text.scale.set(pop)
+      text.position.set(at.x, at.y - at.radius * (.9 + ease(t) * 1.1))
+      text.alpha = t < .7 ? 1 : 1 - (t - .7) / .3
+    }, text, delay)
   }
 
   /** A ranged shot: a bolt travels, then bursts on the target (or fizzles grey on a miss). */
@@ -86,6 +126,7 @@ export class BoardEffects {
         drawSparks(g, sparks, to, to.radius * 1.8, burst, colors.core, scale)
       }
     })
+    if (outcome !== 'miss') this.wound(to, Math.atan2(dy, dx), outcome, scale, 450)
   }
 
   /** A spell area: flashes in its colour, a ring spreads from the middle, embers rise and everything fades. */

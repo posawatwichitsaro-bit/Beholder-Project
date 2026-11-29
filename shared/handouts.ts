@@ -30,15 +30,26 @@ export function canSee(handout: Pick<Handout, 'recipients'>, member: { id: strin
  * the embed address is the same path with `?embed`. Edit links need a Canva
  * login, so they are refused with a hint to share a view link instead.
  */
-export function canvaEmbed(input: string): { url: string } | { error: string } {
+/** A Canva short link (canva.link/…): the server follows it to the design's address first (0.18). */
+export function isCanvaShortLink(input: string) {
+  try { const url = new URL(input.trim()); return url.protocol === 'https:' && url.hostname === 'canva.link' && /^\/[\w-]+$/.test(url.pathname) } catch { return false }
+}
+
+export function canvaEmbed(input: string): { url: string; warning?: string } | { error: string } {
   let url: URL
   try { url = new URL(input.trim()) } catch { return { error: 'ลิงก์ Canva ไม่ถูกต้อง' } }
   if (url.protocol !== 'https:' || !/^(www\.)?canva\.com$/.test(url.hostname)) return { error: 'ใช้ลิงก์จาก canva.com เท่านั้น' }
   const parts = url.pathname.split('/').filter(Boolean)
   if (parts[0] !== 'design' || !parts[1] || !/^[\w-]+$/.test(parts[1])) return { error: 'ลิงก์นี้ไม่ใช่งานออกแบบของ Canva' }
   const rest = parts.slice(2)
-  if (rest.includes('edit')) return { error: 'ลิงก์นี้เป็นลิงก์แก้ไข ใน Canva กด Share แล้วคัดลอกลิงก์แบบ "ดูได้" (view) มาแทน' }
-  const token = rest[0] && rest[0] !== 'view' && rest[0] !== 'watch' ? rest[0] : undefined
+  const token = rest[0] && !['view', 'watch', 'edit'].includes(rest[0]) ? rest[0] : undefined
   if (token && !/^[\w-]+$/.test(token)) return { error: 'ลิงก์ Canva ไม่ถูกต้อง' }
+  if (rest.includes('edit')) {
+    // 0.18: Canva's Share button (and canva.link) hands out edit links. With their share token they still embed as a view;
+    // without one there is nothing to show.
+    if (!token) return { error: 'ลิงก์นี้เป็นลิงก์แก้ไขที่ไม่มีรหัสแชร์ ใน Canva กด แชร์ แล้วคัดลอกลิงก์มาใหม่' }
+    return { url: 'https://www.canva.com/design/' + parts[1] + '/' + token + '/view?embed',
+      warning: 'เป็นลิงก์แก้ไข: ถ้าใน Canva ตั้งแชร์เป็น "ทุกคนที่มีลิงก์แก้ไขได้" ผู้เล่นที่แกะลิงก์ได้อาจแก้งานได้ ตั้งเป็น "ดูได้" จะปลอดภัยกว่า' }
+  }
   return { url: 'https://www.canva.com/design/' + parts[1] + (token ? '/' + token : '') + '/view?embed' }
 }

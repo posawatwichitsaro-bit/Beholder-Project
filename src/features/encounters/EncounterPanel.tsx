@@ -47,6 +47,9 @@ export function EncounterPanel({ room, sceneId, send, place }: {
   const words = query.trim().toLowerCase()
   const matches = useMemo(() => words ? catalog.filter(monster => (monster.name + ' ' + monster.type).toLowerCase().includes(words)).slice(0, 12) : [], [catalog, words])
   const saved = (room.encounters ?? []).filter(item => !item.sceneId || item.sceneId === sceneId)
+  // 0.18: an encounter can hang on a world-map pin, so the DM can place it from that pin.
+  const pins = (room.worldMaps ?? []).flatMap(map => map.pins.map(pin => ({ id: pin.id, label: map.name + ' · ' + pin.name })))
+  const [pinId, setPinId] = useState('')
 
   function add(monster: ManualMonster) {
     setDraft(list => list.some(group => group.monsterId === monster.id)
@@ -54,14 +57,14 @@ export function EncounterPanel({ room, sceneId, send, place }: {
       : [...list, { monsterId: monster.id, name: monster.name, cr: monster.cr, count: 1 }])
   }
   function edit(item: Encounter) {
-    setEditing(item.id); setName(item.name); setDraft(item.groups.map(group => ({ ...group }))); setForScene(Boolean(item.sceneId))
+    setEditing(item.id); setName(item.name); setDraft(item.groups.map(group => ({ ...group }))); setForScene(Boolean(item.sceneId)); setPinId(item.pinId ?? '')
   }
   function clear() {
-    setEditing(undefined); setName(''); setDraft([])
+    setEditing(undefined); setName(''); setDraft([]); setPinId('')
   }
   async function save() {
     const ok = await send({ type: 'encounter', ...(editing ? { encounterId: editing } : {}), name: name.trim() || 'Encounter',
-      sceneId: forScene && sceneId ? sceneId : null, groups: draft.map(({ monsterId, count }) => ({ monsterId, count })) })
+      sceneId: forScene && sceneId ? sceneId : null, pinId: pinId || null, groups: draft.map(({ monsterId, count }) => ({ monsterId, count })) })
     if (ok) clear()
   }
   const meterMax = Math.max(budget.high, total) || 1
@@ -106,6 +109,8 @@ export function EncounterPanel({ room, sceneId, send, place }: {
       {draft.length > 0 && <>
         <label>ชื่อ Encounter<input maxLength={120} value={name} onChange={event => setName(event.target.value)} placeholder="เช่น ซุ่มโจมตีที่สะพาน" /></label>
         {scene && <label className="inline"><input type="checkbox" checked={forScene} onChange={event => setForScene(event.target.checked)} />ผูกกับฉาก {scene.name}</label>}
+        {pins.length > 0 && <label className="inline">ผูกกับหมุด<select aria-label="ผูกกับหมุด" value={pinId} onChange={event => setPinId(event.target.value)}>
+          <option value="">ไม่ผูก</option>{pins.map(pin => <option key={pin.id} value={pin.id}>{pin.label}</option>)}</select></label>}
         <label className="inline"><input type="checkbox" checked={start} onChange={event => setStart(event.target.checked)} />เริ่มต่อสู้ทันทีหลังวาง</label>
         <div className="inline">
           <button className="primary" disabled={!scene} onClick={() => place({ label: name.trim() || 'Encounter', start,
@@ -122,7 +127,7 @@ export function EncounterPanel({ room, sceneId, send, place }: {
         : <ul className="encounter-saved">{saved.map(item => {
           const total = encounterXp(item.groups)
           return <li key={item.id}>
-            <span><b>{item.name}</b><small>{item.groups.map(group => group.name + ' ×' + group.count).join(', ')} · {xp(total)} · {verdict(difficultyOf(total, budget))}</small></span>
+            <span><b>{item.name}</b><small>{item.groups.map(group => group.name + ' ×' + group.count).join(', ')} · {xp(total)} · {verdict(difficultyOf(total, budget))}{item.pinId && pins.some(pin => pin.id === item.pinId) ? ' · 📍 ' + pins.find(pin => pin.id === item.pinId)!.label : ''}</small></span>
             <span className="encounter-actions">
               <button className="primary" disabled={!scene} aria-label={'วาง ' + item.name} onClick={() => place({ label: item.name, start, encounterId: item.id })}><Swords size={14} aria-hidden="true" /> วาง</button>
               <button aria-label={'แก้ ' + item.name} onClick={() => edit(item)}><Pencil size={14} aria-hidden="true" /></button>

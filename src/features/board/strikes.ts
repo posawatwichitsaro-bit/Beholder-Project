@@ -1,6 +1,13 @@
 import type { Roll, Token } from '../../../shared/model.ts'
 
-export type Strike = { id: string; from: string; to: string; ranged: boolean; outcome: 'hit' | 'miss' | 'critical' }
+export type Strike = { id: string; from: string; to: string; ranged: boolean; outcome: 'hit' | 'miss' | 'critical'; miss: 'dodge' | 'parry' }
+
+/** Dodge or parry for a miss, picked from the roll id so every seat at the table sees and hears the same one. */
+export function missKind(rollId: string): Strike['miss'] {
+  let hash = 0
+  for (const char of rollId) hash = (hash * 31 + char.charCodeAt(0)) | 0
+  return hash & 1 ? 'parry' : 'dodge'
+}
 const outcomes: Record<string, Strike['outcome']> = { 'โดน': 'hit', 'พลาด': 'miss', 'คริติคัล': 'critical' }
 
 /**
@@ -21,7 +28,7 @@ export function newStrikes(rolls: Roll[], tokens: Token[], sceneId: string, seen
     if (!from || !to) continue
     const gapX = Math.max(0, Math.max(from.x, to.x) - Math.min(from.x + size(from), to.x + size(to)))
     const gapY = Math.max(0, Math.max(from.y, to.y) - Math.min(from.y + size(from), to.y + size(to)))
-    strikes.push({ id: roll.id, from: from.id, to: to.id, ranged: Math.max(gapX, gapY) >= 1, outcome })
+    strikes.push({ id: roll.id, from: from.id, to: to.id, ranged: Math.max(gapX, gapY) >= 1, outcome, miss: missKind(roll.id) })
   }
   return strikes
 }

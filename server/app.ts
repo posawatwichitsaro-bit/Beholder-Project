@@ -11,7 +11,7 @@ import type { BoardPiece, Command } from './commands.ts'
 import { Invalid } from './rules.ts'
 import type { Database, Query } from './store.ts'
 import { libraryRoutes } from './library.ts'
-import { canSee } from '../shared/handouts.ts'
+import { canSee, isCanvaShortLink } from '../shared/handouts.ts'
 import { worldMapFor } from '../shared/worldMaps.ts'
 import { playerView } from '../shared/vision.ts'
 import { maskedMap } from './mapMask.ts'
@@ -298,6 +298,21 @@ export async function createApp(database: Database, assetDirectory: string) {
     publish(room)
     res.status(204).end()
   })
+  // 0.18: a Canva short link (canva.link/…) is followed once, server side, to the design address it stands for.
+  // Only canva.link is ever fetched, without following further, so this cannot be used to reach other hosts.
+  app.post('/api/rooms/:id/canva-link', express.json(), async (req, res) => {
+    const id = await memberId(database.query, req.params.id, req.headers.cookie)
+    if (memberOf(await roomBy(database.query, req.params.id), id).role !== 'dm') throw new Forbidden('สงวนให้ DM')
+    const link = String(req.body?.url ?? '')
+    if (!isCanvaShortLink(link)) throw new Invalid('ลิงก์สั้นต้องเป็น https://canva.link/…')
+    let target: string | null = null
+    try {
+      const reply = await fetch(link.trim(), { redirect: 'manual', signal: AbortSignal.timeout(5000) })
+      target = reply.headers.get('location')
+    } catch { throw new Invalid('เปิดลิงก์ canva.link ไม่ได้ ลองคัดลอกลิงก์เต็มจาก Canva แทน') }
+    if (!target) throw new Invalid('ลิงก์ canva.link นี้ไม่ได้พาไปที่งานออกแบบ')
+    res.json({ url: target })
+  })
   // Handout pictures (0.14): the DM uploads one per handout; only the DM and the handout's recipients can open it.
   app.put('/api/rooms/:id/handouts/:handoutId/image', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
@@ -314,7 +329,7 @@ export async function createApp(database: Database, assetDirectory: string) {
       room = await database.transaction(async query => {
         const room = await roomBy(query, req.params.id, true)
         const handout = room.handouts?.find(item => item.id === req.params.handoutId)
-        if (!handout) throw new Invalid('ไม่พบเอกสาร')
+        if (!handout) throw new Invalid('ไม่พบ Cutscene')
         handout.image = image
         await save(query, room)
         return room
@@ -381,7 +396,7 @@ export async function createApp(database: Database, assetDirectory: string) {
     if (member.role !== 'dm' && scene.vision?.enabled) {
       const known = new Set([...(scene.vision.explored?.[member.id] ?? []), ...playerView(scene, room.actors, member.id).visible])
       const bytes = await maskedMap(assets, map, member.id, { cell: scene.cell, originX: scene.originX, originY: scene.originY }, known)
-      res.type('image/webp').set('Cache-Control', 'private, no-cache').send(bytes)
+      res.type('image/jpeg').set('Cache-Control', 'private, no-cache').send(bytes)
       return
     }
     res.type(map.mime).sendFile(map.id, { root: assets })

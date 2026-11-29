@@ -255,7 +255,8 @@ test('a new player builds a character step by step and rolls from the sheet', { 
   await page.getByLabel('ข้อความถึงโต๊ะ').fill('/r 1d4')
   await page.getByRole('button', exact('ส่ง')).click()
   await log.locator('.log-roll').filter({ hasText: '1d4' }).waitFor()
-  assert.equal(await page.getByLabel('ข้อความถึงโต๊ะ').inputValue(), '')
+  // The roll can reach the log a moment before the field clears (0.18: was a flaky one-shot check).
+  await page.waitForFunction(() => (document.querySelector('[aria-label="ข้อความถึงโต๊ะ"]') as HTMLInputElement | null)?.value === '')
 })
 
 test('a player ends their own turn; timed conditions and spell slots are tracked on the sheet', { timeout: 45000 }, async t => {
@@ -1585,9 +1586,9 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   // Handout: the DM sends a letter with a Canva link to Mira only.
   await dm.getByRole('button', exact('เครื่องมือฉาก')).click()
   await tools.waitFor({ state: 'detached' })
-  await openPanel(dm, 'เอกสาร')
-  await dm.getByRole('button', exact('+ เอกสาร')).click()
-  const form = dm.getByRole('dialog', { name: 'เอกสารใหม่' })
+  await openPanel(dm, 'Cutscene')
+  await dm.getByRole('button', exact('+ Cutscene')).click()
+  const form = dm.getByRole('dialog', { name: 'Cutscene ใหม่' })
   await form.getByLabel('หัวข้อ').fill('จดหมายจากท่านเคานต์')
   await form.getByLabel('ข้อความ').fill('พบข้าที่ประตูเมืองตอนรุ่งสาง')
   await form.getByLabel('ลิงก์ Canva (ไม่บังคับ)').fill('https://www.canva.com/design/DAF1abc/edit')
@@ -1595,9 +1596,9 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await form.getByLabel('ลิงก์ Canva (ไม่บังคับ)').fill('https://www.canva.com/design/DAF1abc/Xy-9/view?utm_source=share')
   await form.getByLabel('เลือกผู้เล่น').check()
   await form.getByLabel('Mira').check()
-  await form.getByRole('button', exact('ส่งเอกสาร')).click()
+  await form.getByRole('button', exact('ส่ง Cutscene')).click()
   await form.waitFor({ state: 'detached' })
-  const card = mira.getByRole('status').filter({ hasText: 'DM ส่งเอกสาร' })
+  const card = mira.getByRole('status').filter({ hasText: 'DM ส่ง Cutscene' })
   await card.waitFor()
   await card.getByRole('button', exact('เปิดอ่าน')).click()
   const letter = mira.getByRole('dialog', { name: 'จดหมายจากท่านเคานต์' })
@@ -1606,7 +1607,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await mira.screenshot({ path: '.data/0.14-handout.png' })
   await letter.getByRole('button', exact('ปิด')).click()
   assert.equal((await state(oren)).handouts?.length ?? 0, 0, 'Oren is never sent it')
-  assert.equal(await oren.getByRole('status').filter({ hasText: 'DM ส่งเอกสาร' }).count(), 0)
+  assert.equal(await oren.getByRole('status').filter({ hasText: 'DM ส่ง Cutscene' }).count(), 0)
   // Presenting opens it full screen for Mira; stopping closes it.
   await dm.getByRole('button', exact('นำเสนอ จดหมายจากท่านเคานต์')).click()
   const show = mira.getByRole('dialog', { name: 'DM กำลังนำเสนอ · จดหมายจากท่านเคานต์' })
@@ -1625,7 +1626,7 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
     return data[(Math.round(y) * info.width + Math.round(x)) * info.channels]
   }
   const mine = await mira.request.get(path + '/maps/' + mapId)
-  assert.equal(mine.headers()['content-type'], 'image/webp')
+  assert.equal(mine.headers()['content-type'], 'image/jpeg')
   const bytes = await mine.body()
   assert.ok(await pixel(bytes, 2.5 * 48, 3.5 * 48) > 240, 'her room is on her map')
   assert.ok(await pixel(bytes, 11.5 * 48, 3.5 * 48) < 20, 'behind the shut door is black')
@@ -1646,6 +1647,44 @@ async function startTable(page: Page, name: string) {
 }
 
 /** Open a panel from the HUD rail. On narrow screens the rail is folded behind the menu button. */
+test('0.18: the token wheel pages its commands and the DM revives a dead monster by healing it', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.18', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await dm.request.get(path)).json() as Promise<Snapshot>
+  const command = async (body: Record<string, unknown>) => {
+    const response = await dm.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command({ type: 'scene', name: 'Crypt', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command({ type: 'activate', sceneId })
+  await command({ type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 0, maxHp: 22 }, x: 5, y: 4 })
+  assert.equal((await state()).actors[0].life, 'dead')
+  await dm.goto(base + '/room/' + room.id)
+  const canvas = dm.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  const frame = (await canvas.boundingBox())!
+  await dm.mouse.click(frame.x + 36 + 5.5 * 48, frame.y + 36 + 4.5 * 48)
+  const wheel = dm.getByRole('toolbar', exact('คำสั่งของ Ghoul'))
+  await wheel.waitFor()
+  assert.ok(await wheel.locator('.action-wheel-item').count() <= 6, 'six commands at most per page')
+  // Page 1 starts with reviving; the rest is one click on the page button away.
+  await wheel.getByRole('button', exact('ชุบชีวิต')).waitFor()
+  await wheel.getByRole('button', exact('หน้าถัดไปของคำสั่ง')).click()
+  await wheel.getByRole('button', exact('เปิดการต่อสู้')).waitFor()
+  await wheel.getByRole('button', exact('หน้าถัดไปของคำสั่ง')).click()
+  await wheel.getByRole('button', exact('ชุบชีวิต')).click()
+  const dialog = dm.locator('.dialog').filter({ hasText: 'ปรับ HP · Ghoul' })
+  await dialog.getByText('เสียชีวิตแล้ว').waitFor()
+  await dialog.getByLabel('จำนวน').fill('9')
+  await dialog.getByRole('button', exact('ยืนยันการปรับ HP')).click()
+  await waitInPage(dm, async url => { const ghoul = (await (await fetch(url)).json()).actors[0]; return ghoul.life === 'active' && ghoul.hp === 9 }, path)
+  await dm.screenshot({ path: '.data/0.18-wheel.png' })
+})
+
 test('0.15–0.16: the DM builds and places an encounter, a player buys from a shop and edits their purse, and a world map is pinned, shared and presented', { timeout: 180000 }, async t => {
   const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
   t.after(() => browser.close())

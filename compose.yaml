@@ -51,6 +51,25 @@ services:
       app:
         condition: service_healthy
     restart: unless-stopped
+  # 0.18: scheduled backups (database + maps) into ./backups on this computer, every 6 hours, newest 28 kept.
+  # Starts with the tailscale profile (the live table), or alone with `--profile backup`. See docs/self-host.md.
+  backup:
+    image: postgres:17
+    profiles: [tailscale, backup]
+    entrypoint: ["sh", "/scripts/backup-loop.sh"]
+    environment:
+      PGPASSWORD: beholder
+      TZ: ${TZ:-Asia/Bangkok}
+      BEHOLDER_BACKUP_HOURS: ${BEHOLDER_BACKUP_HOURS:-6}
+      BEHOLDER_BACKUP_KEEP: ${BEHOLDER_BACKUP_KEEP:-28}
+    volumes:
+      - maps:/data/maps:ro
+      - ./backups:/backups
+      - ./scripts/backup-loop.sh:/scripts/backup-loop.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
 volumes:
   database:
   maps:

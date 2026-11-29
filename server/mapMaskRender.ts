@@ -25,18 +25,37 @@ export function maskPixels(width: number, height: number, grid: Grid, known: Set
   return mask
 }
 
+/** The last decoded map (0.18): a map file never changes under its asset id, so later renders skip the decode. */
+const decoded = new Map<string, Promise<{ rgb: Buffer; width: number; height: number }>>()
+function decode(path: string) {
+  let entry = decoded.get(path)
+  if (!entry) {
+    entry = (async () => {
+      const source = await readFile(path)
+      const { data, info } = await sharp(source).flatten({ background: fog }).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      return { rgb: data, width: info.width, height: info.height }
+    })()
+    entry.catch(() => decoded.delete(path))
+    decoded.set(path, entry)
+    while (decoded.size > 1) decoded.delete(decoded.keys().next().value!)
+  }
+  return entry
+}
+
+/**
+ * Decode (cached) to RGB (a transparent map sits on the fog colour), paint unknown pixels on a copy,
+ * encode once. JPEG since 0.18: about 8× faster to encode than WebP for a big map at the same size.
+ */
 export async function render(path: string, grid: Grid, known: Set<string>) {
-  const source = await readFile(path)
-  const { width, height } = await sharp(source).metadata()
+  const { rgb: original, width, height } = await decode(path)
   if (!width || !height) throw new Error('อ่านขนาดภาพแผนที่ไม่ได้')
   const mask = maskPixels(width, height, grid, known)
-  // Decode to RGB (a transparent map sits on the fog colour), paint unknown pixels, encode once.
-  const rgb = await sharp(source).flatten({ background: fog }).removeAlpha().raw().toBuffer()
+  const rgb = Buffer.from(original)
   for (let index = 0; index < mask.length; index++) {
     if (mask[index]) continue
     const at = index * 3
     rgb[at] = fog.r; rgb[at + 1] = fog.g; rgb[at + 2] = fog.b
   }
-  return sharp(rgb, { raw: { width, height, channels: 3 } }).webp({ quality: 82 }).toBuffer()
+  return sharp(rgb, { raw: { width, height, channels: 3 } }).jpeg({ quality: 85 }).toBuffer()
 }
 

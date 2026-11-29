@@ -295,8 +295,20 @@ export class PixiBoard {
       if (!entry) continue
       if (now - motion.start < moveMs + 20 && (motion.from.x !== motion.to.x || motion.from.y !== motion.to.y)) moving = true
       const at = this.cellToWorld(this.currentCell(motion, now))
-      entry.view.position.set(at.x, at.y)
+      const jolt = this.jolt(id, now)
+      if (jolt) moving = true
+      entry.view.position.set(at.x + (jolt?.x ?? 0), at.y + (jolt?.y ?? 0))
     }
+    // A critical shakes the whole board for a moment.
+    const quake = (now - this.quakeAt) / 350
+    if (quake >= 0 && quake < 1) {
+      moving = true
+      const amount = Math.sin(quake * Math.PI * 7) * (1 - quake) * 6
+      this.world.position.set(this.view.camera.x + amount, this.view.camera.y - amount * .5)
+    } else if (quake >= 1 && quake < 2) {
+      this.quakeAt = 0
+      this.world.position.set(this.view.camera.x, this.view.camera.y)
+    } else if (quake < 0) moving = true
     return moving
   }
 
@@ -408,14 +420,50 @@ export class PixiBoard {
   }
 
   /** An attack between two tokens: a melee swing when adjacent, a bolt from farther away. Skipped when motion is reduced. */
-  strike(fromId: string, toId: string, ranged: boolean, outcome: Outcome) {
+  strike(fromId: string, toId: string, ranged: boolean, outcome: Outcome, miss: 'dodge' | 'parry' = 'dodge') {
     if (this.reduceMotion) return
     this.dirty = true
     const from = this.tokenCenter(fromId)
     const to = this.tokenCenter(toId)
     if (!from || !to) return
-    if (ranged) this.effects.ranged(from, to, outcome, 1 / this.view.zoom)
-    else this.effects.melee(from, to, outcome, 1 / this.view.zoom)
+    const scale = 1 / this.view.zoom
+    if (ranged) this.effects.ranged(from, to, outcome, scale)
+    else this.effects.melee(from, to, outcome, scale)
+    // 0.18: the target reacts. A hit shakes it, a miss sidesteps away from the attacker, a critical shakes the board too.
+    const arrive = performance.now() + (ranged ? 450 : 200)
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
+    this.jolts.set(toId, { start: arrive, kind: outcome === 'miss' ? 'dodge' : 'shake', dx: (to.x - from.x) / length, dy: (to.y - from.y) / length, strength: outcome === 'critical' ? 1.6 : 1 })
+    if (outcome === 'critical') this.quakeAt = arrive
+    if (outcome === 'miss') this.effects.float(to, miss === 'parry' ? 'ปัด!' : 'หลบ!', '#e8eef2', scale, ranged ? 450 : 200)
+    if (outcome === 'critical') this.effects.float(to, 'คริติคอล!', '#ffd36a', scale, ranged ? 450 : 200, true)
+  }
+
+  /** A number or word over a token (HP changes: "−7" in red, "+5" in green). */
+  floatOver(tokenId: string, words: string, color: string, delay = 0) {
+    if (this.reduceMotion) return
+    const at = this.tokenCenter(tokenId)
+    if (!at) return
+    this.dirty = true
+    this.effects.float({ ...at, radius: at.radius * .3 }, words, color, 1 / this.view.zoom, delay, true)
+  }
+
+  /** Tokens reacting to a blow (cell-free pixel offsets, added on top of their position). */
+  private jolts = new Map<string, { start: number; kind: 'shake' | 'dodge'; dx: number; dy: number; strength: number }>()
+  private quakeAt = 0
+  private jolt(id: string, now: number) {
+    const jolt = this.jolts.get(id)
+    if (!jolt) return undefined
+    const t = (now - jolt.start) / (jolt.kind === 'shake' ? 380 : 520)
+    if (t < 0) return { x: 0, y: 0 }
+    if (t >= 1) { this.jolts.delete(id); return { x: 0, y: 0 } }
+    const cell = this.grid.cell
+    if (jolt.kind === 'shake') {
+      const amount = Math.sin(t * Math.PI * 9) * (1 - t) * cell * .1 * jolt.strength
+      return { x: jolt.dx * amount, y: jolt.dy * amount }
+    }
+    // Dodge: lean aside (perpendicular to the blow) and come back.
+    const lean = Math.sin(Math.min(1, t * 1.6) * Math.PI) * cell * .28
+    return { x: -jolt.dy * lean + jolt.dx * lean * .3, y: jolt.dx * lean + jolt.dy * lean * .3 }
   }
 
   /** A spell area going off: flash, spreading ring and embers (kept even with reduced motion: it shows who was caught). */

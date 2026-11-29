@@ -6,6 +6,7 @@ import { areaContains, areaOutline, sizedArea, validArea } from '../../../shared
 import type { Area, AreaKind, AreaOutline } from '../../../shared/area.ts'
 import { tokenColor, tokenInitials } from './tokenAppearance.ts'
 import { newStrikes } from './strikes.ts'
+import { playStrikeSound } from '../dice/sound.ts'
 import type { Scene, SceneObject, Snapshot, Token } from '../../../shared/model.ts'
 import { clampZoom, dragThreshold, holdToSelectMs, longPressMs, pinchView, wheelIntent, zoomAround } from './gestures.ts'
 import type { Point } from './gestures.ts'
@@ -22,6 +23,8 @@ import { hasCondition } from '../../../shared/effects.ts'
 import { isMonsterArt, sceneArtByImage } from '../../../shared/catalogArt.ts'
 import { boardTransform, bounds, pieceAt, piecesIn, rulerFeet } from './geometry.ts'
 import { VisionToolbar } from './VisionToolbar.tsx'
+import { ActionWheel, wheelOrder } from './ActionWheel.tsx'
+import type { WheelAction } from './ActionWheel.tsx'
 import { doorAt, knownDoor, lightAt, snapCorner, strokeCells, wallAt, wallEdit, wallEndAt, wallsIn } from './visionTools.ts'
 import type { VisionTool, WallGrab } from './visionTools.ts'
 import { playerView, visionOf } from '../../../shared/vision.ts'
@@ -234,8 +237,25 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   useEffect(() => {
     if (!seenRolls.current) { seenRolls.current = new Set(room.rolls.map(roll => roll.id)); return }
     const fresh = newStrikes(room.rolls, scene.tokens, scene.id, seenRolls.current, Date.now(), span)
-    for (const strike of fresh) pixi.current?.strike(strike.from, strike.to, strike.ranged, strike.outcome)
+    for (const strike of fresh) {
+      pixi.current?.strike(strike.from, strike.to, strike.ranged, strike.outcome, strike.miss)
+      if (usePrefs.getState().sound) playStrikeSound(strike.outcome, strike.miss, strike.ranged)
+    }
   }, [room.rolls])
+  // 0.18: healing pops up over the token for everyone ("+5" in green). The first snapshot only sets the baseline.
+  const lastHp = useRef<Map<string, number> | undefined>(undefined)
+  useEffect(() => {
+    const now = new Map(room.actors.flatMap(actor => typeof actor.hp === 'number' ? [[actor.id, actor.hp] as const] : []))
+    const before = lastHp.current
+    lastHp.current = now
+    if (!before) return
+    for (const token of scene.tokens) {
+      const was = before.get(token.actorId), hp = now.get(token.actorId)
+      // Damage already pops up as a red number (damageEvents, below); healing gets a green one here.
+      if (was === undefined || hp === undefined || hp <= was) continue
+      pixi.current?.floatOver(token.id, '+' + (hp - was), '#7ee08a')
+    }
+  }, [room.actors])
   // A spell area that just went off bursts once on the board (not again after a reload).
   const seenArea = useRef<number | undefined>(undefined)
   function zoomAt(factor: number, at: Point) {
@@ -868,31 +888,42 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       }}>{action.label}</button>)}
       <button onClick={closeMenu}>ปิดเมนูคลิกขวา</button>
     </div>}
-    {showBar && barTarget && <div className="selection-bar" role="toolbar" aria-label={'คำสั่งของ ' + (barActor?.name ?? barObject?.name ?? '')}>
-      <span className="selection-bar-name">
-        <Crosshair size={14} aria-hidden="true" />
-        <b>{barActor?.name ?? barObject?.name}</b>
-        {barActor && <span className="selection-bar-hp">{barActor.hp}/{barActor.maxHp} HP{barSheet ? ' · AC ' + barSheet.ac : ''}</span>}
-        {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
-        {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
-          เดินแล้ว {barBudget.used}/{barBudget.speed} ฟุต{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
-      </span>
-      {barSheet && (dm || barSheet.ownerId === room.me.id) && <TurnChips actor={barSheet} scene={scene} command={command} />}
-      {canCondition && <button type="button" aria-pressed={conditionsOpen} onClick={() => setConditionsOpen(open => !open)}>สภาพ</button>}
-      {canCondition && conditionsOpen && barSheet && <span className="selection-bar-chips" role="group" aria-label={'สภาพของ ' + barSheet.name}>
-        {srdConditions.filter(name => name !== 'Exhaustion').map(name => {
-          const on = parseConditions(barSheet.conditions).some(item => item.name === name)
-          return <button key={name} type="button" className="bh-chip" aria-pressed={on} onClick={() => toggleCondition(name)}>{name}</button>
-        })}
-      </span>}
-      {quickHp && barActor && <form className="quick-hp" onSubmit={async event => {
-        event.preventDefault()
-        const field = event.currentTarget.elements.namedItem('hp') as HTMLInputElement
-        if (await quickHp(barActor.id, field.value)) field.value = ''
-      }}><input name="hp" aria-label={'ปรับ HP ของ ' + barActor.name} placeholder="±HP" inputMode="numeric" title="ใส่ 8 เพื่อรักษา หรือ -15 เพื่อลด HP แล้วกด Enter" /></form>}
-      {barActions.map(action => <button key={action.label} type="button" disabled={action.disabled}
-        {...(action.roll ? rollMenuProps(action.roll, { odds: action.odds, title: action.label }) : {})} onClick={action.run}>{action.label}</button>)}
-    </div>}
+    {showBar && barTarget && (() => {
+      // 0.18: the commands sit in a wheel around the token (prototype C), several pages when there are many.
+      const w = barObject ? barObject.width : span(selectedToken!)
+      const h = barObject ? barObject.height : span(selectedToken!)
+      const middle = pixel({ x: barTarget.x + w / 2, y: barTarget.y + h / 2 })
+      const wheelActions = wheelOrder([
+        ...barActions,
+        ...(canCondition ? [{ label: 'สภาพ', pressed: conditionsOpen, run: () => setConditionsOpen(open => !open) }] : [])
+      ] as WheelAction[])
+      return <ActionWheel center={middle} radius={Math.min(w, h) * scene.cell * zoom * .42} bounds={size}
+        title={'คำสั่งของ ' + (barActor?.name ?? barObject?.name ?? '')} actions={wheelActions}
+        info={<>
+          <span className="selection-bar-name">
+            <Crosshair size={14} aria-hidden="true" />
+            <b>{barActor?.name ?? barObject?.name}</b>
+            {barActor && <span className="selection-bar-hp">{barActor.hp}/{barActor.maxHp} HP{barSheet ? ' · AC ' + barSheet.ac : ''}</span>}
+            {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
+            {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
+              เดินแล้ว {barBudget.used}/{barBudget.speed} ฟุต{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
+          </span>
+          {quickHp && barActor && <form className="quick-hp" onSubmit={async event => {
+            event.preventDefault()
+            const field = event.currentTarget.elements.namedItem('hp') as HTMLInputElement
+            if (await quickHp(barActor.id, field.value)) field.value = ''
+          }}><input name="hp" aria-label={'ปรับ HP ของ ' + barActor.name} placeholder="±HP" inputMode="numeric" title="ใส่ 8 เพื่อรักษา หรือ -15 เพื่อลด HP แล้วกด Enter" /></form>}
+        </>}
+        extra={<>
+          {barSheet && (dm || barSheet.ownerId === room.me.id) && <TurnChips actor={barSheet} scene={scene} command={command} />}
+          {canCondition && conditionsOpen && barSheet && <span className="selection-bar-chips" role="group" aria-label={'สภาพของ ' + barSheet.name}>
+            {srdConditions.filter(name => name !== 'Exhaustion').map(name => {
+              const on = parseConditions(barSheet.conditions).some(item => item.name === name)
+              return <button key={name} type="button" className="bh-chip" aria-pressed={on} onClick={() => toggleCondition(name)}>{name}</button>
+            })}
+          </span>}
+        </>} />
+    })()}
     {place && <div className="placing">{placementLabel ?? 'คลิกช่องเพื่อวาง Token'}</div>}
     {areaKind && areaLabel && !place && <div className="placing">{areaLabel}</div>}
     {dragBudget && <div className={'move-budget' + (dragBudget.used > dragBudget.speed ? ' over' : '')} role="status">
