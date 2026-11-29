@@ -182,7 +182,7 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
 .effect-form > button { justify-self: start; }
 
 .pending-saves {
-  position: absolute; z-index: 4; left: 16px; bottom: 64px; width: min(320px, calc(100% - 32px)); display: grid; gap: 6px;
+  position: absolute; z-index: 4; left: 16px; bottom: 150px; width: min(320px, calc(100% - 32px)); display: grid; gap: 6px;
   padding: var(--bh-space-3); border-radius: var(--bh-radius-md); background: var(--bh-parchment); color: var(--bh-ink);
   box-shadow: var(--bh-shadow-3); border: 2px solid var(--bh-crimson);
 }
@@ -252,7 +252,7 @@ ul.token-card-attacks { display: grid; gap: 2px; }
 .ac-changes { list-style: none; margin: 0; padding: 0; font-size: var(--bh-text-xs); display: grid; gap: 2px; }
 .ac-changes li { display: flex; align-items: center; gap: 4px; }
 .group-hp {
-  position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 6; display: flex; gap: 6px; align-items: center;
+  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 4; display: flex; gap: 6px; align-items: center;
   padding: 6px 10px; border-radius: var(--bh-radius-pill); background: var(--bh-surface); border: 1px solid var(--bh-brass); color: var(--bh-text);
 }
 .group-hp input { width: 72px; }

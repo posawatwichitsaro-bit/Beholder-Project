@@ -35,7 +35,7 @@
 
 /* Selection bar: actions for the selected token or object */
 .selection-bar {
-  position: absolute; z-index: 2; left: 50%; bottom: 104px; transform: translateX(-50%);
+  position: absolute; z-index: 2; left: 50%; bottom: 150px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
   /* Leaves room for the dice tray (right) and the turn / main-token buttons (left) on the same row. */
   max-width: min(760px, max(360px, calc(100% - 660px))); padding: 6px 8px;
@@ -146,7 +146,7 @@
 .move-layer small { color: var(--bh-text-muted); }
 .move-layer button[aria-pressed=true] { border-color: var(--bh-brass); color: var(--bh-brass-bright); }
 .group-layer {
-  position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); z-index: 6;
+  position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%); z-index: 6;
   padding: 6px 10px; border-radius: var(--bh-radius-pill); background: var(--bh-surface); border: 1px solid var(--bh-line-strong); color: var(--bh-text);
 }
 

@@ -75,6 +75,8 @@ export type Sheet = {
   spellbook?: KnownSpell[]
   /** The DM's secret notes on this sheet (0.13): stripped from every player's snapshot. */
   dmNotes?: string
+  /** 0.23: named dice formulas kept with the character ("Sneak Attack" 3d6), rolled from the dice bar. */
+  savedRolls?: { name: string; formula: string }[]
   /** Coin purse (0.15, shared/shop.ts): its owner and the DM may change it by hand. */
   coins?: Coins
 }

@@ -71,6 +71,16 @@ function squares(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < .4 || value > 50) throw new Invalid('ขนาด Object ไม่ถูกต้อง')
   return Math.round(value * 5) / 5
 }
+/** Named formulas on a sheet (0.23): at most 20, each a formula the dice can roll. */
+export function parseSavedRolls(value: unknown) {
+  if (!Array.isArray(value) || value.length > 20) throw new Invalid('บันทึกสูตรได้สูงสุด 20 สูตร')
+  return value.map(entry => {
+    const item = record(entry)
+    const formula = text(item.formula, 60).replace(/\s/g, '')
+    rollPool(formula)
+    return { name: text(item.name, 40), formula }
+  })
+}
 export function parseObjectDefinition(value: unknown): ObjectDefinition {
   const input = record(value)
   const kind = input.kind
@@ -293,6 +303,7 @@ export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory
   }
   if (input.vision !== undefined) sheet.vision = parseActorVision(input.vision)
   if (input.spellbook !== undefined) sheet.spellbook = parseSpellbook(input.spellbook)
+  if (input.savedRolls !== undefined) sheet.savedRolls = parseSavedRolls(input.savedRolls)
   if (input.attacksPerAction !== undefined && input.attacksPerAction !== null && input.attacksPerAction !== '') sheet.attacksPerAction = number(input.attacksPerAction, 1, 10)
   if (input.feats !== undefined) {
     if (!Array.isArray(input.feats) || input.feats.length > 20) throw new Invalid('Feat ได้สูงสุด 20 รายการ')
@@ -1375,6 +1386,15 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       if (!room.scenes.some(scene => scene.tokens.some(entry => entry.actorId === token.actorId))) {
         room.actors = room.actors.filter(actor => actor.id !== token.actorId || !actor.temp)
       }
+      return {}
+    }
+    case 'savedRolls': {
+      // 0.23: the character's named formulas for the dice bar (owner or DM).
+      const creature = actor()
+      owns(member, creature)
+      const list = parseSavedRolls(command.savedRolls)
+      if (list.length) creature.savedRolls = list
+      else delete creature.savedRolls
       return {}
     }
     case 'roll': {
