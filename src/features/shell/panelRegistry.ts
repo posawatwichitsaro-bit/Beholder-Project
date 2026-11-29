@@ -33,7 +33,7 @@ export const panels: readonly PanelDef[] = [
   { id: 'sheets', short: 'ชีต', label: 'ชีตในห้อง', group: 'board', roles: everyone, shortcut: 'T', inRail: true, keywords: 'sheet character monster token ตัวละคร มอนสเตอร์ วาง' },
   { id: 'objects', short: 'Object', label: 'Object', group: 'board', roles: everyone, shortcut: 'O', inRail: true, keywords: 'object chest item กล่อง ของ' },
   { id: 'combat', short: 'ต่อสู้', label: 'การต่อสู้', group: 'play', roles: everyone, shortcut: 'F', inRail: true, keywords: 'combat initiative turn fight ต่อสู้ เทิร์น' },
-  { id: 'dice', short: 'ลูกเต๋า', label: 'ลูกเต๋า', group: 'play', roles: everyone, shortcut: 'D', inRail: true, keywords: 'dice roll d20 ทอย ผลทอย' },
+  { id: 'dice', short: 'ลูกเต๋า', label: 'ลูกเต๋า', group: 'play', roles: everyone, shortcut: 'D', inRail: false, keywords: 'dice roll d20 ทอย ผลทอย' },
   { id: 'log', short: 'บันทึก', label: 'บันทึกการผจญภัย', group: 'play', roles: everyone, shortcut: 'L', inRail: true, keywords: 'adventure log chat history message แชท ข้อความ บันทึก ประวัติ' },
   { id: 'handouts', short: 'นำเสนอ', label: 'นำเสนอ', group: 'play', roles: ['dm'], shortcut: 'H', inRail: true, keywords: 'present presentation นำเสนอ cutscene เอกสาร handout letter document canva presentation slide เอกสาร จดหมาย นำเสนอ ภาพ' },
   { id: 'documents', short: 'เอกสาร', label: 'เอกสาร', group: 'play', roles: everyone, shortcut: 'J', inRail: true, keywords: 'documents notes note letter clue diary journal โน้ต จดหมาย เบาะแส บันทึก อ่าน' },

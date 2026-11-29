@@ -33,7 +33,7 @@ import { WorldMapPanel, WorldMapPresenter, WorldMapViewer } from '../world/World
 import type { EncounterPlacement } from '../encounters/EncounterPanel.tsx'
 import type { Handout } from '../../../shared/handouts.ts'
 import { DiceReveal } from '../dice/DiceReveal.tsx'
-import { DiceRoller } from '../dice/DiceRoller.tsx'
+import { DiceBar } from '../dice/DiceBar.tsx'
 import { usePrefs } from '../../state/prefs.ts'
 import { PersonalLibrary } from '../library/PersonalLibrary.tsx'
 import { ObjectEditor, ObjectActions } from '../objects/Objects.tsx'
@@ -125,7 +125,8 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [objectImport, setObjectImport] = useState<{ sceneId: string; point: Point }>()
   const [objectTarget, setObjectTarget] = useState<string>()
   const [lootTarget, setLootTarget] = useState<string>()
-  const [hideTray, setHideTray] = useState(false)
+  // 0.23: the dice bar's full menu (D).
+  const [diceOpen, setDiceOpen] = useState(false)
   const [placementPoint, setPlacementPoint] = useState<Point>()
   const [focusScene, setFocusScene] = useState('')
   const [selected, setSelected] = useState('')
@@ -213,11 +214,14 @@ export function Table({ account, changeAccount }: AccountProps) {
   /** Open a panel. The DM's combat tracker is its own side panel, not a dock panel. */
   function openPanel(id: PanelId, stack = false) {
     if (dm && id === 'combat') { setDmCombat(true); return }
+    // 0.23: dice live in the dice bar; "opening" them opens its menu.
+    if (id === 'dice') { setDiceOpen(true); return }
     dispatchDock({ type: 'open', id, stack })
   }
   function choosePanel(id: PanelId) {
     setPlacementPoint(undefined)
     if (dm && id === 'combat') setDmCombat(open => !open)
+    else if (id === 'dice') setDiceOpen(open => !open)
     else dispatchDock({ type: 'toggle', id })
     if (!wideScreen()) setRailOpen(false)
   }
@@ -463,7 +467,29 @@ export function Table({ account, changeAccount }: AccountProps) {
     catch { setNotice('เลือกข้อความในช่องเพื่อคัดลอกลิงก์') }
   }
   const turnName = combat && actorName(combat.order[combat.turn].actorId)
-  const recentRolls = room.rolls.slice(-5).reverse()
+  // 0.23: the table's roll history, shown in the dice bar's "ประวัติ" tab (saves to roll and conditions to apply stay here).
+  const rollHistory = <div className="dice-history">
+      <ol className="rolls">{[...history].reverse().map(roll => <li key={roll.id}>
+        <div><small>{roll.name} · {roll.label}</small><br /><span>{roll.formula}{roll.faces.length > 0 && ' · [' + roll.faces.join(', ') + ']'}{roll.modifier ? ' ' + (roll.modifier > 0 ? '+' : '') + roll.modifier : ''}</span>
+          {roll.outcome && <small> · {roll.outcome}</small>}{roll.applied === false && <small className="roll-waiting"> · รอ DM ยืนยัน</small>}</div><strong>{roll.total}</strong>
+        {roll.cast && !roll.cast.resolved && !dm && room.actors.some(item => item.id === roll.targetId) && <div className="inline damage">
+          <label><input type="checkbox" checked={saveProficiency[roll.id] ?? false}
+            onChange={event => setSaveProficiency({ ...saveProficiency, [roll.id]: event.target.checked })} />Proficient</label>
+          <button onClick={() => void commandHere({ type: 'spellSave', rollId: roll.id, proficient: saveProficiency[roll.id] })}>ทอยให้ {actorName(roll.cast.targetId)}</button>
+        </div>}
+        {roll.offer && (dm || room.actors.some(item => item.id === roll.offer!.sourceId)) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
+          && <div className="inline damage"><button onClick={() => void commandHere({ type: 'addEffect', sourceId: roll.offer!.sourceId, targetIds: [roll.offer!.targetId],
+            condition: roll.offer!.condition, sourceLabel: roll.offer!.label, ...(roll.offer!.concentration ? { concentration: true } : {}) })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
+        {dm && roll.targetId && roll.applied === false && <small className="pending-note">รอยืนยันในคิว “รอการตัดสิน”</small>}
+      </li>)}</ol>
+      {!historyEnded && history.length >= 40 && <button onClick={async () => {
+        try {
+          const page = await api<Roll[]>(base + '/rolls?before=' + history[0].id)
+          setOlder(previous => [...page, ...previous])
+          setHistoryEnded(page.length < 40)
+        } catch (error) { setError((error as Error).message) }
+      }}>ดูผลทอยก่อนหน้า</button>}
+  </div>
   const canPlace = dm && Boolean(scene)
   const preparing = Boolean(dm && scene && scene.id !== room.activeSceneId)
   const focusMain = () => mainToken && setCameraFocus(current => ({ actorId: mainToken.actorId, sequence: (current?.sequence ?? 0) + 1 }))
@@ -578,6 +604,8 @@ export function Table({ account, changeAccount }: AccountProps) {
     handouts: () => <HandoutsPanel room={room} send={send} open={handout => setReading(handout.id)} />,
     documents: () => <DocumentsPanel room={room} send={send} open={setReadingNote} />,
     music: () => <MusicPanel room={room} send={send} refresh={refresh} />,
+    // 0.23: the dice bar holds the dice; this panel body is never opened (openPanel routes 'dice' to the bar).
+    dice: () => rollHistory,
     world: () => <WorldMapPanel room={room} send={send} open={setViewingMap} />,
     encounters: () => <EncounterPanel room={room} sceneId={scene?.id} send={send} place={placement => {
       if (!scene) return
@@ -585,34 +613,6 @@ export function Table({ account, changeAccount }: AccountProps) {
       setEncounterPlacement({ ...placement, sceneId: scene.id })
       closePanels()
     }} />,
-    dice: () => <>
-      <div className="section-head"><h2>ผลทอย</h2></div>
-      {dm && <div className="dice-settings">
-        <label className="inline"><input type="checkbox" checked={privateRoll} onChange={event => setPrivateRoll(event.target.checked)} />ทอยลับสำหรับ DM คนนี้</label>
-        {hideTray && <button onClick={() => setHideTray(false)}>แสดงถาดผลเต๋า</button>}
-      </div>}
-      <DiceRoller send={send} rolls={history} me={room.me.name} />
-      <ol className="rolls">{[...history].reverse().map(roll => <li key={roll.id}>
-        <div><small>{roll.name} · {roll.label}</small><br /><span>{roll.formula}{roll.faces.length > 0 && ' · [' + roll.faces.join(', ') + ']'}{roll.modifier ? ' ' + (roll.modifier > 0 ? '+' : '') + roll.modifier : ''}</span>
-          {roll.outcome && <small> · {roll.outcome}</small>}{roll.applied === false && <small className="roll-waiting"> · รอ DM ยืนยัน</small>}</div><strong>{roll.total}</strong>
-        {roll.cast && !roll.cast.resolved && !dm && room.actors.some(item => item.id === roll.targetId) && <div className="inline damage">
-          <label><input type="checkbox" checked={saveProficiency[roll.id] ?? false}
-            onChange={event => setSaveProficiency({ ...saveProficiency, [roll.id]: event.target.checked })} />Proficient</label>
-          <button onClick={() => void commandHere({ type: 'spellSave', rollId: roll.id, proficient: saveProficiency[roll.id] })}>ทอยให้ {actorName(roll.cast.targetId)}</button>
-        </div>}
-        {roll.offer && (dm || room.actors.some(item => item.id === roll.offer!.sourceId)) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
-          && <div className="inline damage"><button onClick={() => void commandHere({ type: 'addEffect', sourceId: roll.offer!.sourceId, targetIds: [roll.offer!.targetId],
-            condition: roll.offer!.condition, sourceLabel: roll.offer!.label, ...(roll.offer!.concentration ? { concentration: true } : {}) })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
-        {dm && roll.targetId && roll.applied === false && <small className="pending-note">รอยืนยันในคิว “รอการตัดสิน”</small>}
-      </li>)}</ol>
-      {!historyEnded && history.length >= 40 && <button onClick={async () => {
-        try {
-          const page = await api<Roll[]>(base + '/rolls?before=' + history[0].id)
-          setOlder(previous => [...page, ...previous])
-          setHistoryEnded(page.length < 40)
-        } catch (error) { setError((error as Error).message) }
-      }}>ดูผลทอยก่อนหน้า</button>}
-    </>
   }
 
   const roleDefs = panelsFor(role)
@@ -777,13 +777,8 @@ export function Table({ account, changeAccount }: AccountProps) {
         {combat ? <button onClick={() => choosePanel('combat')}>รอบ {combat.round} · {turnName}</button>
           : dm && scene?.tokens.length ? <button onClick={() => choosePanel('combat')}>เตรียมการต่อสู้</button> : null}
       </div>}
-      {(!dm || !hideTray) && <aside className="dice-tray" aria-label="ถาดผลเต๋า" {...trayMovable}>
-        <header><MoveHandle id="dice-tray" label="ถาดผลเต๋า" /><button onClick={() => choosePanel('dice')}>ผลทอยของโต๊ะ</button>
-          {dm && <button aria-label="ปิดถาดผลเต๋าของฉัน" onClick={() => setHideTray(true)}>×</button>}</header>
-        {recentRolls.length ? <ol aria-live="polite">{recentRolls.map(roll => <li key={roll.id}>
-          <span><b>{roll.name}</b> · {roll.label}{roll.privateTo ? ' · ลับ' : ''}{roll.outcome ? ' · ' + roll.outcome : ''}{roll.applied === false ? ' · รอ DM ยืนยัน' : ''}</span><strong>{roll.total}</strong>
-        </li>)}</ol> : <p>ยังไม่มีการทอย · กด D เพื่อเปิดลูกเต๋า</p>}
-      </aside>}
+      <DiceBar room={room} scene={scene} send={commandHere} rolls={room.rolls} history={rollHistory} open={diceOpen} setOpen={setDiceOpen}
+        privateRoll={privateRoll} setPrivateRoll={setPrivateRoll} targetId={dm ? combatTarget || boardSelected || undefined : attackTarget || undefined} pickedActorId={boardSelected || undefined} />
       <DiceReveal rolls={room.rolls} />
       {scene && showTurnRail && <InitiativeBar scene={scene} room={room} send={commandHere} focus={actorId => {
         if (menuOpen) closePanels()
