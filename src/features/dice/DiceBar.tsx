@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronDown, ChevronUp, EyeOff, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Minus, PanelBottom, PanelRight, Pin, PinOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { abilities } from '../../../shared/model.ts'
 import type { Actor, Roll, Scene, Snapshot } from '../../../shared/model.ts'
 import { abilityModifier, bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
 import type { Skill } from '../../../shared/characterStats.ts'
 import type { Send } from '../../state/useCommand.ts'
+import { usePrefs } from '../../state/prefs.ts'
 import { MoveHandle, rollMenuProps, useMovable } from '../../ui/index.ts'
 import { composeFormula } from './dicePool.ts'
 
@@ -29,7 +30,10 @@ export function DieShape({ sides, size = 34 }: { sides: number; size?: number })
 type Tab = 'dice' | 'character' | 'saved' | 'history'
 
 /**
- * The dice bar (0.23): one menu for every roll, always on screen at the bottom centre.
+ * The dice bar (0.23): one menu for every roll, at the bottom (or right) edge of the board.
+ * Unless pinned it tucks away to one small die and slides back when the mouse comes near,
+ * so it never covers the map; it also stays out while its menu is open, dice are in the pool,
+ * or the keyboard is inside it.
  * Tap dice into a pool and roll it; the big d20 rolls at once (right-click or hold for Advantage /
  * Disadvantage). The latest results sit above the bar. "D" opens the full menu: more dice options,
  * the character's checks, saves, skills and attacks, saved formulas, and the table's roll history.
@@ -45,6 +49,12 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
 }) {
   const dm = room.me.role === 'dm'
   const movable = useMovable('dice-bar')
+  const pinned = usePrefs(state => state.dicePin)
+  const edge = usePrefs(state => state.diceEdge)
+  const updatePrefs = usePrefs(state => state.update)
+  const host = useRef<HTMLElement>(null)
+  const [near, setNear] = useState(false)
+  const [keyboard, setKeyboard] = useState(false)
   const [pool, setPool] = useState<Partial<Record<number, number>>>({})
   const [modifier, setModifier] = useState(0)
   const [tab, setTab] = useState<Tab>('dice')
@@ -57,6 +67,33 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
   }
   const d20Menu = rollMenuProps(mode => void roll(d20, mode === 'advantage' ? { advantage: true } : mode === 'disadvantage' ? { disadvantage: true } : {}), { title: 'd20' })
   const latest = rolls.slice(-3).reverse()
+  const shown = pinned || open || near || keyboard || Boolean(formula) || modifier !== 0
+  const right = edge === 'right'
+
+  // Not pinned: show while the pointer is within reach of the bar's place, hide a moment after it leaves.
+  // A tap elsewhere (touch has no hover) tucks it away again.
+  useEffect(() => {
+    if (pinned) return
+    let timer: number | undefined
+    const within = (event: PointerEvent, pad: number) => {
+      const rect = host.current?.getBoundingClientRect()
+      return Boolean(rect) && event.clientX > rect!.left - pad && event.clientX < rect!.right + pad && event.clientY > rect!.top - pad && event.clientY < rect!.bottom + pad
+    }
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
+      if (within(event, 56)) { window.clearTimeout(timer); timer = undefined; setNear(true) }
+      else if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; setNear(false) }, 500)
+    }
+    const down = (event: PointerEvent) => { if (!within(event, 8)) setNear(false) }
+    window.addEventListener('pointermove', move, { passive: true })
+    window.addEventListener('pointerdown', down, true)
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerdown', down, true); window.clearTimeout(timer) }
+  }, [pinned])
+  const moveTo = (next: 'bottom' | 'right') => {
+    const layout = { ...usePrefs.getState().layout }
+    delete layout['dice-bar']
+    updatePrefs({ diceEdge: next, layout })
+  }
 
   // Keys while the menu is open: 1–7 add d4…d100, Enter rolls the pool. Esc (the table's) clears and closes.
   const state = useRef({ open, formula })
@@ -74,9 +111,14 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
     return () => window.removeEventListener('keydown', key, true)
   }, [])
 
-  return <section className={'dice-bar' + (open ? ' open' : '') + (privateRoll && dm ? ' secret' : '')} aria-label="แถบลูกเต๋า" {...movable}>
+  return <section ref={host} className={'dice-bar edge-' + edge + (open ? ' open' : '') + (privateRoll && dm ? ' secret' : '') + (shown ? ' shown' : ' tucked')}
+    aria-label="แถบลูกเต๋า" data-pinned={pinned ? 'true' : undefined} {...movable}
+    onFocus={event => { if (event.target.matches(':focus-visible')) setKeyboard(true) }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setKeyboard(false) }}>
+    {!shown && <button type="button" className="dice-peek" aria-label="แสดงแถบลูกเต๋า" title="แถบลูกเต๋า · เลื่อนเมาส์มาใกล้ ๆ หรือแตะเพื่อเปิด" onClick={() => setNear(true)}>
+      <DieShape sides={20} size={34} /><span>d20</span></button>}
     <ol className="dice-latest" aria-label="ผลทอยล่าสุด" aria-live="polite">{latest.map(entry => <li key={entry.id}>
-      <span><b>{entry.name}</b> · {entry.label}{entry.privateTo ? ' · ลับ' : ''}{entry.outcome ? ' · ' + entry.outcome : ''}{entry.applied === false ? ' · รอ DM ยืนยัน' : ''}</span>
+      <span><b>{entry.name}</b> · {entry.label}{entry.privateTo ? ' · เห็นแค่ DM' : ''}{entry.outcome ? ' · ' + entry.outcome : ''}{entry.applied === false ? ' · รอ DM ยืนยัน' : ''}</span>
       <strong>{entry.total}</strong></li>)}</ol>
     {open && <div className="dice-menu" role="dialog" aria-label="เมนูลูกเต๋า">
       <div className="dice-tabs" role="tablist">
@@ -109,10 +151,20 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
       </div>
       <button type="button" className="primary dice-go" disabled={!formula} onClick={() => void roll(formula)}>{formula ? 'ทอย ' + formula : 'ทอย'}</button>
       {(formula || modifier !== 0) && <button type="button" className="dice-clear" aria-label="ล้างลูกเต๋าที่เลือก" onClick={clear}><RotateCcw size={14} aria-hidden="true" /></button>}
-      {dm && <button type="button" className="dice-secret" aria-pressed={privateRoll} aria-label="ทอยลับ" title={privateRoll ? 'ทอยลับอยู่ · ผู้เล่นไม่เห็นผล' : 'ทอยลับ (เฉพาะ DM เห็น)'}
-        onClick={() => setPrivateRoll(!privateRoll)}><EyeOff size={15} aria-hidden="true" /><span>ลับ</span></button>}
+      {dm && <button type="button" className="dice-secret" aria-pressed={privateRoll} aria-label="ทอยลับ"
+        title={privateRoll ? 'ทอยลับเปิดอยู่: ผลทอยของคุณเห็นแค่ DM · คลิกเพื่อให้ทุกคนเห็น' : 'ตอนนี้ทุกคนเห็นผลทอยของคุณ · คลิกเพื่อทอยลับ (เห็นแค่ DM)'}
+        onClick={() => setPrivateRoll(!privateRoll)}>{privateRoll ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+        <span>{privateRoll ? 'เห็นแค่ DM' : 'ทุกคนเห็น'}</span></button>}
+      <span className="dice-tools">
+        <button type="button" className="dice-pin" aria-pressed={pinned} aria-label="เปิดแถบลูกเต๋าค้างไว้"
+          title={pinned ? 'แถบเปิดค้างอยู่ · คลิกเพื่อให้ซ่อนเองเมื่อเมาส์ออกห่าง' : 'คลิกเพื่อเปิดแถบค้างไว้ (ไม่ซ่อนเอง)'}
+          onClick={() => updatePrefs({ dicePin: !pinned })}>{pinned ? <Pin size={14} aria-hidden="true" /> : <PinOff size={14} aria-hidden="true" />}</button>
+        <button type="button" className="dice-edge" aria-label={right ? 'ย้ายแถบลูกเต๋าไปขอบล่าง' : 'ย้ายแถบลูกเต๋าไปขอบขวา'} title={right ? 'ย้ายไปขอบล่าง' : 'ย้ายไปขอบขวา'}
+          onClick={() => moveTo(right ? 'bottom' : 'right')}>{right ? <PanelBottom size={14} aria-hidden="true" /> : <PanelRight size={14} aria-hidden="true" />}</button>
+      </span>
       <button type="button" className="dice-expand" aria-expanded={open} aria-label={open ? 'ย่อเมนูลูกเต๋า' : 'เปิดเมนูลูกเต๋า'} title="เมนูลูกเต๋า (D)" onClick={() => setOpen(!open)}>
-        {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}</button>
+        {right ? (open ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />)
+          : open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}</button>
     </div>
   </section>
 }

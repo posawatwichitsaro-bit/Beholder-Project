@@ -21,6 +21,10 @@ export type PrefValues = {
   railLabels: boolean
   /** 0.22: how attacks play out on this device: steps (normal), slower, or at once (fast, the old way). */
   attackPace: AttackPace
+  /** 0.23: keep the dice bar on screen (otherwise it tucks away until the mouse comes near). */
+  dicePin: boolean
+  /** 0.23: which edge of the board the dice bar sits on. */
+  diceEdge: DiceEdge
   /** 0.22: the release whose "มีอะไรใหม่" card this device has seen. */
   seenNews: string
   /** First-run tour finished or skipped, per role. */
@@ -36,7 +40,8 @@ type Prefs = PrefValues & {
 const key = 'beholder.prefs'
 export const uiScales = [0.9, 1, 1.1, 1.25] as const
 export type AttackPace = 'normal' | 'slow' | 'fast'
-export const defaultPrefs: PrefValues = { sound: true, uiScale: 1, reduceMotion: false, showGrid: true, dice3d: true, railLabels: true, attackPace: 'normal', seenNews: '', tourSeen: { dm: false, player: false }, layout: {} }
+export type DiceEdge = 'bottom' | 'right'
+export const defaultPrefs: PrefValues = { sound: true, uiScale: 1, reduceMotion: false, showGrid: true, dice3d: true, railLabels: true, attackPace: 'normal', dicePin: false, diceEdge: 'bottom', seenNews: '', tourSeen: { dm: false, player: false }, layout: {} }
 
 /** Stored values, checked one by one so a bad or old entry falls back to its default. */
 export function readPrefs(raw: string | null): PrefValues {
@@ -53,6 +58,8 @@ export function readPrefs(raw: string | null): PrefValues {
     dice3d: flag('dice3d', defaultPrefs.dice3d),
     railLabels: flag('railLabels', defaultPrefs.railLabels),
     attackPace: stored.attackPace === 'slow' || stored.attackPace === 'fast' ? stored.attackPace : 'normal',
+    dicePin: flag('dicePin', defaultPrefs.dicePin),
+    diceEdge: stored.diceEdge === 'right' ? 'right' : 'bottom',
     seenNews: typeof stored.seenNews === 'string' ? stored.seenNews.slice(0, 20) : '',
     tourSeen: { dm: tour.dm === true, player: tour.player === true },
     layout: readLayout(stored.layout)
@@ -78,7 +85,7 @@ function persist(prefs: PrefValues) {
   try { localStorage.setItem(key, JSON.stringify(prefs)) }
   catch { /* storage unavailable: keep the setting for this visit only */ }
 }
-const values = ({ sound, uiScale, reduceMotion, showGrid, dice3d, railLabels, attackPace, seenNews, tourSeen, layout }: PrefValues): PrefValues => ({ sound, uiScale, reduceMotion, showGrid, dice3d, railLabels, attackPace, seenNews, tourSeen, layout })
+const values = ({ sound, uiScale, reduceMotion, showGrid, dice3d, railLabels, attackPace, dicePin, diceEdge, seenNews, tourSeen, layout }: PrefValues): PrefValues => ({ sound, uiScale, reduceMotion, showGrid, dice3d, railLabels, attackPace, dicePin, diceEdge, seenNews, tourSeen, layout })
 
 export const usePrefs = create<Prefs>()((set, get) => ({
   ...load(),

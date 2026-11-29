@@ -31,13 +31,14 @@ async function waitInPage<A>(page: Page, check: (arg: A) => Promise<unknown>, ar
 /**
  * A browser seat that has already seen the first-run tour, so the tour card
  * never sits over what a test clicks. The tour itself has its own test.
+ * The dice bar starts pinned open (it tucks away by default); the 0.23 test unpins it.
  */
 async function seat(browser: Browser, options?: Parameters<Browser['newPage']>[0]) {
   const page = await browser.newPage(options)
   await page.addInitScript(version => {
     try {
       const stored = JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}') ?? {}
-      localStorage.setItem('beholder.prefs', JSON.stringify({ ...stored, tourSeen: { dm: true, player: true }, seenNews: version }))
+      localStorage.setItem('beholder.prefs', JSON.stringify({ ...stored, tourSeen: { dm: true, player: true }, seenNews: version, dicePin: stored.dicePin ?? true }))
     } catch { /* storage blocked: the tour shows, and Esc closes it */ }
   }, appVersion)
   return page
@@ -1938,10 +1939,30 @@ test('0.23: the dice bar: one-click d20, a pool by keys, character rolls, saved 
   assert.deepEqual((await state()).actors.find(actor => actor.id === nim.id)!.savedRolls, [{ name: 'Sneak Attack', formula: '1d6' }])
   assert.ok((await rolls()).length >= 4)
 
+  // Unpinned, the bar tucks away to one small die and comes back when the mouse is near.
+  await mira.getByRole('button', exact('ย่อเมนูลูกเต๋า')).click()
+  await bar.getByRole('button', exact('เปิดแถบลูกเต๋าค้างไว้')).click()
+  await mira.mouse.move(640, 150)
+  await mira.locator('.dice-bar.tucked').waitFor()
+  await mira.getByRole('button', exact('แสดงแถบลูกเต๋า')).waitFor()
+  assert.equal(await bar.getByRole('button', exact('ทอย 1d20')).isVisible(), false, 'the tucked bar keeps the map clear')
+  const peek = (await mira.getByRole('button', exact('แสดงแถบลูกเต๋า')).boundingBox())!
+  await mira.mouse.move(peek.x + peek.width / 2, peek.y - 20)
+  await mira.locator('.dice-bar.shown').waitFor()
+  // It moves to the right edge (and back), standing as a column.
+  await bar.getByRole('button', exact('ย้ายแถบลูกเต๋าไปขอบขวา')).click()
+  await mira.locator('.dice-bar.edge-right').waitFor()
+  const column = (await mira.locator('.dice-bar .dice-row').boundingBox())!
+  assert.ok(column.height > column.width, 'the right-edge bar is a column')
+  await bar.getByRole('button', exact('ย้ายแถบลูกเต๋าไปขอบล่าง')).click()
+  await mira.locator('.dice-bar.edge-bottom').waitFor()
+
   // The DM's secret switch sits on the bar: a secret roll never reaches Mira.
   await dm.goto(base + '/room/' + room.id)
   const dmBar = dm.getByRole('region', { name: 'แถบลูกเต๋า' })
+  await dmBar.getByRole('button', exact('ทอยลับ')).getByText('ทุกคนเห็น').waitFor()
   await dmBar.getByRole('button', exact('ทอยลับ')).click()
+  await dmBar.getByRole('button', exact('ทอยลับ')).getByText('เห็นแค่ DM').waitFor()
   await dmBar.getByRole('button', exact('ทอย 1d20')).click()
   await waitInPage(dm, async url => (await (await fetch(url)).json()).rolls.some((roll: { privateTo?: string }) => roll.privateTo), path)
   assert.ok(!(await (await mira.request.get(path)).json() as Snapshot).rolls.some(roll => roll.privateTo), 'Mira gets no secret roll')
