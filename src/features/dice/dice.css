@@ -242,9 +242,13 @@
 /* Right edge: a column next to the rail (left of an open side panel); the menu and results open to its left. */
 .dice-bar.edge-right { left: auto; bottom: auto; top: 50%; right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px)); transform: translateY(-50%); justify-items: end; }
 .table:has(> .hud-dock:not([hidden])) .dice-bar.edge-right { left: auto; max-width: none; right: calc(var(--hud-rail, 60px) + var(--hud-dock-width, 360px) + 3 * var(--hud-gap, 8px)); }
-.dice-bar.edge-right .dice-row { flex-direction: column; padding: 8px 5px; gap: 4px; border-radius: 26px; background: radial-gradient(ellipse at 50% 50%, #120c08b0, #120c0866 70%, transparent); }
+.dice-bar.edge-right .dice-row { flex-direction: column; padding: 6px 4px; gap: 2px; border-radius: 26px; background: radial-gradient(ellipse at 50% 50%, #120c08b0, #120c0866 70%, transparent); }
 .dice-bar.edge-right .dice-pool { flex-direction: column; }
-.table .dice-bar.edge-right .dice-face { height: 38px; width: 44px; }
+.table .dice-bar.edge-right .dice-face { height: 32px; width: 40px; }
+.dice-bar.edge-right .dice-face .die-shape { width: 28px; height: 28px; }
+.dice-bar.edge-right .dice-d20 { width: 50px; height: 48px; }
+.dice-bar.edge-right .dice-d20 .die-shape { width: 46px; height: 46px; }
+.dice-bar.edge-right .dice-tools button, .table .dice-bar.edge-right .dice-expand, .table .dice-bar.edge-right .dice-secret { width: 28px; height: 28px; min-height: 0; }
 .dice-bar.edge-right .dice-modifier { flex-direction: column; border: 0; border-top: 1px solid #ffffff22; border-bottom: 1px solid #ffffff22; padding: 4px 0; }
 .table .dice-bar.edge-right .dice-modifier button { width: 28px; height: 28px; }
 .table .dice-bar.edge-right .dice-go { min-width: 0; width: 52px; padding: 6px 2px; white-space: normal; font-size: var(--bh-text-xs); line-height: 1.15; }
@@ -252,7 +256,8 @@
 .table .dice-bar.edge-right .dice-secret { padding: 0; width: 34px; }
 .dice-bar.edge-right .dice-tools { flex-direction: column; }
 .dice-bar.edge-right .move-handle { transform: rotate(90deg); }
-.dice-bar.edge-right .dice-latest { position: absolute; right: calc(100% + 10px); bottom: 0; justify-items: end; }
+.dice-bar.edge-right .dice-latest { position: absolute; right: calc(100% + 10px); bottom: 0; justify-items: end; width: max-content; }
+.dice-bar.edge-right .dice-latest li { white-space: nowrap; }
 .dice-bar.edge-right .dice-menu { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
 .dice-bar.edge-right.tucked .dice-row { transform: translateX(70%); }
 .dice-bar.edge-right .dice-peek { left: auto; right: 0; bottom: 50%; transform: translateY(50%); animation: none; }
