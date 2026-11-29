@@ -124,7 +124,11 @@ export type InventoryItem = {
   bonus?: number; base?: string
   /** A light source in a bag (Torch, Lamp, Lantern, Candle) that is burning: the carrier sheds its light. */
   lit?: boolean
+  /** 0.19: a note (letter, diary page, clue). Its text, read in the เอกสาร panel; the item's name is its title. */
+  note?: string
 }
+/** Longest note text (0.19). */
+export const noteLimit = 6000
 export type ObjectKind = 'container' | 'prop' | 'structure' | 'item' | 'shop'
 export const objectLabels: Record<ObjectKind, string> = {
   container: 'กล่อง', prop: 'ของประกอบฉาก', structure: 'สิ่งก่อสร้าง', item: 'ไอเทม', shop: 'ร้านค้า'

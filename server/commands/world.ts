@@ -3,7 +3,7 @@ import { canvaEmbed, handoutLimits } from '../../shared/handouts.ts'
 import type { Handout } from '../../shared/handouts.ts'
 import { canEditPin, pinKinds, worldLimits } from '../../shared/worldMaps.ts'
 import type { PinKind, WorldPin } from '../../shared/worldMaps.ts'
-import { Forbidden, id, fraction, text, get, requireDM, unhandled } from '../commandKit.ts'
+import { Forbidden, id, fraction, text, number, get, requireDM, unhandled } from '../commandKit.ts'
 import type { CommandContext } from '../commands.ts'
 
 /** World maps, pins, the party marker and handouts (0.14, 0.16). Returns `unhandled` for any other command. */
@@ -90,7 +90,7 @@ export function worldCommand(ctx: CommandContext): unknown {
       return {}
     }
     case 'handout': {
-      // DM: write a handout (title, text, a Canva view link) for everyone or some players; edit or remove it.
+      // DM: write a Cutscene (title, text, a Canva view link), edit it, drop a slide, or remove it. Players never get the list.
       requireDM(member)
       const list = room.handouts ??= []
       const existing = command.handoutId === undefined ? undefined : get(list, command.handoutId)
@@ -102,7 +102,7 @@ export function worldCommand(ctx: CommandContext): unknown {
         return {}
       }
       if (!existing && list.length >= handoutLimits.count) throw new Invalid('Cutscene ในห้องได้สูงสุด ' + handoutLimits.count + ' ชิ้น')
-      const handout: Handout = existing ?? { id: id(), title: '', recipients: 'all', at: Date.now() }
+      const handout: Handout = existing ?? { id: id(), title: '', at: Date.now() }
       if (command.title !== undefined || !existing) handout.title = text(command.title, handoutLimits.title)
       if (command.text !== undefined) {
         if (command.text === '') delete handout.text
@@ -116,25 +116,31 @@ export function worldCommand(ctx: CommandContext): unknown {
           handout.canva = embed.url
         }
       }
-      if (command.recipients !== undefined) {
-        if (command.recipients === 'all') handout.recipients = 'all'
-        else {
-          if (!Array.isArray(command.recipients) || !command.recipients.length) throw new Invalid('เลือกผู้รับอย่างน้อยหนึ่งคน')
-          const players = new Set(room.members.filter(item => item.role === 'player').map(item => item.id))
-          const ids = [...new Set(command.recipients.map(String))]
-          if (ids.some(item => !players.has(item))) throw new Invalid('ผู้รับต้องเป็นผู้เล่นในห้อง')
-          handout.recipients = ids
-        }
+      // 0.19: slide pictures come by their own upload; here they can be dropped or moved one place.
+      if (command.removeSlide !== undefined) {
+        handout.slides = (handout.slides ?? []).filter(slide => slide.id !== command.removeSlide)
+        if (!handout.slides.length) delete handout.slides
+      }
+      if (command.moveSlide !== undefined) {
+        const slides = handout.slides ?? []
+        const from = slides.findIndex(slide => slide.id === command.moveSlide)
+        const to = from + (command.by === -1 ? -1 : 1)
+        if (from < 0 || to < 0 || to >= slides.length) throw new Invalid('ย้ายสไลด์ไม่ได้')
+        ;[slides[from], slides[to]] = [slides[to], slides[from]]
       }
       if (!existing) list.push(handout)
       return { handoutId: handout.id }
     }
     case 'present': {
-      // DM: open a handout full screen for everyone who has it, or stop presenting.
+      // DM: open a Cutscene full screen for every player, turn its slides (page, 0.19), or stop presenting.
       requireDM(member)
       if (command.handoutId === null) { delete room.presenting; return {} }
       const handout = get(room.handouts ?? [], command.handoutId)
-      room.presenting = { handoutId: handout.id, at: Date.now() }
+      const page = command.page === undefined ? 0 : number(command.page, 0, handoutLimits.slides - 1)
+      if (page && page >= (handout.slides?.length ?? 0)) throw new Invalid('ไม่มีหน้านี้')
+      // Turning a page keeps the same presentation (players who closed it stay closed); a new one opens for everyone.
+      room.presenting = room.presenting?.handoutId === handout.id && command.page !== undefined
+        ? { ...room.presenting, page } : { handoutId: handout.id, at: Date.now(), page }
       return {}
     }
   }

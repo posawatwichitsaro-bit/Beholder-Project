@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { FileText, Pencil, Presentation, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Pencil, Presentation, Trash2, X } from 'lucide-react'
 import type { Snapshot } from '../../../shared/model.ts'
 import type { Handout } from '../../../shared/handouts.ts'
-import { canvaEmbed, handoutLimits, isCanvaShortLink } from '../../../shared/handouts.ts'
+import { canvaEmbed, currentPage, handoutLimits, isCanvaShortLink } from '../../../shared/handouts.ts'
 import { Button, Dialog, EmptyState } from '../../ui/index.ts'
 import { api, json } from '../../lib/api.ts'
 import { refreshRoom } from '../../state/connection.ts'
@@ -12,55 +12,56 @@ import type { Send } from '../../state/useCommand.ts'
 import './handouts.css'
 
 /**
- * Handouts (0.14): the DM gives notes, pictures and Canva presentations to the
- * table or to some players. Each player sees only what they were given, can
- * reopen it here, and gets a card the first time a new one arrives.
+ * Cutscenes (handouts, 0.14; DM-run since 0.19). The DM writes them (text, a
+ * picture, slide pictures or a Canva design), previews them, and presents one
+ * full screen to every player, turning its slides. Players have no list: they
+ * see the presentation, can close it, and can reopen it while it runs.
  */
 export const imageUrl = (roomId: string, handout: Handout) => roomPath(roomId) + '/handouts/' + handout.id + '/image?v=' + handout.image!.id
+const slideUrl = (roomId: string, handout: Handout, slideId: string) => roomPath(roomId) + '/handouts/' + handout.id + '/slides/' + slideId
 
+/** The DM's list of Cutscenes (the panel is the DM's only). */
 export function HandoutsPanel({ room, send, open }: { room: Snapshot; send: Send; open: (handout: Handout) => void }) {
-  const dm = room.me.role === 'dm'
   const [editing, setEditing] = useState<Handout | 'new'>()
   const handouts = [...(room.handouts ?? [])].sort((a, b) => b.at - a.at)
-  const players = room.members.filter(member => member.role === 'player')
-  const audience = (handout: Handout) => handout.recipients === 'all' ? 'ทุกคน'
-    : handout.recipients.map(id => players.find(member => member.id === id)?.name ?? '?').join(', ')
   return <div className="handouts">
-    <div className="section-head"><h2>Cutscene</h2>{dm && <button onClick={() => setEditing('new')}>+ Cutscene</button>}</div>
+    <div className="section-head"><h2>Cutscene</h2><button onClick={() => setEditing('new')}>+ Cutscene</button></div>
     {!handouts.length && <EmptyState title="ยังไม่มี Cutscene"
-      hint={dm ? 'ส่งจดหมาย ภาพ หรืองานนำเสนอจาก Canva ให้ผู้เล่นทุกคนหรือบางคน' : 'เอกสาร ภาพ และงานนำเสนอที่ DM ส่งให้จะเก็บไว้ที่นี่'} />}
+      hint="สร้างฉากเล่าเรื่องด้วยข้อความ ภาพ สไลด์ หรืองานจาก Canva แล้วกดนำเสนอให้ผู้เล่นทุกคนดูพร้อมกัน" />}
     <ul className="handout-list">{handouts.map(handout => <li key={handout.id} className={room.presenting?.handoutId === handout.id ? 'presenting' : ''}>
       <button className="handout-open" onClick={() => open(handout)} aria-label={'เปิด ' + handout.title}>
-        <FileText size={16} aria-hidden="true" />
-        <span><b>{handout.title}</b><small>{[handout.image && 'ภาพ', handout.canva && 'Canva', handout.text && 'ข้อความ'].filter(Boolean).join(' · ')}{dm && ' · ถึง ' + audience(handout)}</small></span>
+        <Clapperboard size={16} aria-hidden="true" />
+        <span><b>{handout.title}</b><small>{[handout.slides?.length && 'สไลด์ ' + handout.slides.length + ' หน้า', handout.image && 'ภาพ',
+          handout.canva && 'Canva', handout.text && 'ข้อความ'].filter(Boolean).join(' · ')}</small></span>
       </button>
-      {dm && <span className="handout-actions">
+      <span className="handout-actions">
         {room.presenting?.handoutId === handout.id
           ? <button className="primary" onClick={() => void send({ type: 'present', handoutId: null })}>หยุดนำเสนอ</button>
-          : <button title="เปิดเต็มจอให้ผู้รับทุกคน" aria-label={'นำเสนอ ' + handout.title} onClick={() => void send({ type: 'present', handoutId: handout.id })}><Presentation size={15} aria-hidden="true" /> นำเสนอ</button>}
+          : <button title="เปิดเต็มจอให้ผู้เล่นทุกคน" aria-label={'นำเสนอ ' + handout.title} onClick={() => void send({ type: 'present', handoutId: handout.id })}><Presentation size={15} aria-hidden="true" /> นำเสนอ</button>}
         <button aria-label={'แก้ ' + handout.title} onClick={() => setEditing(handout)}><Pencil size={14} aria-hidden="true" /></button>
         <button aria-label={'ลบ ' + handout.title} onClick={() => void send({ type: 'handout', handoutId: handout.id, remove: true })}><Trash2 size={14} aria-hidden="true" /></button>
-      </span>}
+      </span>
     </li>)}</ul>
-    {editing && <HandoutForm room={room} handout={editing === 'new' ? undefined : editing} close={() => setEditing(undefined)} />}
+    {editing && <HandoutForm room={room} handout={editing === 'new' ? undefined : room.handouts?.find(item => item.id === editing.id) ?? editing}
+      close={() => setEditing(undefined)} />}
   </div>
 }
 
-/** The DM's form: title, text, a Canva view link, a picture, and who gets it. */
+/** The DM's form: title, text, a Canva view link, a picture and slide pictures (in order). */
 function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Handout; close: () => void }) {
-  const players = room.members.filter(member => member.role === 'player')
   const [title, setTitle] = useState(handout?.title ?? '')
   const [text, setText] = useState(handout?.text ?? '')
   const [canva, setCanva] = useState(handout?.canva?.replace('?embed', '') ?? '')
   const [file, setFile] = useState<File>()
-  const [everyone, setEveryone] = useState(!handout || handout.recipients === 'all')
-  const [chosen, setChosen] = useState<string[]>(handout && handout.recipients !== 'all' ? handout.recipients : [])
+  const [slides, setSlides] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const short = isCanvaShortLink(canva)
   const checked = canva.trim() && !short ? canvaEmbed(canva) : undefined
   const canvaProblem = checked && 'error' in checked ? checked.error : ''
   const canvaWarning = checked && 'warning' in checked ? checked.warning : undefined
-  const ready = title.trim() && !canvaProblem && (everyone || chosen.length) && !busy
+  const room_slides = handout?.slides ?? []
+  const tooMany = room_slides.length + slides.length > handoutLimits.slides
+  const ready = title.trim() && !canvaProblem && !tooMany && !busy
   /** 0.18: a canva.link short link is followed by the server to the full design link, then checked like any other. */
   async function expand(link: string) {
     try {
@@ -79,13 +80,15 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
     setBusy(true)
     let handoutId = handout?.id
     const ok = await sendCommand({
-      type: 'handout', ...(handout ? { handoutId: handout.id } : {}), title: title.trim(), text: text.trim(), canva: link,
-      recipients: everyone ? 'all' : chosen
+      type: 'handout', ...(handout ? { handoutId: handout.id } : {}), title: title.trim(), text: text.trim(), canva: link
     }, undefined, receipt => { if (typeof receipt.handoutId === 'string') handoutId = receipt.handoutId })
-    if (ok && file && handoutId) {
+    if (ok && handoutId) {
       try {
-        await api(roomPath(room.id) + '/handouts/' + handoutId + '/image', { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
-        await refreshRoom(room.id)
+        const base = roomPath(room.id) + '/handouts/' + handoutId
+        if (file) await api(base + '/image', { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
+        // Slides go up one by one, in the order they were picked (file names sort the pages: 01.png, 02.png…).
+        for (const slide of slides) await api(base + '/slides', { method: 'POST', body: slide, headers: { 'Content-Type': slide.type } })
+        if (file || slides.length) await refreshRoom(room.id)
       } catch (error) { useRoomStore.getState().setError((error as Error).message) }
     }
     setBusy(false)
@@ -93,75 +96,110 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
   }
   return <Dialog title={handout ? 'แก้ Cutscene' : 'Cutscene ใหม่'} onClose={close} footer={<>
     <Button onClick={close}>ยกเลิก</Button>
-    <Button variant="primary" className="primary" disabled={!ready} pending={busy} onClick={() => void submit()}>{handout ? 'บันทึก' : 'ส่ง Cutscene'}</Button>
+    <Button variant="primary" className="primary" disabled={!ready} pending={busy} onClick={() => void submit()}>{handout ? 'บันทึก' : 'สร้าง Cutscene'}</Button>
   </>}>
     <form className="handout-form" onSubmit={event => { event.preventDefault(); if (ready) void submit() }}>
-      <label>หัวข้อ<input value={title} maxLength={handoutLimits.title} onChange={event => setTitle(event.target.value)} placeholder="เช่น จดหมายจากท่านเคานต์" required /></label>
-      <label>ข้อความ<textarea value={text} rows={5} maxLength={handoutLimits.text} onChange={event => setText(event.target.value)} /></label>
+      <label>หัวข้อ<input value={title} maxLength={handoutLimits.title} onChange={event => setTitle(event.target.value)} placeholder="เช่น ประตูปราสาทเปิดออก" required /></label>
+      <label>ข้อความ<textarea value={text} rows={4} maxLength={handoutLimits.text} onChange={event => setText(event.target.value)} /></label>
+      <label>สไลด์ (ภาพหลายหน้า · DM เปลี่ยนหน้าแล้วผู้เล่นตามทันที)
+        <input type="file" multiple accept="image/png,image/jpeg,image/webp" aria-label="เพิ่มภาพสไลด์"
+          onChange={event => setSlides([...event.target.files ?? []].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })))} />
+        <small className={tooMany ? 'field-error' : 'field-hint'}>{tooMany ? 'สไลด์ได้สูงสุด ' + handoutLimits.slides + ' หน้า'
+          : slides.length ? 'จะเพิ่ม ' + slides.length + ' หน้า เรียงตามชื่อไฟล์' : 'ใน Canva กด แชร์ → ดาวน์โหลด → PNG (ทุกหน้า) แล้วเลือกไฟล์ทั้งหมดที่นี่'}</small></label>
+      {handout && room_slides.length > 0 && <ol className="handout-slides" aria-label="สไลด์ที่มีอยู่">{room_slides.map((slide, index) => <li key={slide.id}>
+        <img src={slideUrl(room.id, handout, slide.id)} alt={'หน้า ' + (index + 1)} />
+        <span>หน้า {index + 1}</span>
+        <button type="button" aria-label={'เลื่อนหน้า ' + (index + 1) + ' ขึ้น'} disabled={index === 0}
+          onClick={() => void sendCommand({ type: 'handout', handoutId: handout.id, moveSlide: slide.id, by: -1 })}><ArrowUp size={14} aria-hidden="true" /></button>
+        <button type="button" aria-label={'เลื่อนหน้า ' + (index + 1) + ' ลง'} disabled={index === room_slides.length - 1}
+          onClick={() => void sendCommand({ type: 'handout', handoutId: handout.id, moveSlide: slide.id, by: 1 })}><ArrowDown size={14} aria-hidden="true" /></button>
+        <button type="button" aria-label={'ลบหน้า ' + (index + 1)}
+          onClick={() => void sendCommand({ type: 'handout', handoutId: handout.id, removeSlide: slide.id })}><X size={14} aria-hidden="true" /></button>
+      </li>)}</ol>}
       <label>ลิงก์ Canva (ไม่บังคับ)<input value={canva} onChange={event => setCanva(event.target.value)} onBlur={() => { if (short) void expand(canva.trim()) }} inputMode="url"
         placeholder="https://www.canva.com/design/…/view" aria-invalid={Boolean(canvaProblem)} />
         <small className={canvaProblem ? 'field-error' : canvaWarning ? 'field-warning' : 'field-hint'}>{canvaProblem || canvaWarning || (short ? 'ลิงก์สั้น canva.link จะถูกแปลงเป็นลิงก์เต็มให้'
-          : 'ใน Canva กด แชร์ → ตั้ง "ทุกคนที่มีลิงก์" ให้ดูได้ แล้วคัดลอกลิงก์ ถ้าไม่ตั้ง ผู้เล่นจะเห็นกรอบว่าง')}</small></label>
+          : 'Canva เปลี่ยนหน้าตาม DM ไม่ได้ ใช้กับงานหน้าเดียวหรือภาพเคลื่อนไหว ถ้ามีหลายหน้าให้ใช้สไลด์')}</small></label>
       <label>ภาพ (ไม่บังคับ){handout?.image && !file && <small className="field-hint"> · มีภาพอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทน</small>}
-        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => setFile(event.target.files?.[0])} /></label>
-      <fieldset className="handout-recipients"><legend>ส่งให้</legend>
-        <label><input type="radio" checked={everyone} onChange={() => setEveryone(true)} />ทุกคน</label>
-        <label><input type="radio" checked={!everyone} onChange={() => setEveryone(false)} />เลือกผู้เล่น</label>
-        {!everyone && <div className="handout-players">
-          {!players.length && <small className="field-hint">ยังไม่มีผู้เล่นในห้อง</small>}
-          {players.map(member => <label key={member.id}><input type="checkbox" checked={chosen.includes(member.id)}
-            onChange={event => setChosen(event.target.checked ? [...chosen, member.id] : chosen.filter(id => id !== member.id))} />{member.name}</label>)}
-        </div>}
-      </fieldset>
+        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="ภาพประกอบ" onChange={event => setFile(event.target.files?.[0])} /></label>
     </form>
   </Dialog>
 }
 
-/** One handout opened: its text, picture and Canva presentation. `presenting` makes it full screen. */
-export function HandoutViewer({ room, handout, presenting, close }: { room: Snapshot; handout: Handout; presenting?: boolean; close: () => void }) {
-  const body = <div className={'handout-view' + (presenting ? ' handout-full' : '')}>
-    {handout.canva && <div className="handout-canva"><iframe src={handout.canva} title={'Canva · ' + handout.title} loading="lazy" allow="fullscreen" /></div>}
-    {handout.canva && <p className="handout-canva-open">ภาพไม่ขึ้น? <a href={handout.canva.replace(/\?embed$/, '')} target="_blank" rel="noopener noreferrer">เปิดใน Canva</a></p>}
+/**
+ * A Cutscene's content. `page` shows one slide (the presentation's page, or the DM's preview page);
+ * `locked` stops clicks on the Canva frame (players: the DM runs it).
+ */
+function CutsceneBody({ room, handout, page, locked, full }: { room: Snapshot; handout: Handout; page: number; locked?: boolean; full?: boolean }) {
+  const slide = handout.slides?.[page]
+  return <div className={'handout-view' + (full ? ' handout-full' : '')}>
+    {slide && <img className="handout-slide" src={slideUrl(room.id, handout, slide.id)} alt={handout.title + ' · หน้า ' + (page + 1)} />}
+    {handout.canva && <div className={'handout-canva' + (locked ? ' locked' : '')}>
+      <iframe src={handout.canva} title={'Canva · ' + handout.title} loading="lazy" allow="fullscreen" tabIndex={locked ? -1 : undefined} /></div>}
+    {handout.canva && !locked && <p className="handout-canva-open">ภาพไม่ขึ้น? <a href={handout.canva.replace(/\?embed$/, '')} target="_blank" rel="noopener noreferrer">เปิดใน Canva</a></p>}
     {handout.image && <img className="handout-image" src={imageUrl(room.id, handout)} alt={handout.title} />}
     {handout.text && <p className="handout-text">{handout.text}</p>}
   </div>
-  if (presenting) return <div className="handout-present" role="dialog" aria-modal="true" aria-label={'DM กำลังนำเสนอ · ' + handout.title}>
-    <header><b>DM กำลังนำเสนอ · {handout.title}</b><button className="primary" onClick={close}>ปิด</button></header>
-    {body}
-  </div>
-  return <Dialog title={handout.title} size="lg" onClose={close}>{body}</Dialog>
 }
 
-const seenKey = (roomId: string) => 'beholder-handouts-seen:' + roomId
-function readSeen(roomId: string): string[] | undefined {
-  try { const raw = localStorage.getItem(seenKey(roomId)); return raw ? JSON.parse(raw) : undefined } catch { return undefined }
+/** The DM's preview of a Cutscene, with its own page buttons (players are not affected). */
+export function HandoutViewer({ room, handout, close }: { room: Snapshot; handout: Handout; close: () => void }) {
+  const [page, setPage] = useState(0)
+  const pages = handout.slides?.length ?? 0
+  return <Dialog title={handout.title} size="lg" onClose={close}>
+    <CutsceneBody room={room} handout={handout} page={Math.min(page, Math.max(0, pages - 1))} />
+    {pages > 1 && <Pager page={page} pages={pages} turn={setPage} label="ตัวอย่าง" />}
+  </Dialog>
 }
-function writeSeen(roomId: string, ids: string[]) {
-  try { localStorage.setItem(seenKey(roomId), JSON.stringify(ids.slice(-400))) } catch { /* private window: the card may show again */ }
+
+function Pager({ page, pages, turn, label }: { page: number; pages: number; turn: (page: number) => void; label: string }) {
+  return <div className="cutscene-pager" role="group" aria-label={label}>
+    <button aria-label="หน้าก่อน" disabled={page <= 0} onClick={() => turn(page - 1)}><ChevronLeft size={18} aria-hidden="true" /></button>
+    <span aria-live="polite">หน้า {page + 1}/{pages}</span>
+    <button aria-label="หน้าถัดไป" disabled={page >= pages - 1} onClick={() => turn(page + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
+  </div>
 }
 
 /**
- * For players: a card when a handout they have not seen arrives, and the DM's
- * presentation full screen. What was seen is remembered in this browser; on a
- * first visit everything already there counts as seen, so joining late is quiet.
+ * The presentation. Players: full screen on the DM's page, with ปิด; once closed, a button brings it back while it runs.
+ * DM: a bar to turn pages (←/→ work too) and stop; what players see is the DM's own preview.
  */
-export function HandoutInbox({ room, open }: { room: Snapshot; open: (handout: Handout) => void }) {
+export function CutsceneStage({ room, send }: { room: Snapshot; send: Send }) {
   const dm = room.me.role === 'dm'
-  const handouts = room.handouts ?? []
-  const [seen, setSeen] = useState<string[]>(() => readSeen(room.id) ?? handouts.map(item => item.id))
+  const presenting = room.presenting
+  const handout = presenting && room.handouts?.find(item => item.id === presenting.handoutId)
   const [closedAt, setClosedAt] = useState<number>()
-  useEffect(() => { if (!readSeen(room.id)) writeSeen(room.id, seen) }, [])
-  const fresh = dm ? undefined : handouts.find(item => !seen.includes(item.id))
-  const mark = (id: string) => { const next = [...seen, id]; setSeen(next); writeSeen(room.id, next) }
-  const presented = room.presenting && closedAt !== room.presenting.at ? handouts.find(item => item.id === room.presenting!.handoutId) : undefined
-  useEffect(() => { if (presented && !seen.includes(presented.id)) mark(presented.id) }, [presented?.id])
-  return <>
-    {presented && !dm && <HandoutViewer room={room} handout={presented} presenting close={() => setClosedAt(room.presenting!.at)} />}
-    {fresh && !presented && <div className="handout-card" role="status">
-      <FileText size={18} aria-hidden="true" />
-      <span>DM ส่ง Cutscene: <b>{fresh.title}</b></span>
-      <button className="primary" onClick={() => { mark(fresh.id); open(fresh) }}>เปิดอ่าน</button>
-      <button onClick={() => mark(fresh.id)}>ไว้ทีหลัง</button>
+  const [watching, setWatching] = useState(false)
+  const page = handout ? currentPage(handout, presenting) : 0
+  const pages = handout?.slides?.length ?? 0
+  const turn = (next: number) => { if (handout && presenting && next >= 0 && next < pages) void send({ type: 'present', handoutId: handout.id, page: next }) }
+  useEffect(() => {
+    if (!dm || !handout || pages < 2) return
+    const keys = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable=true]')) return
+      if (event.key === 'ArrowRight' && event.shiftKey) { event.preventDefault(); turn(page + 1) }
+      if (event.key === 'ArrowLeft' && event.shiftKey) { event.preventDefault(); turn(page - 1) }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [dm, handout?.id, page, pages])
+  if (!presenting || !handout) return null
+  if (dm) return <div className="cutscene-dm-bar" role="region" aria-label="กำลังนำเสนอ Cutscene">
+    <Clapperboard size={16} aria-hidden="true" /><b>กำลังนำเสนอ · {handout.title}</b>
+    {pages > 1 && <Pager page={page} pages={pages} turn={turn} label="หน้าที่ผู้เล่นเห็น" />}
+    <button onClick={() => setWatching(true)}>ดูแบบผู้เล่น</button>
+    <button className="primary" onClick={() => void send({ type: 'present', handoutId: null })}>หยุดนำเสนอ</button>
+    {watching && <div className="handout-present" role="dialog" aria-modal="true" aria-label={'ตัวอย่างที่ผู้เล่นเห็น · ' + handout.title}>
+      <header><b>ผู้เล่นเห็นแบบนี้ · {handout.title}</b>{pages > 1 && <Pager page={page} pages={pages} turn={turn} label="หน้าที่ผู้เล่นเห็น" />}
+        <button className="primary" onClick={() => setWatching(false)}>ปิด</button></header>
+      <CutsceneBody room={room} handout={handout} page={page} locked full />
     </div>}
-  </>
+  </div>
+  if (closedAt === presenting.at) return <button className="cutscene-reopen" onClick={() => setClosedAt(undefined)}>
+    <Clapperboard size={16} aria-hidden="true" /> ดู Cutscene ที่ DM กำลังนำเสนอ</button>
+  return <div className="handout-present" role="dialog" aria-modal="true" aria-label={'DM กำลังนำเสนอ · ' + handout.title}>
+    <header><b>DM กำลังนำเสนอ · {handout.title}</b>{pages > 1 && <span className="cutscene-page">หน้า {page + 1}/{pages}</span>}
+      <button className="primary" onClick={() => setClosedAt(presenting.at)}>ปิด</button></header>
+    <CutsceneBody room={room} handout={handout} page={page} locked full />
+  </div>
 }

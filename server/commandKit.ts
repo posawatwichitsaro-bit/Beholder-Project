@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { damageKinds } from '../shared/model.ts'
+import { damageKinds, noteLimit } from '../shared/model.ts'
 import type { Actor, DamageKind, InventoryItem, LogEntry, Member, Room } from '../shared/model.ts'
 import { Invalid } from './rules.ts'
 import { effectName, tiedTo } from '../shared/effects.ts'
@@ -79,6 +79,7 @@ export function parseItem(value: unknown, monster: boolean): InventoryItem {
     quantity: number(item.quantity ?? 1, 1, 999), tool: item.tool === 'thievesTools' ? 'thievesTools' : undefined,
     lootTier: monster ? item.lootTier === 'bonus' ? 'bonus' : 'basic' : undefined,
     lit: item.lit === true ? true : undefined,
+    note: item.note === undefined ? undefined : item.note === '' ? '' : text(item.note, noteLimit),
     ...catalogFields(item)
   }
 }

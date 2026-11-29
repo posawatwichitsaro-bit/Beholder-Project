@@ -14,7 +14,10 @@ export function PanelRail({ items, isPressed, choose, open }: {
   const groups = (Object.keys(groupLabels) as PanelGroup[])
     .map(group => ({ group, items: items.filter(item => item.group === group && item.inRail) }))
     .filter(entry => entry.items.length)
-  return <nav id="hud-rail" className="hud-rail" aria-label="ระบบในห้อง" hidden={!open}>
+  // 0.19: the buttons share the height there is (see shell.css), so every one stays on screen however many a seat has.
+  const count = groups.reduce((sum, entry) => sum + entry.items.length, 0)
+  return <nav id="hud-rail" className="hud-rail" aria-label="ระบบในห้อง" hidden={!open}
+    style={{ '--rail-count': count, '--rail-groups': groups.length } as CSSProperties}>
     {groups.map(({ group, items }) => <div className="hud-rail-group" key={group} role="group" aria-label={groupLabels[group]}>
       {items.map(item => <button key={item.id} type="button" className="hud-rail-button"
         aria-label={item.label} aria-pressed={isPressed(item.id)} aria-keyshortcuts={item.shortcut}
