@@ -1313,7 +1313,7 @@ test('0.11: movement counts against Speed, drop on a foe to attack, one-click co
 
   // Since 0.12 each person undoes their own steps: the DM moves the Wolf, then takes it back with Ctrl+Z.
   await command(dm, { type: 'move', sceneId, tokenId: (await state()).scenes[0].tokens.find(token => token.actorId === wolf.id)!.id, x: 9, y: 7 })
-  await dm.locator(boardCanvas).click({ position: { x: 600, y: 600 } })
+  await dm.locator(boardCanvas).click({ position: { x: 600, y: 300 } })
   await dm.keyboard.press('Control+z')
   await waitInPage(dm, async ([url, id]) => (await (await fetch(url as string)).json()).scenes[0].tokens.find((token: { actorId: string }) => token.actorId === id).y === 4, [path, wolf.id] as const)
 })

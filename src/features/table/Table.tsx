@@ -623,7 +623,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   /** Player characters with a token in the scene on screen: who a party rest covers. */
   const partyIds = room.actors.filter(item => item.kind === 'pc' && scene?.tokens.some(token => token.actorId === item.id)).map(item => item.id).slice(0, 12)
   const paletteCommands: PaletteCommand[] = [
-    ...roleDefs.filter(panel => panel.inRail).map(panel => ({
+    ...roleDefs.filter(panel => panel.inRail || panel.id === 'dice').map(panel => ({
       id: 'panel-' + panel.id, label: 'เปิด ' + panel.label, group: 'แผง · ' + groupLabels[panel.group],
       keywords: panel.keywords, shortcut: panel.shortcut, run: () => openPanel(panel.id)
     })),
