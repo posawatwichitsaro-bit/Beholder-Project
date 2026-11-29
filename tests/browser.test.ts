@@ -1805,6 +1805,34 @@ test('0.21: the DM hides a monster on the DM layer, reveals it, locks and hides 
   await panel.getByRole('button', exact('แสดงชั้น กระดาน จากผู้เล่น')).click()
 })
 
+test('0.21: a player starts from a ready-made wizard at level 5 and gets a full sheet with gear and spells', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const mira = await seat(browser, { viewport: { width: 1280, height: 850 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Pregens', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  await mira.goto(base + '/room/' + room.id)
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.getByRole('button', exact('+ ตัวละคร')).click()
+  const wizard = mira.getByRole('dialog', { name: 'สร้างตัวละคร' })
+  await wizard.getByRole('button', { name: /^เริ่มจากตัวละครสำเร็จรูป/ }).click()
+  const picker = wizard.getByRole('group', { name: 'ตัวละครสำเร็จรูป' })
+  assert.equal(await picker.getByRole('button', { name: /^เลือก / }).count(), 12)
+  await picker.getByLabel('เลเวลเริ่มต้น').selectOption('5')
+  await picker.getByRole('button', exact('เลือก Fizzwick Brassgear')).click()
+  await picker.getByRole('button', exact('ใช้ตัวละครนี้')).click()
+  await wizard.waitFor({ state: 'detached' })
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.some((actor: { name: string }) => actor.name === 'Fizzwick Brassgear'), path)
+  const sheet = (await (await mira.request.get(path)).json() as Snapshot).actors.find(actor => actor.name === 'Fizzwick Brassgear')!
+  assert.equal(sheet.classLevel, 'Wizard 5')
+  assert.equal(sheet.subclass, 'Evoker')
+  assert.ok(sheet.spellbook!.some(entry => entry.id === 'srd-5.2.1:spell:fireball'))
+  assert.ok(sheet.inventory!.some(item => item.name === 'Quarterstaff'))
+  assert.match(sheet.slots, /L3 2\/2/)
+})
+
 /** 0.20: every picture upload asks for its size first; keep the default 100 %. */
 async function confirmImageScale(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })
