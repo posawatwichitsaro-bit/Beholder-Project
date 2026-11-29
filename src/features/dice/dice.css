@@ -2,7 +2,7 @@
 
 /* ---------- Dice reveal (0.23: no backdrop; dice land on the map, the total bounces up above them) ---------- */
 .dice-reveal {
-  position: absolute; z-index: 3; left: 50%; bottom: 96px; transform: translateX(-50%);
+  position: absolute; z-index: 3; left: 50%; bottom: 170px; transform: translateX(-50%);
   display: flex; flex-direction: column; align-items: center; gap: 0; pointer-events: none;
   animation: dice-out .45s ease-in 1.5s forwards;
 }
@@ -61,7 +61,7 @@
   .dice-reveal-face::after, .dice-reveal-total::after, .dice-reveal-banner::after, .dice-reveal-who::after { animation: none; opacity: 1; }
   .dice-reveal[data-outcome] .dice-reveal-text::before, .dice-reveal[data-outcome] .dice-reveal-text::after { display: none; }
 }
-@media (max-width: 760px) { .dice-reveal { bottom: 130px; } .table:has(> .hud-dock:not([hidden])) .dice-reveal { left: 50%; } }
+@media (max-width: 760px) { .dice-reveal { bottom: 150px; } .table:has(> .hud-dock:not([hidden])) .dice-reveal { left: 50%; } }
 
 /* ---------- Adventure Log ---------- */
 .adventure-log { display: flex; flex-direction: column; gap: 8px; min-height: 100%; }
@@ -263,3 +263,13 @@
   .dice-bar.edge-right.open .dice-menu { position: static; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .dice-row, .dice-peek { transition: none; animation: none; } }
+
+/* The bottom bar centres on the board (left of the rail) and packs tighter on narrow screens. */
+.dice-bar.edge-bottom { left: calc((100% - var(--hud-rail, 60px) - var(--hud-gap, 8px)) / 2); }
+@media (max-width: 1180px) {
+  .table .dice-bar.edge-bottom .dice-face { width: 36px; }
+  .table .dice-bar.edge-bottom .dice-go { min-width: 64px; }
+  .dice-bar.edge-bottom .dice-secret span { display: none; }
+  .table .dice-bar.edge-bottom .dice-secret { padding: 0; width: 34px; }
+}
+@media (max-width: 640px) { .dice-bar.edge-bottom { left: 50%; } }
