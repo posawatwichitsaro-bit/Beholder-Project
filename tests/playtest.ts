@@ -12,7 +12,8 @@ import { randomUUID } from 'node:crypto'
 const boardCanvas = 'canvas.board-canvas'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
-const base = 'http://127.0.0.1:3000'
+// Point it at the sandbox with BEHOLDER_TEST_URL=http://127.0.0.1:3001 and BEHOLDER_COMPOSE_PROJECT=sandbox (never the live table).
+const base = process.env.BEHOLDER_TEST_URL ?? 'http://127.0.0.1:3000'
 const out = process.argv[2] ?? '.data/playtest'
 mkdirSync(out, { recursive: true })
 const exact = (name: string) => ({ name, exact: true })
