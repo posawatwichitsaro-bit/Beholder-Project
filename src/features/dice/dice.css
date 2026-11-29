@@ -2,7 +2,7 @@
 
 /* ---------- Dice reveal ---------- */
 .dice-reveal {
-  position: absolute; z-index: 3; left: 50%; bottom: 112px; transform: translateX(-50%);
+  position: absolute; z-index: 3; left: 50%; bottom: 160px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 14px; padding: 10px 18px 10px 12px; pointer-events: none;
   background: #1f1612f2; border: 1px solid var(--bh-line-strong); border-radius: var(--bh-radius-pill);
   box-shadow: var(--bh-shadow-3);
@@ -120,7 +120,7 @@
 
 /* 0.23: the dice bar, the one place for every roll, always on screen at the bottom centre. */
 .dice-bar {
-  position: absolute; z-index: 7; left: 50%; bottom: 10px; transform: translateX(-50%);
+  position: absolute; z-index: 3; left: 50%; bottom: 10px; transform: translateX(-50%);
   display: grid; gap: 6px; justify-items: center; max-width: calc(100vw - var(--hud-rail, 60px) - 24px);
 }
 .dice-row {
@@ -179,3 +179,11 @@
   .dice-latest li:not(:first-child) { display: none; }
 }
 @media (max-width: 640px) { .dice-bar { bottom: 52px; } }
+
+/* With a side panel open, the bar centres in the board area left of it and packs its dice tighter. */
+.table:has(> .hud-dock:not([hidden])) .dice-bar {
+  left: calc((100% - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2);
+  max-width: calc(100% - var(--hud-rail) - var(--hud-dock-width) - 3 * var(--hud-gap));
+}
+.table:has(> .hud-dock:not([hidden])) .dice-bar .dice-face { width: 36px; }
+.table:has(> .hud-dock:not([hidden])) .dice-bar .dice-go { min-width: 70px; }

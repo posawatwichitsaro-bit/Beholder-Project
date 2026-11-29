@@ -35,7 +35,7 @@
 
 /* Selection bar: actions for the selected token or object */
 .selection-bar {
-  position: absolute; z-index: 2; left: 50%; bottom: 104px; transform: translateX(-50%);
+  position: absolute; z-index: 2; left: 50%; bottom: 150px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
   /* Leaves room for the dice tray (right) and the turn / main-token buttons (left) on the same row. */
   max-width: min(760px, max(360px, calc(100% - 660px))); padding: 6px 8px;
