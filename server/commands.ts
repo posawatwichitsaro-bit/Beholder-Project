@@ -1,3 +1,5 @@
+import { hiddenCreatures, isLayer, isLocked, sceneForPlayer } from '../shared/layers.ts'
+import type { Layer, LayerSettings } from '../shared/layers.ts'
 import { abilities, blankSheet, damageKinds, nextLivingTurn, noteLimit, objectOwner, sizes } from '../shared/model.ts'
 import type { Actor, DamageKind, InventoryItem, LootSkill, Member, ObjectDefinition, Roll, Room, Scene, SceneObject, Sheet, Snapshot, Token, TokenRole } from '../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../shared/area.ts'
@@ -342,6 +344,13 @@ export function snapshot(room: Room, me: Member): Snapshot {
       lock: object.lock && { ...object.lock, tried: object.lock.tried.filter(id => room.actors.some(actor => actor.id === id && actor.ownerId === me.id)) }
     } : object.kind === 'shop' && !object.open ? { ...object, items: [] } : object)
   }))
+  // 0.21: players never get pieces on hidden layers (their own creatures excepted); vision and lights use what is left.
+  const layerHidden = new Set<string>()
+  if (!dm) for (const view of scenes) {
+    const source = room.scenes.find(item => item.id === view.id)!
+    for (const actorId of hiddenCreatures(source, room.actors, me.id)) layerHidden.add(actorId)
+    Object.assign(view, sceneForPlayer(view, room.actors, me.id))
+  }
   // Vision on: a player gets the tokens and objects their own tokens can see, their explored squares,
   // walls with secret doors shown as plain wall, and no darkness or other players' memories.
   if (!dm) for (const view of scenes) {
@@ -364,6 +373,8 @@ export function snapshot(room: Room, me: Member): Snapshot {
   }
   // Creatures in a fight here stay listed (the turn order) even when unseen; the board still leaves them out.
   const visible = new Set(scenes.flatMap(scene => [...scene.tokens.map(token => token.actorId), ...(scene.combat?.order.map(entry => entry.actorId) ?? [])]))
+  // 0.21: a creature hidden on a layer is not even in the players' turn order until the DM reveals it.
+  for (const actorId of layerHidden) visible.delete(actorId)
   // Invisible creatures leave the map for other players: no token, so no position. They still show in the turn order.
   if (!dm) {
     const unseen = new Set(room.actors.filter(actor => actor.ownerId !== me.id && !actor.temp && hasCondition(actor, 'Invisible')).map(actor => actor.id))
@@ -372,9 +383,11 @@ export function snapshot(room: Room, me: Member): Snapshot {
   const active = scenes.find(scene => scene.id === room.activeSceneId)
   // On a vision scene, names of creatures this player cannot see become "บางสิ่ง" in rolls and the log.
   const onMap = new Set(active?.tokens.map(token => token.actorId) ?? [])
-  const unseen = !dm && active?.view ? room.actors.filter(actor => actor.ownerId !== me.id && !onMap.has(actor.id) &&
-    room.scenes.find(scene => scene.id === room.activeSceneId)?.tokens.some(token => token.actorId === actor.id)).map(actor => actor.name)
-    .sort((a, b) => b.length - a.length) : [] // longest first: "Goblin 10" before "Goblin 1"
+  // 0.21: creatures hidden on a layer are "บางสิ่ง" too (the fight's opening line lists everyone).
+  const unseen = [...new Set([...(!dm && active?.view ? room.actors.filter(actor => actor.ownerId !== me.id && !onMap.has(actor.id) &&
+    room.scenes.find(scene => scene.id === room.activeSceneId)?.tokens.some(token => token.actorId === actor.id)).map(actor => actor.name) : []),
+    ...room.actors.filter(actor => layerHidden.has(actor.id)).map(actor => actor.name)])]
+    .sort((a, b) => b.length - a.length) // longest first: "Goblin 10" before "Goblin 1"
   const mask = (text: string) => unseen.reduce((value, name) => name ? value.split(name).join('บางสิ่ง') : value, text)
   const rolls = visibleRolls(room, me).map(roll => unseen.length ? { ...roll, label: mask(roll.label), outcome: roll.outcome && mask(roll.outcome) } : roll)
   return {
@@ -520,7 +533,7 @@ export function rememberSeen(room: Room) {
   if (!scene || !vision?.enabled) return
   for (const member of room.members) {
     if (member.role === 'dm') continue
-    const seen = playerView(scene, room.actors, member.id).visible
+    const seen = playerView(sceneForPlayer(scene, room.actors, member.id), room.actors, member.id).visible
     if (!seen.size) continue
     const explored = new Set(vision.explored?.[member.id] ?? [])
     const before = explored.size
@@ -539,6 +552,10 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
   }
   const actor = () => get(room.actors, command.actorId)
   const board = () => member.role === 'dm' ? scene() : active()
+  /** 0.21: where a new piece goes: the DM's chosen layer, players always on the board. */
+  const dmLayer = (): { layer?: Layer } => member.role === 'dm' && isLayer(command.layer) && command.layer !== 'board' ? { layer: command.layer } : {}
+  /** 0.21: nothing on a locked layer moves, for anyone. */
+  const unlocked = (where: Scene, piece: { layer?: Layer }) => { if (isLocked(where.layers, piece)) throw new Invalid('ชั้นนี้ล็อกอยู่ ปลดล็อกก่อนย้าย') }
   function owns(member: Member, actor: Actor) {
     if (member.role === 'dm' || actor.ownerId === member.id ||
       (actor.temp && room.scenes.some(scene => scene.id === room.activeSceneId && scene.tokens.some(token => token.actorId === actor.id)))) return
@@ -726,7 +743,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
       for (const effect of result.expired) if (effect.condition === 'Concentration') breakConcentration(room, creature, 'หมดเวลา')
     }
   }
-  return { room, member, command, clipboard, scene, active, actor, board, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, concentrate, saveRoll, advanceTurn, passTurn }
+  return { room, member, command, clipboard, scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, concentrate, saveRoll, advanceTurn, passTurn }
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
@@ -734,7 +751,7 @@ const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, world
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
   const ctx = makeContext(room, member, command, clipboard)
-  const { scene, active, actor, board, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, concentrate, saveRoll, advanceTurn, passTurn } = ctx
+  const { scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, concentrate, saveRoll, advanceTurn, passTurn } = ctx
   switch (command.type) {
     case 'pasteBoard':
       return pasteBoardSelection(board(), room, member, command, clipboard)
@@ -1003,7 +1020,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const role = creature.kind === 'pc' ? command.role === undefined ? hasMain ? 'companion' : 'character' : readTokenRole(command.role) : undefined
       if (role === 'character' && hasMain) throw new Conflict('ผู้เล่นนี้มี Character Token ในฉากแล้ว เลือก Companion Token หรือเปลี่ยนตัวหลักจากเมนู Token')
       const token = { id: id(), actorId: creature.id, role,
-        x: number(command.x, -1000, 1000, .5), y: number(command.y, -1000, 1000, .5) }
+        x: number(command.x, -1000, 1000, .5), y: number(command.y, -1000, 1000, .5), ...dmLayer() }
       if (template) {
         const ordinal = room.actors.filter(item => item.templateId === template.id).length + 1
         creature.name = template.sheet.name + ' ' + ordinal
@@ -1044,10 +1061,44 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       Object.assign(get(target.tokens, token.id), { x, y })
       return {}
     }
+    case 'layers': {
+      // 0.21, DM: hide, lock and order a scene's layers while playing.
+      requireDM(member)
+      const target = scene()
+      const list = (value: unknown) => {
+        if (!Array.isArray(value) || value.some(item => !isLayer(item))) throw new Invalid('เลือกชั้นไม่ถูกต้อง')
+        return [...new Set(value as Layer[])]
+      }
+      const next: LayerSettings = { ...target.layers }
+      if (command.hidden !== undefined) next.hidden = list(command.hidden).filter(layer => layer !== 'dm')
+      if (command.locked !== undefined) next.locked = list(command.locked)
+      if (command.backgroundAbove !== undefined) next.backgroundAbove = command.backgroundAbove === true
+      target.layers = next
+      return {}
+    }
+    case 'setLayer': {
+      // 0.21, DM: move tokens and objects to another layer (revealing an ambush is a move to the board).
+      requireDM(member)
+      const target = scene()
+      if (!isLayer(command.layer)) throw new Invalid('เลือกชั้น')
+      const layer = command.layer
+      const tokenIds = Array.isArray(command.tokenIds) ? command.tokenIds : []
+      const objectIds = Array.isArray(command.objectIds) ? command.objectIds : []
+      if (!tokenIds.length && !objectIds.length) throw new Invalid('เลือก Token หรือ Object')
+      const set = (piece: { layer?: Layer }) => { if (layer === 'board') delete piece.layer; else piece.layer = layer }
+      for (const key of tokenIds) set(get(target.tokens, key))
+      for (const key of objectIds) set(get(target.objects ?? [], key))
+      if (layer === 'board' && tokenIds.length) {
+        const names = tokenIds.map(key => room.actors.find(actor => actor.id === get(target.tokens, key).actorId)?.name).filter(Boolean)
+        addLog(room, { kind: 'scene', sceneId: target.id, text: names.join(', ') + ' ปรากฏตัว' })
+      }
+      return {}
+    }
     case 'move': {
       const target = member.role === 'dm' ? scene() : active()
       const token = get(target.tokens, command.tokenId)
       owns(member, get(room.actors, token.actorId))
+      unlocked(target, token)
       const to = { x: number(command.x, -1000, 1000, .5), y: number(command.y, -1000, 1000, .5) }
       countMove(target, token.actorId, moveCost(target, room.actors.find(item => item.id === token.actorId), token, to))
       opportunities(target, token.actorId, { x: token.x, y: token.y }, to)
@@ -1073,6 +1124,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const moves = [...new Set(command.tokenIds)].map(key => {
         const token = get(target.tokens, key)
         owns(member, get(room.actors, token.actorId))
+        unlocked(target, token)
         return { token, x: number(token.x + dx, -1000, 1000, .5), y: number(token.y + dy, -1000, 1000, .5) }
       })
       for (const { token, x, y } of moves) {
@@ -1089,6 +1141,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const definition = parseObjectDefinition(command.definition ?? { ...command, lockDc: command.locked === true ? command.lockDc ?? 15 : undefined })
       const imported = placeObject(definition, command)
       imported.ownerId = member.id
+      Object.assign(imported, dmLayer())
       ;(target.objects ??= []).push(imported)
       return {}
     }
@@ -1099,7 +1152,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const { id: _id, ...item } = parseItem(command.item, false)
       const placed: SceneObject = { id: id(), kind: 'item', name: item.name, description: item.description, image: boardArt(item),
         item: { ...item, id: id() }, temp: true, width: 1, height: 1,
-        x: number(command.x, -1000, 1000, .5), y: number(command.y, -1000, 1000, .5) }
+        x: number(command.x, -1000, 1000, .5), y: number(command.y, -1000, 1000, .5), ...dmLayer() }
       ;(target.objects ??= []).push(placed)
       addLog(room, { kind: 'scene', sceneId: target.id, name: member.name, text: member.name + ' วาง ' + item.name })
       return {}
@@ -1159,6 +1212,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
     case 'moveObject': {
       const target = object(board().objects ?? [])
       if (!target.temp) requireDM(member)
+      unlocked(board(), target)
       target.x = number(command.x, -1000, 1000, .5)
       target.y = number(command.y, -1000, 1000, .5)
       return {}

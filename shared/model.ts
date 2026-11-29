@@ -1,3 +1,4 @@
+import type { Layer, LayerSettings } from './layers.ts'
 import type { Handout, Presenting } from './handouts.ts'
 import type { Encounter } from './encounters.ts'
 import type { PresentingMap, WorldMap } from './worldMaps.ts'
@@ -115,7 +116,9 @@ export type MapAsset = { id: string; mime: string }
 export const tokenRoleLabels = { character: 'Character Token', companion: 'Companion Token' } as const
 export type TokenRole = keyof typeof tokenRoleLabels
 /** `facing` (0.14): which way the token looks, in degrees (0 east, 90 south), one of 8 directions; aims a Bullseye Lantern's cone. */
-export type Token = { id: string; actorId: string; x: number; y: number; role?: TokenRole; copyShared?: boolean; facing?: number }
+export type Token = { id: string; actorId: string; x: number; y: number; role?: TokenRole; copyShared?: boolean; facing?: number
+  /** 0.21: background, board (default) or the DM's hidden layer. */
+  layer?: Layer }
 export type ItemProficiency = { thievesTools: boolean; sleight: boolean; investigation: boolean; perception: boolean }
 export type LootSkill = 'investigation' | 'perception'
 export type LootResult = { passed: boolean; total: number; searcher: string; found: { name: string; quantity: number }[] }
@@ -139,6 +142,8 @@ export const objectLabels: Record<ObjectKind, string> = {
 }
 export type SceneObject = {
   id: string; name: string; description: string; image?: string
+  /** 0.21: background, board (default) or the DM's hidden layer. */
+  layer?: Layer
   ownerId?: string; temp?: true; copyShared?: boolean
   /** The full inventory item an `item` object stands for, so picking it up keeps its catalog facts. */
   item?: InventoryItem
@@ -202,6 +207,8 @@ export type Scene = {
   id: string; name: string; cell: number; originX: number; originY: number
   /** The DM's secret notes on this scene (0.13): stripped from every player's snapshot. */
   dmNotes?: string
+  /** 0.21: which layers players see, which are locked, and whether the background sits above the tokens. */
+  layers?: LayerSettings
   map?: MapAsset; tokens: Token[]; combat?: Combat; objects?: SceneObject[]
   /** Who fought in this scene's last encounter, pre-selected for the next one. */
   lastParticipants?: string[]

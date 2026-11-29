@@ -1,3 +1,4 @@
+import { sceneForPlayer } from '../shared/layers.ts'
 import express from 'express'
 import type { Request, Response, NextFunction } from 'express'
 import { createServer } from 'node:http'
@@ -440,7 +441,7 @@ export async function createApp(database: Database, assetDirectory: string) {
     if (!scene || !map) throw new Forbidden('ไม่สามารถเปิดภาพนี้ได้')
     // 0.14: on a scene with vision on, a player gets the map with every square they have never seen painted black.
     if (member.role !== 'dm' && scene.vision?.enabled) {
-      const known = new Set([...(scene.vision.explored?.[member.id] ?? []), ...playerView(scene, room.actors, member.id).visible])
+      const known = new Set([...(scene.vision.explored?.[member.id] ?? []), ...playerView(sceneForPlayer(scene, room.actors, member.id), room.actors, member.id).visible])
       const bytes = await maskedMap(assets, map, member.id, { cell: scene.cell, originX: scene.originX, originY: scene.originY }, known)
       res.type('image/jpeg').set('Cache-Control', 'private, no-cache').send(bytes)
       return
