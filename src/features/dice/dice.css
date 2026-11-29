@@ -2,16 +2,13 @@
 
 /* ---------- Dice reveal (0.23: no backdrop; dice land on the map, the total bounces up above them) ---------- */
 .dice-reveal {
-  /* 0.23 feedback: off to the side, at the board's lower-right edge (left of the rail), then it fades. */
-  position: absolute; z-index: 3; right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px)); bottom: 90px;
+  position: absolute; z-index: 3; left: 50%; bottom: 96px; transform: translateX(-50%);
   display: flex; flex-direction: column; align-items: center; gap: 0; pointer-events: none;
   animation: dice-out .45s ease-in 1.5s forwards;
 }
 .dice-reveal[data-outcome=critical], .dice-reveal[data-outcome=fumble] { animation: dice-out .45s ease-in 2.4s forwards; }
-.table:has(> .hud-dock:not([hidden])) .dice-reveal { right: calc(var(--hud-rail) + var(--hud-dock-width) + 3 * var(--hud-gap)); }
-/* Beside the right-edge dice column. */
-.table:has(.dice-bar.edge-right) .dice-reveal { right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px) + 70px); bottom: 24px; }
-.table:has(> .hud-dock:not([hidden])):has(.dice-bar.edge-right) .dice-reveal { right: calc(var(--hud-rail) + var(--hud-dock-width) + 3 * var(--hud-gap) + 70px); }
+.table:has(> .hud-dock:not([hidden])) .dice-reveal { left: calc((100% - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2); }
+.table:has(.dice-bar.edge-right) .dice-reveal { bottom: 40px; }
 .dice-reveal-die { position: relative; width: 84px; height: 84px; display: grid; place-items: center; filter: drop-shadow(6px 10px 6px #0009); animation: dice-tumble .75s cubic-bezier(.2, .9, .25, 1.15) both; }
 .dice-reveal-die polygon { fill: #3a2418; stroke: var(--bh-brass-bright); stroke-width: 3; stroke-linejoin: round; }
 .dice-reveal-face::after {
@@ -52,7 +49,7 @@
 .dice-reveal[data-outcome=fumble] .dice-reveal-banner::after { color: #ff8f80; }
 .dice-reveal[data-outcome=fumble] polygon { fill: #4a1410; stroke: #e0473a; }
 .dice-reveal[data-outcome=fumble] .dice-reveal-die { animation: dice-tumble .75s cubic-bezier(.2, .9, .25, 1.15) both, dice-shake .45s ease-in-out .78s; }
-@keyframes dice-out { to { opacity: 0; transform: translateY(-18px); } }
+@keyframes dice-out { to { opacity: 0; transform: translate(-50%, -18px); } }
 @keyframes dice-tumble { 0% { transform: translateY(90px) rotate(-560deg) scale(.5); opacity: 0; } 40% { opacity: 1; } 70% { transform: translateY(-10px) rotate(-30deg) scale(1.05); } 100% { transform: none; } }
 @keyframes dice-face { from { opacity: 0; transform: scale(1.4); } to { opacity: 1; transform: none; } }
 @keyframes dice-pop { 0% { opacity: 0; transform: translateY(34px) scale(.4); } 55% { opacity: 1; transform: translateY(-12px) scale(1.18); } 100% { opacity: 1; transform: none; } }
@@ -65,7 +62,7 @@
   .dice-reveal-face::after, .dice-reveal-total::after, .dice-reveal-banner::after, .dice-reveal-who::after { animation: none; opacity: 1; }
   .dice-reveal[data-outcome] .dice-reveal-text::before, .dice-reveal[data-outcome] .dice-reveal-text::after { display: none; }
 }
-@media (max-width: 760px) { .dice-reveal, .table:has(> .hud-dock:not([hidden])) .dice-reveal { right: 8px; bottom: 120px; transform: scale(.8); transform-origin: bottom right; } }
+@media (max-width: 760px) { .dice-reveal { bottom: 120px; } .table:has(> .hud-dock:not([hidden])) .dice-reveal { left: 50%; } }
 
 /* ---------- Adventure Log ---------- */
 .adventure-log { display: flex; flex-direction: column; gap: 8px; min-height: 100%; }
@@ -276,3 +273,25 @@
 
 /* The latest roll, for screen readers only (the reveal shows it on screen; the Log keeps the list). */
 .dice-bar .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- 0.23 feedback: the roll log at the side; each roll shows for a few seconds, then fades (the full list is in the Log) ---------- */
+.roll-feed {
+  position: absolute; z-index: 3; right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px)); bottom: 24px;
+  list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: end; pointer-events: none;
+}
+.table:has(> .hud-dock:not([hidden])) .roll-feed { right: calc(var(--hud-rail) + var(--hud-dock-width) + 3 * var(--hud-gap)); }
+.table:has(.dice-bar.edge-right) .roll-feed { right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px) + 70px); }
+.roll-feed li {
+  display: flex; gap: 10px; align-items: center; padding: 3px 12px; border-radius: var(--bh-radius-pill); white-space: nowrap;
+  background: #150e0bdd; color: #fbefd8; font-size: var(--bh-text-xs); border: 1px solid #c79a5b55; box-shadow: 0 4px 12px #0008;
+  animation: roll-feed-in .3s var(--bh-ease, ease) both, roll-feed-out .6s ease-in 5.4s forwards;
+}
+.roll-feed li:last-child { font-size: var(--bh-text-sm); border-color: var(--bh-brass); }
+.roll-feed strong { font-size: 1.25em; color: #ffd08a; }
+.roll-feed li[data-outcome=critical] strong { color: #ffe08a; text-shadow: 0 0 8px #ffb84a; }
+.roll-feed li[data-outcome=fumble] strong { color: #ff8f80; }
+.roll-feed li[data-secret] { border-color: #b48ae6; }
+@keyframes roll-feed-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes roll-feed-out { to { opacity: 0; transform: translateX(16px); } }
+@media (max-width: 640px) { .roll-feed { right: 8px; bottom: 110px; } .roll-feed li:not(:last-child) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .roll-feed li { animation: roll-feed-out .01s linear 5.4s forwards; } }

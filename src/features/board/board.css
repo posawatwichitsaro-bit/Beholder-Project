@@ -99,7 +99,7 @@
   background: #1b1411ee; border: 1px solid #685445; color: var(--bh-brass-bright, #e2c27a); font-weight: 600; pointer-events: none; }
 
 /* ---------- 0.18: action wheel around the selected token (prototype C) ---------- */
-.action-wheel { position: absolute; z-index: 3; width: calc(var(--ring) * 2); height: calc(var(--ring) * 2); transform: translate(-50%, -50%); pointer-events: none; }
+.action-wheel { position: absolute; z-index: 4; width: calc(var(--ring) * 2); height: calc(var(--ring) * 2); transform: translate(-50%, -50%); pointer-events: none; }
 .action-wheel-hub { position: absolute; left: calc(50% - var(--hub) / 2); top: calc(50% - var(--hub) / 2); width: var(--hub); height: var(--hub);
   border-radius: 50%; box-shadow: 0 0 0 3px #e0b87899, 0 0 22px 6px #e0b87840; animation: bh-wheel-hub var(--bh-medium) var(--bh-ease); }
 .action-wheel-track { position: absolute; left: 0; top: 0; width: calc(var(--ring) * 2); height: calc(var(--ring) * 2);

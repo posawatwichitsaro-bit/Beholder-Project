@@ -1950,7 +1950,7 @@ test('0.23: the dice bar: one-click d20, a pool by keys, character rolls, saved 
   await mira.mouse.move(640, 150)
   await mira.locator('.dice-bar.tucked').waitFor()
   await mira.getByRole('button', exact('แสดงแถบลูกเต๋า')).waitFor()
-  assert.equal(await bar.getByRole('button', exact('ทอย 1d20')).isVisible(), false, 'the tucked bar keeps the map clear')
+  await bar.getByRole('button', exact('ทอย 1d20')).waitFor({ state: 'hidden' })
   const peek = (await mira.getByRole('button', exact('แสดงแถบลูกเต๋า')).boundingBox())!
   await mira.mouse.move(peek.x + peek.width / 2, peek.y - 20)
   await mira.locator('.dice-bar.shown').waitFor()

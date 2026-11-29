@@ -9,6 +9,7 @@ import type { Send } from '../../state/useCommand.ts'
 import { usePrefs } from '../../state/prefs.ts'
 import { MoveHandle, rollMenuProps, useMovable } from '../../ui/index.ts'
 import { composeFormula } from './dicePool.ts'
+import { diceOutcome } from './diceOutcome.ts'
 
 const sizes = [4, 6, 8, 10, 12, 20, 100] as const
 const signed = (value: number) => (value >= 0 ? '+' : '') + value
@@ -28,6 +29,29 @@ export function DieShape({ sides, size = 34 }: { sides: number; size?: number })
 }
 
 type Tab = 'dice' | 'character' | 'saved' | 'history'
+
+/**
+ * The roll log at the side of the board (0.23 feedback): each new roll shows for a few
+ * seconds and fades; the whole list stays in the Log. Rolls already there on load are not shown.
+ */
+export function RollFeed({ rolls }: { rolls: Roll[] }) {
+  const seen = useRef<Set<string> | null>(null)
+  const [fresh, setFresh] = useState<Roll[]>([])
+  const timers = useRef<number[]>([])
+  useEffect(() => {
+    if (!seen.current) { seen.current = new Set(rolls.map(roll => roll.id)); return }
+    const added = rolls.filter(roll => !seen.current!.has(roll.id))
+    if (!added.length) return
+    added.forEach(roll => seen.current!.add(roll.id))
+    setFresh(current => [...current, ...added].slice(-4))
+    timers.current.push(window.setTimeout(() => setFresh(current => current.filter(roll => !added.includes(roll))), 6000))
+  }, [rolls])
+  useEffect(() => () => timers.current.forEach(timer => window.clearTimeout(timer)), [])
+  if (!fresh.length) return null
+  return <ol className="roll-feed" aria-hidden="true">{fresh.map(entry => <li key={entry.id} data-outcome={diceOutcome(entry)} data-secret={entry.privateTo ? 'true' : undefined}>
+    <span><b>{entry.name}</b> · {entry.label}{entry.privateTo ? ' · เห็นแค่ DM' : ''}{entry.outcome ? ' · ' + entry.outcome : ''}{entry.applied === false ? ' · รอ DM ยืนยัน' : ''}</span>
+    <strong>{entry.total}</strong></li>)}</ol>
+}
 
 /**
  * The dice bar (0.23): one menu for every roll, at the bottom (or right) edge of the board.
