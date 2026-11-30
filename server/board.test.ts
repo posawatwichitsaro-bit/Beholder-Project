@@ -435,3 +435,33 @@ test('0.27: a Temp creature sheet and controls belong to whoever placed it (and 
   assert.ok(saved.rolls.length > rolls, 'another player can still attack the Temp creature')
   assert.throws(() => applyCommand(saved, other, { type: 'sheetRoll', rollType: 'attack', sceneId: scene.id, actorId: wolf.id, targetId: 'ranger' }), /ควบคุม/)
 })
+
+test('0.28: a player adjusts HP of their own Character and Companion only; monsters, others and reviving stay with the DM', () => {
+  const { dm, player, scene, room } = table()
+  const other: Member = { id: 'p2', name: 'Other', role: 'player' }
+  const ranger: Actor = { ...blankSheet(), id: 'ranger', ownerId: other.id, name: 'Ranger', hp: 10, maxHp: 10 }
+  room.members.push(other)
+  room.actors.push(ranger)
+  scene.tokens.push({ id: 't4', actorId: ranger.id, x: 6, y: 6 })
+  const hp = (id: string) => room.actors.find(actor => actor.id === id)!.hp
+  const scout = room.actors.find(actor => actor.id === 'scout')!
+  Object.assign(scout, { hp: 10, maxHp: 10 })
+  Object.assign(room.actors.find(actor => actor.id === 'mage')!, { hp: 8, maxHp: 8 })
+  applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'scout', amount: 3, mode: 'damage' })
+  applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'mage', amount: 2, mode: 'damage' })
+  applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'scout', amount: 1, mode: 'heal' })
+  applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'scout', amount: 4, mode: 'temp' })
+  assert.deepEqual([hp('scout'), hp('mage'), scout.tempHp], [8, 6, 4])
+  assert.throws(() => applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'goblin', amount: 3, mode: 'damage' }), /ของคุณ/)
+  assert.throws(() => applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'ranger', amount: 3, mode: 'damage' }), /ของคุณ/)
+  // A Temp monster they placed is a monster: its HP stays with the DM (attacks still change it).
+  applyCommand(room, player, { type: 'place', sceneId: scene.id, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Wolf', hp: 11, maxHp: 11 }, x: 4, y: 4 })
+  const wolf = room.actors.find(actor => actor.name === 'Wolf')!
+  assert.throws(() => applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: wolf.id, amount: 3, mode: 'damage' }), /ของคุณ/)
+  // Reviving is the DM's.
+  scout.life = 'dead'
+  scout.hp = 0
+  assert.throws(() => applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'scout', amount: 5, mode: 'heal' }), /DM/)
+  applyCommand(room, dm, { type: 'adjustHp', sceneId: scene.id, actorId: 'scout', amount: 5, mode: 'heal' })
+  assert.equal(scout.life, 'active')
+})

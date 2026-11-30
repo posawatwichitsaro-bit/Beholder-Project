@@ -1066,7 +1066,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
               เดินแล้ว {barBudget.used}/{barBudget.speed} ฟุต{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
           </span>
-          {quickHp && barActor && <form className="quick-hp" onSubmit={async event => {
+          {/* 0.28: players get it for their own Character and Companion; reviving stays with the DM. */}
+          {quickHp && barActor && (dm || (barSheet?.kind === 'pc' && barSheet.life !== 'dead' && controlsActor(barSheet, room.me.id))) && <form className="quick-hp" onSubmit={async event => {
             event.preventDefault()
             const field = event.currentTarget.elements.namedItem('hp') as HTMLInputElement
             if (await quickHp(barActor.id, field.value)) field.value = ''

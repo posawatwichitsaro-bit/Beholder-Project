@@ -2247,6 +2247,108 @@ test('0.27: only the player who placed a Temp monster opens its sheet; another p
   }
 })
 
+test('0.28: a player adjusts their own Character HP from the wheel; the box opens beside the pointer, not over the token', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.28 hp', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Camp', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  const mira = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra', hp: 20, maxHp: 20 } })
+  const lyra = (await state()).actors.find(actor => actor.name === 'Lyra')!
+  await command(mira, { type: 'place', sceneId, actorId: lyra.id, role: 'character', x: 5, y: 4 })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Rat', hp: 7, maxHp: 7 }, x: 9, y: 4 })
+  await mira.goto(base + '/room/' + room.id)
+  const canvas = mira.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  await mira.waitForTimeout(500)
+  const screen = async (x: number, y: number) => {
+    const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
+    const zoom = Number(await canvas.getAttribute('data-zoom'))
+    const frame = (await canvas.boundingBox())!
+    return { x: frame.x + cx + (x + .5) * 48 * zoom, y: frame.y + cy + (y + .5) * 48 * zoom, cell: 48 * zoom }
+  }
+  // Her own character: ปรับ HP is on the menu; the box sits beside the pointer and leaves the token uncovered.
+  const at = await screen(5, 4)
+  await mira.mouse.click(at.x, at.y, { button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', exact('ปรับ HP')).click()
+  const box = mira.getByRole('dialog', exact('ปรับ HP · Lyra'))
+  await box.waitFor()
+  assert.equal(await mira.locator('.scrim').count(), 0, 'no scrim over the board')
+  const frame = (await box.boundingBox())!
+  const token = { left: at.x - at.cell / 2, right: at.x + at.cell / 2, top: at.y - at.cell / 2, bottom: at.y + at.cell / 2 }
+  const overlaps = frame.x < token.right && frame.x + frame.width > token.left && frame.y < token.bottom && frame.y + frame.height > token.top
+  assert.ok(!overlaps, 'the box does not cover the token')
+  assert.ok(Math.abs(frame.x - at.x) < 340 && Math.abs(frame.y - at.y) < 380, 'the box opens near the pointer')
+  // Review: with the fold open (damage type, Temp HP) the confirm button is still inside the window.
+  const reachable = async (page: Page, dialog: typeof box) => {
+    await dialog.locator('summary').click()
+    const button = dialog.getByRole('button', exact('ยืนยันการปรับ HP'))
+    await button.scrollIntoViewIfNeeded()
+    const b = (await button.boundingBox())!
+    const view = page.viewportSize()!
+    assert.ok(b.y >= 0 && b.y + b.height <= view.height && b.x >= 0 && b.x + b.width <= view.width, 'confirm button inside the window: ' + JSON.stringify(b))
+    await dialog.locator('summary').click()
+  }
+  await reachable(mira, box)
+  await box.getByRole('button', exact('ลด 5')).click()
+  await box.getByRole('button', exact('ลด 1')).click()
+  assert.equal(await box.getByLabel('จำนวน').inputValue(), '-6')
+  await box.getByLabel('จำนวน').press('Enter')
+  await box.waitFor({ state: 'detached' })
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Lyra')?.hp === 14, path)
+  // The quick field on her token bar works for her too.
+  await mira.mouse.click(at.x, at.y)
+  const quick = mira.getByLabel('ปรับ HP ของ Lyra')
+  await quick.fill('3')
+  await quick.press('Enter')
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Lyra')?.hp === 17, path)
+  // The DM's Rat: no ปรับ HP for her.
+  await mira.keyboard.press('Escape')
+  const rat = await screen(9, 4)
+  await mira.mouse.click(rat.x, rat.y, { button: 'right' })
+  const menu = mira.locator('.context-popover')
+  await menu.waitFor()
+  assert.equal(await menu.locator('strong').textContent(), 'Rat')
+  assert.equal(await menu.getByRole('button', exact('ปรับ HP')).count(), 0)
+  // Review: on a phone the box leaves the token uncovered too, fold open or not.
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await phone.context().addCookies(await mira.context().cookies())
+  await phone.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true }, seenNews: 'all', dicePin: true })))
+  await phone.goto(base + '/room/' + room.id)
+  const phoneCanvas = phone.locator(boardCanvas + '[data-renderer=pixi]')
+  await phoneCanvas.waitFor()
+  await phone.waitForTimeout(500)
+  const [px, py] = (await phoneCanvas.getAttribute('data-camera'))!.split(',').map(Number)
+  const pz = Number(await phoneCanvas.getAttribute('data-zoom'))
+  const pf = (await phoneCanvas.boundingBox())!
+  const onPhone = { x: pf.x + px + 5.5 * 48 * pz, y: pf.y + py + 4.5 * 48 * pz, cell: 48 * pz }
+  await phone.mouse.click(onPhone.x, onPhone.y, { button: 'right' })
+  await phone.locator('.context-popover').getByRole('button', exact('ปรับ HP')).click()
+  const phoneBox = phone.getByRole('dialog', exact('ปรับ HP · Lyra'))
+  await phoneBox.waitFor()
+  for (const fold of [false, true]) {
+    if (fold) await phoneBox.locator('summary').click()
+    await phone.waitForTimeout(200)
+    const f = (await phoneBox.boundingBox())!
+    const half = onPhone.cell / 2
+    // (the token's square: half a cell each way from its centre)
+    const over = f.x < onPhone.x + half && f.x + f.width > onPhone.x - half && f.y < onPhone.y + half && f.y + f.height > onPhone.y - half
+    assert.ok(!over, 'phone: the box does not cover the token (fold ' + fold + '): ' + JSON.stringify(f))
+  }
+  await phoneBox.locator('summary').click()
+  await reachable(phone, phoneBox)
+  await phone.close()
+})
+
 async function openPanel(page: Page, name: string) {
   const menu = page.getByRole('button', exact('เมนูโต๊ะ'))
   if (await menu.getAttribute('aria-expanded') === 'false') await menu.click()
@@ -2443,7 +2545,8 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   await dm.getByText('7/10', { exact: true }).waitFor()
   await one.keyboard.press('Escape')
   await one.locator(boardCanvas).click({ position: { x: 165, y: 115 }, button: 'right' })
-  assert.equal(await one.getByRole('button', exact('ปรับ HP')).count(), 0)
+  // 0.28: a player adjusts their own character's HP too.
+  assert.equal(await one.getByRole('button', exact('ปรับ HP')).count(), 1)
   await one.getByRole('button', exact('เปิดชีต')).click()
   await one.getByRole('button', exact('STR check')).click()
   // 0.23: everyone gets the result (it flashes by in the reveal).

@@ -1842,8 +1842,12 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       return {}
     }
     case 'adjustHp': {
-      requireDM(member)
       const creature = actor()
+      // 0.28: a player adjusts their own Character's and Companion's HP; monsters and reviving stay with the DM.
+      if (member.role !== 'dm') {
+        if (creature.kind !== 'pc' || !controlsActor(creature, member.id)) throw new Forbidden('ปรับ HP ได้เฉพาะ Character และ Companion ของคุณ')
+        if (creature.life === 'dead') throw new Forbidden('ให้ DM เป็นผู้ชุบชีวิต')
+      }
       const where = scene()
       if (!where.tokens.some(token => token.actorId === creature.id)) throw new Invalid('ไม่พบ Token ในฉาก')
       const amount = number(command.amount, 1, 9999)
