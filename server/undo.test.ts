@@ -126,3 +126,144 @@ test('redo (0.13): puts back your own last undo, step by step; doing something e
   assert.equal(room.rolls.find(roll => roll.id === hit.id)!.undone, undefined)
   assert.equal(goblin.hp, 4)
 })
+
+test('0.27: a saved step on a Temp creature replays only while its member still controls it (pre-0.27 history included)', () => {
+  const { mira, room, run } = table()
+  const wolf: Actor = { ...blankSheet('monster'), id: 'wolf', ownerId: '', temp: true, placedBy: 'm', name: 'Wolf' }
+  room.actors.push(wolf)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'wolf', x: 5, y: 5 })
+  // The placer moves and undoes freely.
+  run(mira, { type: 'move', tokenId: 't3', x: 6, y: 5 })
+  run(mira, { type: 'undo' })
+  assert.deepEqual([room.scenes[0].tokens[2].x, room.scenes[0].tokens[2].y], [5, 5])
+  run(mira, { type: 'redo' })
+  assert.equal(room.scenes[0].tokens[2].x, 6)
+  // History saved before 0.27 (the Wolf then had no placedBy, so it is now the DM's): Mira's step no longer replays,
+  // also after the room goes through storage (jsonb reorders keys).
+  run(mira, { type: 'move', tokenId: 't3', x: 7, y: 5 })
+  delete wolf.placedBy
+  const saved: Room = JSON.parse(JSON.stringify(room, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).reverse()) : value))
+  const result = applyCommand(saved, mira, { sceneId: 's', type: 'undo' }) as { notice: string }
+  assert.match(result.notice, /ไม่ได้/)
+  assert.equal(saved.scenes[0].tokens.find(token => token.id === 't3')!.x, 7, 'the Wolf stays where it is')
+  // Her own character still undoes as before.
+  applyCommand(saved, mira, { sceneId: 's', type: 'move', tokenId: 't1', x: 0, y: 2 })
+  applyCommand(saved, mira, { sceneId: 's', type: 'undo' })
+  assert.equal(saved.scenes[0].tokens[0].y, 0)
+})
+
+test('0.27: combat history (ended turns, Action uses, feet moved) on a Temp creature replays only for whoever controls it now', () => {
+  const { dm, mira, room, run } = table()
+  const wolf: Actor = { ...blankSheet('monster'), id: 'wolf', ownerId: '', temp: true, placedBy: 'm', name: 'Wolf', speed: 40 }
+  room.actors.push(wolf)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'wolf', x: 5, y: 5 })
+  run(dm, { type: 'combat', participants: ['wolf', 'hero', 'gob'] })
+  const combat = room.scenes[0].combat!
+  // The Wolf goes first, so ending its turn never starts a new round (which clears everyone's history).
+  combat.order.sort((a, b) => (a.actorId === 'wolf' ? -1 : 0) - (b.actorId === 'wolf' ? -1 : 0))
+  combat.turn = 0
+  const wolfTurn = combat.turn
+  // While Mira runs the Wolf her combat steps undo normally.
+  run(mira, { type: 'move', tokenId: 't3', x: 6, y: 5 })
+  run(mira, { type: 'undo' })
+  assert.equal(room.scenes[0].tokens[2].x, 5)
+  run(mira, { type: 'endTurn', actorId: 'wolf' })
+  run(mira, { type: 'undo' })
+  // (undo puts back a fresh combat object, so read it again)
+  assert.equal(room.scenes[0].combat!.turn, wolfTurn, 'her End Turn on the Wolf undoes')
+  // A step saved while the Wolf was shared, replayed after it became the DM's (pre-0.27 history), stays put.
+  run(mira, { type: 'move', tokenId: 't3', x: 7, y: 5 })
+  run(mira, { type: 'endTurn', actorId: 'wolf' })
+  assert.notEqual(room.scenes[0].combat!.turn, wolfTurn)
+  delete wolf.placedBy
+  const saved: Room = JSON.parse(JSON.stringify(room, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).reverse()) : value))
+  const turn = saved.scenes[0].combat!.turn
+  assert.match((applyCommand(saved, mira, { sceneId: 's', type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  assert.equal(saved.scenes[0].combat!.turn, turn, 'the ended turn is not handed back')
+  assert.match((applyCommand(saved, mira, { sceneId: 's', type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  assert.equal(saved.scenes[0].tokens.find(token => token.id === 't3')!.x, 7, 'the move is not taken back')
+  // Unrelated history is untouched: Mira's own character and the DM still undo.
+  applyCommand(saved, mira, { sceneId: 's', type: 'move', tokenId: 't1', x: 0, y: 2 })
+  applyCommand(saved, mira, { sceneId: 's', type: 'undo' })
+  assert.equal(saved.scenes[0].tokens[0].y, 0)
+  applyCommand(saved, dm, { sceneId: 's', type: 'move', tokenId: 't3', x: 9, y: 9 })
+  applyCommand(saved, dm, { sceneId: 's', type: 'undo' })
+  assert.equal(saved.scenes[0].tokens.find(token => token.id === 't3')!.x, 7)
+})
+
+test('0.27 (review): ending a turn undoes and redoes by whose turn it ended, even when a DM Temp creature is next', () => {
+  const { dm, mira, room, run } = table()
+  const fox: Actor = { ...blankSheet('monster'), id: 'fox', ownerId: '', temp: true, placedBy: 'm', name: 'Fox' }
+  const bat: Actor = { ...blankSheet('monster'), id: 'bat', ownerId: '', temp: true, placedBy: 'dm', name: 'Bat' }
+  room.actors.push(fox, bat)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'fox', x: 5, y: 5 }, { id: 't4', actorId: 'bat', x: 6, y: 6 })
+  run(dm, { type: 'combat', participants: ['hero', 'bat', 'fox', 'gob'] })
+  const order = (...ids: string[]) => {
+    const combat = room.scenes[0].combat!
+    combat.order.sort((a, b) => ids.indexOf(a.actorId) - ids.indexOf(b.actorId))
+    combat.turn = 0
+  }
+  const turn = () => room.scenes[0].combat!.turn
+  // Her own character ends its turn; the DM's Temp Bat is next. Undo and redo both work.
+  order('hero', 'bat', 'fox', 'gob')
+  run(mira, { type: 'endTurn', actorId: 'hero' })
+  assert.equal(turn(), 1)
+  run(mira, { type: 'undo' })
+  assert.equal(turn(), 0, 'undo hands Hero the turn back')
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1, 'redo ends it again')
+  // Her own Temp Fox ends its turn; the Bat is next. Undo and redo both work.
+  order('fox', 'bat', 'hero', 'gob')
+  run(mira, { type: 'endTurn', actorId: 'fox' })
+  run(mira, { type: 'undo' })
+  assert.equal(turn(), 0)
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1)
+  // Advancing never hands her the Bat: she cannot end the Bat's turn, and a Bat step is never hers to replay.
+  assert.throws(() => run(mira, { type: 'endTurn', actorId: 'bat' }), /เทิร์น/)
+})
+
+test('0.27 (review): steps saved without `ended` still undo and redo by whose turn it ended; a legacy Temp turn stays the DM\'s', () => {
+  const { dm, mira, room, run } = table()
+  const fox: Actor = { ...blankSheet('monster'), id: 'fox', ownerId: '', temp: true, placedBy: 'm', name: 'Fox' }
+  const bat: Actor = { ...blankSheet('monster'), id: 'bat', ownerId: '', temp: true, placedBy: 'dm', name: 'Bat' }
+  room.actors.push(fox, bat)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'fox', x: 5, y: 5 }, { id: 't4', actorId: 'bat', x: 6, y: 6 })
+  run(dm, { type: 'combat', participants: ['hero', 'bat', 'fox', 'gob'] })
+  const order = (...ids: string[]) => {
+    const combat = room.scenes[0].combat!
+    combat.order.sort((a, b) => ids.indexOf(a.actorId) - ids.indexOf(b.actorId))
+    combat.turn = 0
+  }
+  const turn = () => room.scenes[0].combat!.turn
+  // Pre-0.27 history: no `ended` on any saved step (and the room went through storage).
+  const legacy = () => {
+    for (const list of [room.undoSteps, room.redoSteps]) for (const steps of Object.values(list ?? {})) for (const step of steps) delete step.ended
+    const saved = JSON.parse(JSON.stringify(room)) as Room
+    Object.assign(room, saved)
+  }
+  order('hero', 'bat', 'fox', 'gob')
+  // A legacy undo step on her character's End Turn (DM Temp Bat next): undo, then redo.
+  run(mira, { type: 'endTurn', actorId: 'hero' })
+  legacy()
+  run(mira, { type: 'undo' })
+  assert.equal(turn(), 0, 'legacy undo works')
+  legacy()
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1, 'a saved legacy redo works')
+  // A redo created by undoing a legacy step works too.
+  legacy()
+  run(mira, { type: 'undo' })
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1)
+  // Her Fox, now a legacy Temp (DM only): its ended turn is not hers to undo or redo.
+  order('fox', 'bat', 'hero', 'gob')
+  run(mira, { type: 'endTurn', actorId: 'fox' })
+  // (legacy() swapped in stored copies, so find the Fox again)
+  delete room.actors.find(actor => actor.id === 'fox')!.placedBy
+  legacy()
+  assert.match((run(mira, { type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  assert.equal(turn(), 1, 'the Fox does not get its turn back')
+})

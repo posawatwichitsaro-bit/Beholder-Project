@@ -12,7 +12,7 @@ import type { MarkLook } from './pixiBoard.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
 import { Crosshair, Grid3x3, Maximize, Minus, MousePointer2, MoreHorizontal, Plus, Ruler } from 'lucide-react'
-import { damageKinds, sizes } from '../../../shared/model.ts'
+import { controlsActor, damageKinds, sizes } from '../../../shared/model.ts'
 import { areaContains, areaOutline, sizedArea, validArea } from '../../../shared/area.ts'
 import type { Area, AreaKind, AreaOutline } from '../../../shared/area.ts'
 import { tokenColor, tokenInitials } from './tokenAppearance.ts'
@@ -797,7 +797,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   // 0.14: a token carrying a lit Bullseye Lantern can be turned 45° at a time (moving also turns it).
   const lanternActions = (token?: Token): Action[] => {
     const sheet = token && room.actors.find(actor => actor.id === token.actorId)
-    if (!token || !sheet || !command || !(dm || sheet.ownerId === room.me.id) || !visionOf(sheet).light?.cone) return []
+    if (!token || !sheet || !command || !(dm || controlsActor(sheet, room.me.id)) || !visionOf(sheet).light?.cone) return []
     const turn = (step: number) => void command({ type: 'face', tokenId: token.id, facing: (((token.facing ?? 0) + step) % 360 + 360) % 360 })
     const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗']
     const now = arrows[Math.round((token.facing ?? 0) / 45) % 8]
@@ -852,7 +852,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     command && void command({ type: 'setLayer', layer, ...(tokenIds.length ? { tokenIds } : {}), ...(objectIds.length ? { objectIds } : {}) })
   useEffect(() => { setConditionsOpen(false); setAcOpen(false) }, [selected])
   // 0.20: the owner (or the DM) changes AC for a while from the wheel.
-  const canAc = Boolean(command && barSheet && (dm || barSheet.ownerId === room.me.id))
+  const canAc = Boolean(command && barSheet && (dm || controlsActor(barSheet, room.me.id)))
   // 0.20: hovering a token with the mouse shows its card; the card stays while the pointer is on it.
   const [hover, setHover] = useState<{ tokenId: string; at: Point }>()
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -884,7 +884,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     return () => window.removeEventListener('keydown', close)
   }, [])
   const hoverToken = hover && !menu && !draft ? scene.tokens.find(token => token.id === hover.tokenId) : undefined
-  const canCondition = Boolean(command && barSheet && (dm || barSheet.ownerId === room.me.id))
+  const canCondition = Boolean(command && barSheet && (dm || controlsActor(barSheet, room.me.id)))
   function toggleCondition(name: string) {
     if (!barSheet || !command) return
     const list = parseConditions(barSheet.conditions)
@@ -1073,7 +1073,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
           }}><input name="hp" aria-label={'ปรับ HP ของ ' + barActor.name} placeholder="±HP" inputMode="numeric" title="ใส่ 8 เพื่อรักษา หรือ -15 เพื่อลด HP แล้วกด Enter" /></form>}
         </>}
         extra={<>
-          {barSheet && (dm || barSheet.ownerId === room.me.id) && <TurnChips actor={barSheet} scene={scene} command={command} />}
+          {barSheet && (dm || controlsActor(barSheet, room.me.id)) && <TurnChips actor={barSheet} scene={scene} command={command} />}
           {canAc && acOpen && barSheet && command && <AcControl actor={barSheet} command={command} />}
           {canShape && shapeOpen && barPiece && <TransformControls key={barPiece.id} kind={selectedToken ? 'token' : 'object'}
             feet={selectedToken ? { width: selectedToken.size ?? span(selectedToken) * 5, height: selectedToken.size ?? span(selectedToken) * 5 } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) }}
@@ -1101,7 +1101,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       const sheet = room.actors.find(actor => actor.id === hoverToken.actorId)
       const at = pixel({ x: hoverToken.x + span(hoverToken), y: hoverToken.y })
       return <TokenCard view={view} sheet={sheet} at={{ x: Math.min(at.x + 8, size.x - 270), y: Math.max(8, Math.min(at.y, size.y - 280)) }}
-        command={command && sheet && (dm || sheet.ownerId === room.me.id) ? command : undefined}
+        command={command && sheet && (dm || controlsActor(sheet, room.me.id)) ? command : undefined}
         enter={() => { onCard.current = true; clearTimeout(hoverTimer.current) }} leave={() => { onCard.current = false; setHover(undefined) }} />
     })()}
     <div className="scale">1 ช่อง · 5 ฟุต</div>

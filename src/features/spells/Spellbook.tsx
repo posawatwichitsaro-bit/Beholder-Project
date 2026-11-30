@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Sparkles, Trash2 } from 'lucide-react'
 import type { Actor, KnownSpell, Scene, Snapshot } from '../../../shared/model.ts'
+import { controlsActor } from '../../../shared/model.ts'
 import { parseSlots } from '../../../shared/conditions.ts'
 import { characterLevel } from '../../../shared/progression.ts'
 import { areaFor, scaledDice, scalesCleanly, spellLimits, spellsInText } from '../../../shared/spells.ts'
@@ -29,7 +30,7 @@ export function Spellbook({ actor, room, scene, send, targets, targetId, drawAre
   const [picking, setPicking] = useState(false)
   const [open, setOpen] = useState<string>()
   const [casting, setCasting] = useState<string>()
-  const canEdit = room.me.role === 'dm' || actor.ownerId === room.me.id
+  const canEdit = room.me.role === 'dm' || controlsActor(actor, room.me.id)
   const book = actor.spellbook ?? []
   if (error) return <p role="alert">{error} <button type="button" onClick={retry}>ลองอีกครั้ง</button></p>
   if (!spells) return <p className="sheet-note">กำลังเปิดคลังเวท…</p>

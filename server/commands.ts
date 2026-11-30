@@ -1,6 +1,6 @@
 import { hiddenCreatures, isLayer, isLocked, sceneForPlayer } from '../shared/layers.ts'
 import type { Layer, LayerSettings } from '../shared/layers.ts'
-import { abilities, blankSheet, damageKinds, nextLivingTurn, noteLimit, objectOwner, sizes } from '../shared/model.ts'
+import { abilities, blankSheet, damageKinds, nextLivingTurn, noteLimit, objectOwner, sizes, controlsActor } from '../shared/model.ts'
 import type { Actor, DamageKind, InventoryItem, LootSkill, Member, ObjectDefinition, Roll, Room, Scene, SceneObject, Sheet, Snapshot, Token, TokenRole } from '../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../shared/area.ts'
 import type { Area } from '../shared/area.ts'
@@ -136,6 +136,7 @@ function copyScene(room: Room, source: Scene, name: string) {
     tokens: source.tokens.map(token => {
       const actor = get(room.actors, token.actorId)
       let actorId = actor.id
+      // Monsters and Temp creatures are copied with the scene; a Temp copy keeps its placedBy, so the same player runs it (0.27).
       if (actor.kind === 'monster' || actor.temp) {
         const duplicate = structuredClone(actor)
         duplicate.id = actorId = id()
@@ -374,7 +375,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
     if (!vision) continue
     if (!vision.enabled) { view.vision = { enabled: false, ambient: vision.ambient }; continue }
     const seen = playerView(view, room.actors, me.id)
-    const owned = (actorId: string) => room.actors.some(actor => actor.id === actorId && (actor.ownerId === me.id || actor.temp))
+    const owned = (actorId: string) => room.actors.some(actor => actor.id === actorId && controlsActor(actor, me.id))
     view.tokens = view.tokens.filter(token => {
       const actor = room.actors.find(item => item.id === token.actorId)
       return owned(token.actorId) || (actor && tokenSeen(token, sizes[actor.size], seen.visible))
@@ -385,7 +386,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
   }
   // Opportunity Attack cards go only to whoever controls the creature that may strike.
   if (!dm) for (const view of scenes) if (view.combat?.prompts) {
-    view.combat = { ...view.combat, prompts: view.combat.prompts.filter(prompt => room.actors.some(actor => actor.id === prompt.attackerId && (actor.ownerId === me.id || actor.temp))) }
+    view.combat = { ...view.combat, prompts: view.combat.prompts.filter(prompt => room.actors.some(actor => actor.id === prompt.attackerId && controlsActor(actor, me.id))) }
   }
   // Creatures in a fight here stay listed (the turn order) even when unseen; the board still leaves them out.
   const visible = new Set(scenes.flatMap(scene => [...scene.tokens.map(token => token.actorId), ...(scene.combat?.order.map(entry => entry.actorId) ?? [])]))
@@ -393,7 +394,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
   for (const actorId of layerHidden) visible.delete(actorId)
   // Invisible creatures leave the map for other players: no token, so no position. They still show in the turn order.
   if (!dm) {
-    const unseen = new Set(room.actors.filter(actor => actor.ownerId !== me.id && !actor.temp && hasCondition(actor, 'Invisible')).map(actor => actor.id))
+    const unseen = new Set(room.actors.filter(actor => !controlsActor(actor, me.id) && hasCondition(actor, 'Invisible')).map(actor => actor.id))
     if (unseen.size) for (const scene of scenes) scene.tokens = scene.tokens.filter(token => !unseen.has(token.actorId))
   }
   const active = scenes.find(scene => scene.id === room.activeSceneId)
@@ -409,11 +410,11 @@ export function snapshot(room: Room, me: Member): Snapshot {
   return {
     id: room.id, name: room.name, revision: room.revision, me: publicMember(me), members: room.members.map(publicMember),
     activeSceneId: room.activeSceneId, scenes, invite: dm ? room.invite : undefined, dmInvite: dm ? room.dmInvite : undefined,
-    actors: room.actors.filter(actor => dm || actor.ownerId === me.id || (actor.temp && visible.has(actor.id)))
+    actors: room.actors.filter(actor => dm || actor.ownerId === me.id || (controlsActor(actor, me.id) && visible.has(actor.id)))
       .map(({ dmNotes, ...actor }) => ({ ...actor, ...(dm && dmNotes ? { dmNotes } : {}), portrait: actor.portrait ?? monsterPortrait(actor.monsterReference?.id), effects: visibleEffects(actor.effects, dm) })),
-    publicActors: room.actors.filter(actor => dm || visible.has(actor.id)).map(({ id, name, kind, size, portrait, monsterReference, hp, maxHp, tempHp, life, lootResult, conditions, effects, ac, ownerId }) => {
-      // 0.20: everyone sees player characters' AC; a monster's AC only the DM (and its controller).
-      const showAc = dm || kind === 'pc' || ownerId === me.id
+    publicActors: room.actors.filter(actor => dm || visible.has(actor.id)).map(({ id, name, kind, size, portrait, monsterReference, hp, maxHp, tempHp, life, lootResult, conditions, effects, ac, ownerId, temp, placedBy }) => {
+      // 0.20: everyone sees player characters' AC; a monster's (and, 0.27, any Temp creature's) only the DM and its controller.
+      const showAc = dm || (kind === 'pc' && !temp) || controlsActor({ ownerId, temp, placedBy }, me.id)
       return { id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), hp, maxHp, tempHp, lootResult, conditions,
         effects: showAc ? visibleEffects(effects, dm) : withoutAc(visibleEffects(effects, dm)), lootable: kind === 'monster' && life === 'dead', ...(showAc ? { ac } : {}) }
     }),
@@ -496,6 +497,7 @@ function pasteBoardSelection(target: Scene, room: Room, member: Member, command:
     actor.id = actorIds.get(actor.id)!
     actor.ownerId = ''
     actor.temp = true
+    actor.placedBy = member.id
     delete actor.templateId
     for (const item of actor.inventory ?? []) item.id = id()
     for (const effect of actor.effects ?? []) {
@@ -574,7 +576,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
   const unlocked = (where: Scene, piece: { layer?: Layer }) => { if (isLocked(where.layers, piece)) throw new Invalid('ชั้นนี้ล็อกอยู่ ปลดล็อกก่อนย้าย') }
   function owns(member: Member, actor: Actor) {
     if (member.role === 'dm' || actor.ownerId === member.id ||
-      (actor.temp && room.scenes.some(scene => scene.id === room.activeSceneId && scene.tokens.some(token => token.actorId === actor.id)))) return
+      (controlsActor(actor, member.id) && room.scenes.some(scene => scene.id === room.activeSceneId && scene.tokens.some(token => token.actorId === actor.id)))) return
     throw new Forbidden('คุณไม่ได้ควบคุมตัวนี้')
   }
   const object = (objects: SceneObject[]) => get(objects, command.objectId)
@@ -603,7 +605,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     const combat = target.combat
     const mover = room.actors.find(item => item.id === moverId)
     if (!combat || !mover || !combat.order.some(entry => entry.actorId === moverId)) return
-    const controls = member.role === 'dm' ? mover.kind === 'monster' || mover.ownerId === member.id || mover.temp : mover.ownerId === member.id || mover.temp
+    const controls = member.role === 'dm' ? mover.kind === 'monster' || mover.ownerId === member.id || mover.temp : controlsActor(mover, member.id)
     if (!controls || combat.uses?.[moverId]?.disengaged) return
     const side = (creature: Actor) => creature.kind === 'monster' ? 'foe' : 'party'
     const size = (creature: Actor) => sizes[creature.size]
@@ -1017,7 +1019,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
     case 'place': {
       const target = board()
       if (command.templateId) requireDM(member)
-      // A player's monster from the Manual is a temp token: it belongs to the scene, and anyone there can run it.
+      // A player's monster from the Manual is a temp token on this scene; since 0.27 only its placer (and the DM) runs it.
       const playerMonster = member.role !== 'dm' && command.kind === 'monster' && command.sheet !== undefined
       if (command.kind === 'monster' && !playerMonster) requireDM(member)
       if ([command.templateId, command.actorId, command.sheet].filter(value => value !== undefined).length !== 1) throw new Invalid('เลือกชีตสำหรับวาง Token')
@@ -1029,7 +1031,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       owns(member, creature)
       if (creature.temp) throw new Invalid('Temp Token ผูกกับฉากที่วางไว้')
       if (creature.kind === 'monster' && !playerMonster) requireDM(member)
-      if (playerMonster) Object.assign(creature, { ownerId: '', temp: true as const })
+      if (playerMonster) Object.assign(creature, { ownerId: '', temp: true as const, placedBy: member.id })
       if (target.tokens.some(token => token.actorId === creature.id)) throw new Invalid('มี Token ของตัวนี้ในฉากแล้ว')
       const tokens = withTokenRoles(target, room.actors)
       const hasMain = tokens.some(token => token.role === 'character' && room.actors.some(actor => actor.id === token.actorId && actor.ownerId === creature.ownerId))
@@ -1471,7 +1473,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const combat = target.combat
       if (!combat) throw new Invalid('ยังไม่ได้เริ่มการต่อสู้')
       const currentActor = get(room.actors, combat.order[combat.turn].actorId)
-      if (member.role !== 'dm' && ((!currentActor.temp && currentActor.ownerId !== member.id) || command.actorId !== currentActor.id)) throw new Forbidden('ยังไม่ถึงเทิร์นของคุณ')
+      if (member.role !== 'dm' && (!controlsActor(currentActor, member.id) || command.actorId !== currentActor.id)) throw new Forbidden('ยังไม่ถึงเทิร์นของคุณ')
       advanceTurn(target, combat)
       return {}
     }
