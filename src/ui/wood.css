@@ -84,3 +84,91 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .lobby .lobby-form input { background-color: var(--bh-field); color: var(--bh-field-ink); border-color: var(--bh-field-line); }
 /* The empty-board card is a carved sign. */
 .empty .bh-empty { background: var(--bh-wood); border: 1px solid var(--bh-brass); box-shadow: var(--bh-wood-bevel), 0 10px 30px #000a; }
+
+/* ---------- 3. 0.26 Guild cartographer HUD: initiative rail, board tools, your-turn banner ---------- */
+/* The initiative rail hangs from the top bar: a low walnut rail of brass-rimmed coins. */
+.table .initiative-bar {
+  top: 0; padding: 6px 16px 8px; gap: 10px;
+  background: var(--bh-wood);
+  border: 1px solid #6b4a2a; border-top: 0; border-radius: 0 0 14px 14px;
+  box-shadow: var(--bh-wood-bevel), 0 6px 16px #0009;
+}
+.table .initiative-emblem { border-right-color: #c9a46659; padding-right: 12px; }
+.table .initiative-round { font: 700 18px var(--bh-font-heading); color: #e9c37a; }
+.table .initiative-bar ol { gap: 10px; }
+.table .initiative-entry { width: 62px; gap: 2px; }
+.table .initiative-tag { height: 15px; font-size: 11px; color: #cdb99a; }
+.table .initiative-portrait {
+  width: 44px; height: 44px;
+  /* Brass coin rim outside, the side colour (ally / foe) as the inner ring. */
+  box-shadow: 0 0 0 2px #6e5130, 0 0 0 3px #c9a466, 0 2px 5px #000a;
+}
+.table .initiative-entry .bh-meter { width: 48px; }
+.table .initiative-name { font-size: 11.5px; color: #e8d9bf; }
+.table .initiative-score { font: 600 12px var(--bh-font-display); color: #cdb99a; }
+.table .initiative-score::before { content: 'Init '; font-weight: 500; }
+/* The creature in play: a bigger coin with a glowing gold rim and a gold "กำลังเล่น" plaque (shape and words, not colour alone). */
+.table .initiative-entry[aria-current=step] { width: 74px; }
+.table .initiative-entry[aria-current=step] .initiative-portrait {
+  width: 56px; height: 56px; animation: gold-ring 1.8s ease-in-out infinite;
+}
+.table .initiative-entry[aria-current=step] .initiative-tag {
+  padding: 0 7px; border-radius: 999px; line-height: 15px; color: #2a1a0e; font-weight: 700;
+  background: linear-gradient(180deg, #f1d49a, #c9a466);
+}
+.table .initiative-entry[aria-current=step] .initiative-name { color: #fbefd8; font-weight: 700; }
+.table .initiative-entry:focus-visible { outline: 2px dashed #f0cf8a; outline-offset: 2px; }
+@keyframes gold-ring {
+  0%, 100% { box-shadow: 0 0 0 2px #8a6532, 0 0 0 4px #e9c37a, 0 0 12px #f0cf8a73; }
+  50% { box-shadow: 0 0 0 2px #8a6532, 0 0 0 4px #f7dc9c, 0 0 22px #f0cf8ab3; }
+}
+.table .initiative-step { background: var(--bh-wood-light); border: 1px solid #9c7744; }
+.table .turn-banner { top: 132px; }
+
+/* Board tools: a narrow walnut column on the left edge of the map, icons only (names in the tooltip). */
+.table .board-tools,
+.table:has(> .hud-dock:not([hidden])) .board-tools {
+  left: 12px; right: auto; top: 12px; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px;
+  border: 1px solid #6b4a2a; border-radius: 12px;
+  background: var(--bh-wood-grain), linear-gradient(90deg, #3a2618, #2a1b11);
+}
+.table .board-tools button { justify-content: center; min-width: 40px; min-height: 40px; padding: 0; border-radius: 8px; color: #e8d3ae; }
+.table .board-tools .board-tool-label { display: none; }
+.table .board-tools button[aria-pressed=true] { background: #c9a46638; border-color: #c9a466; color: #f3dcab; }
+.table .board-tools button:focus-visible { outline: 2px dashed #f0cf8a; outline-offset: 2px; }
+.table .board-tools .board-zoom { min-width: 40px; font-size: 11px; }
+.table .board-tools .board-tools-sep { width: auto; height: 1px; margin: 2px 4px; background: #c9a46659; }
+.table .board-tools .move-handle { width: auto; height: 18px; min-height: 0; rotate: 90deg; }
+.table .board-tools .layer-bar { display: flex; }
+.table .board-tools .layer-bar > button { flex: 1; }
+.table .board-tools .layer-panel { top: 0; left: calc(100% + 10px); }
+.in-combat .board-tools { top: 12px; }
+
+/* Your turn: crimson leather edged in brass, a gold star and a brass End Turn button. */
+.table .turn-banner {
+  gap: 10px; padding: 7px 10px 7px 14px; border-radius: 10px;
+  background: linear-gradient(180deg, #8e3434, #6c2424); border: 1px solid #c9a466;
+  box-shadow: 0 4px 12px #0009, inset 0 1px 0 #ffd9a833;
+}
+.turn-banner-star { color: #f0cf8a; flex: none; }
+.table .turn-banner-text { margin-right: 4px; }
+.table .turn-banner button.turn-banner-end {
+  height: 34px; padding: 0 16px; border: 0; border-radius: 7px; color: #2a1a0e;
+  font: 700 14px var(--bh-font-heading);
+  background: linear-gradient(180deg, #c9a466, #9c7744 45%, #7d5c31);
+  box-shadow: inset 0 1px 0 #fff0c88c, inset 0 -1px 0 #00000059, 0 1px 2px #0009;
+}
+.table .turn-banner button.turn-banner-end:hover { background: linear-gradient(180deg, #dcb978, #ad8650 45%, #8a6738); }
+.table .turn-banner button:focus-visible { outline: 2px dashed #f0cf8a; outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  .table .initiative-bar { top: 0; padding: 4px 8px 6px; }
+  .table .initiative-entry { width: 54px; }
+  .table .initiative-portrait { width: 38px; height: 38px; }
+  .table .initiative-entry[aria-current=step] { width: 62px; }
+  .table .initiative-entry[aria-current=step] .initiative-portrait { width: 46px; height: 46px; }
+  .table .turn-banner { top: 112px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); }
+  .table .board-tools, .table:has(> .hud-dock:not([hidden])) .board-tools { left: 8px; right: auto; }
+  .in-combat .board-tools { top: 178px; }
+}
+@media (prefers-reduced-motion: reduce) { .table .initiative-entry[aria-current=step] .initiative-portrait { animation: none; } }
