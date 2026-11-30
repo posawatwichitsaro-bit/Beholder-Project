@@ -68,8 +68,12 @@ test('board clipboard respects ownership and visibility, and pastes independent 
   assert.equal(copyBoardSelection(other.room, other.player, {
     sceneId: other.scene.id, tokenIds: [tempCompanion.id], objectIds: [tempChest.id]
   }).pieces.length, 2)
-  assert.equal(snapshot(other.room, other.player).actors.find(actor => actor.id === cloned.id)?.effects?.length, 1)
-  applyCommand(other.room, other.player, { type: 'move', sceneId: other.scene.id, tokenId: tempCompanion.id, x: 9, y: 9 })
+  // 0.27: the DM pasted it, so it is the DM's to run: the player gets no sheet and cannot move it.
+  assert.equal(cloned.placedBy, other.dm.id)
+  assert.ok(snapshot(other.room, other.dm).actors.find(actor => actor.id === cloned.id)?.effects?.length)
+  assert.equal(snapshot(other.room, other.player).actors.find(actor => actor.id === cloned.id), undefined)
+  assert.throws(() => applyCommand(other.room, other.player, { type: 'move', sceneId: other.scene.id, tokenId: tempCompanion.id, x: 9, y: 9 }), /ควบคุม/)
+  applyCommand(other.room, other.dm, { type: 'move', sceneId: other.scene.id, tokenId: tempCompanion.id, x: 9, y: 9 })
   assert.equal(tempCompanion.x, 9)
   assert.throws(() => applyCommand(other.room, other.player, { type: 'removeToken', sceneId: other.scene.id, tokenId: tempCompanion.id }), /DM/)
 })
@@ -355,12 +359,13 @@ test('0.07: anyone sets catalog items on the map as temp items, drops bag items 
   assert.deepEqual(actor.inventory!.map(item => item.name), ['Coin'])
 })
 
-test('0.07: a player places a Manual monster as a temp token anyone in the scene can run', () => {
+test('0.07 (0.27): a player places a Manual monster as a temp token that they run', () => {
   const { dm, player, scene, room } = table()
   applyCommand(room, player, { type: 'place', sceneId: scene.id, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Wolf', hp: 11, maxHp: 11 }, x: 4, y: 4 })
   const wolf = room.actors.find(actor => actor.name === 'Wolf')!
   assert.equal(wolf.temp, true)
   assert.equal(wolf.ownerId, '')
+  assert.equal(wolf.placedBy, player.id)
   assert.match(room.log!.at(-1)!.text, /Player วาง Wolf/)
   const token = scene.tokens.find(entry => entry.actorId === wolf.id)!
   applyCommand(room, player, { type: 'move', sceneId: scene.id, tokenId: token.id, x: 5, y: 4 })
@@ -368,4 +373,53 @@ test('0.07: a player places a Manual monster as a temp token anyone in the scene
   assert.throws(() => applyCommand(room, player, { type: 'place', sceneId: scene.id, templateId: 'none' }), /DM/)
   applyCommand(room, dm, { type: 'removeToken', sceneId: scene.id, tokenId: token.id })
   assert(!room.actors.some(actor => actor.id === wolf.id), 'removing a temp token removes its creature')
+})
+
+test('0.27: a Temp creature sheet and controls belong to whoever placed it (and the DM); others see only its public face', () => {
+  const { dm, player, scene, room } = table()
+  const other: Member = { id: 'p2', name: 'Other', role: 'player' }
+  const ranger: Actor = { ...blankSheet(), id: 'ranger', ownerId: other.id, name: 'Ranger' }
+  room.members.push(other)
+  room.actors.push(ranger)
+  scene.tokens.push({ id: 't4', actorId: ranger.id, x: 6, y: 6 })
+  applyCommand(room, player, { type: 'place', sceneId: scene.id, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Wolf', hp: 11, maxHp: 11, ac: 13 }, x: 4, y: 4 })
+  // A Temp creature from before 0.27 carries no placedBy: only the DM runs it.
+  const old: Actor = { ...blankSheet('monster'), id: 'old', ownerId: '', temp: true, name: 'Old Bat' }
+  room.actors.push(old)
+  scene.tokens.push({ id: 't5', actorId: old.id, x: 8, y: 8 })
+  // The rules hold on what was saved (jsonb reorders keys).
+  const saved: Room = JSON.parse(JSON.stringify(room, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).reverse()) : value))
+  const wolf = saved.actors.find(actor => actor.name === 'Wolf')!
+  const wolfToken = saved.scenes[0].tokens.find(token => token.actorId === wolf.id)!
+  const sheetOf = (member: Member, actorId: string) => snapshot(saved, member).actors.some(actor => actor.id === actorId)
+  const face = (member: Member, actorId: string) => snapshot(saved, member).publicActors.find(actor => actor.id === actorId)
+
+  // Full sheets: the placer and the DM; the other player gets the public face only (no AC), like a DM monster.
+  assert.deepEqual([sheetOf(player, wolf.id), sheetOf(other, wolf.id), sheetOf(dm, wolf.id)], [true, false, true])
+  assert.equal(face(player, wolf.id)!.ac, 13)
+  assert.equal(face(other, wolf.id)!.ac, undefined)
+  assert.equal(face(other, wolf.id)!.name, 'Wolf')
+  assert.ok(snapshot(saved, other).scenes[0].tokens.some(token => token.id === wolfToken.id), 'the other player still sees the token')
+  // Characters and companions stay with their owners; DM monsters with the DM.
+  assert.deepEqual([sheetOf(player, 'scout'), sheetOf(player, 'mage'), sheetOf(player, 'ranger'), sheetOf(player, 'goblin')], [true, true, false, false])
+  assert.deepEqual([sheetOf(other, 'scout'), sheetOf(other, 'ranger')], [false, true])
+  assert.deepEqual([sheetOf(player, old.id), sheetOf(other, old.id), sheetOf(dm, old.id)], [false, false, true])
+
+  // Moving: the placer and the DM; not the other player; nobody but the DM moves the old Temp creature.
+  applyCommand(saved, player, { type: 'move', sceneId: scene.id, tokenId: wolfToken.id, x: 5, y: 4 })
+  assert.throws(() => applyCommand(saved, other, { type: 'move', sceneId: scene.id, tokenId: wolfToken.id, x: 5, y: 5 }), /ควบคุม/)
+  applyCommand(saved, dm, { type: 'move', sceneId: scene.id, tokenId: wolfToken.id, x: 5, y: 5 })
+  assert.throws(() => applyCommand(saved, player, { type: 'move', sceneId: scene.id, tokenId: 't5', x: 9, y: 8 }), /ควบคุม/)
+
+  // Combat: on the Wolf's turn only its placer (or the DM) ends it; the other player still targets it.
+  applyCommand(saved, dm, { type: 'combat', sceneId: scene.id, participants: [wolf.id, 'ranger'] })
+  const combat = saved.scenes[0].combat!
+  while (combat.order[combat.turn].actorId !== wolf.id) applyCommand(saved, dm, { type: 'next', sceneId: scene.id })
+  assert.throws(() => applyCommand(saved, other, { type: 'endTurn', sceneId: scene.id, actorId: wolf.id }), /เทิร์น/)
+  applyCommand(saved, player, { type: 'endTurn', sceneId: scene.id, actorId: wolf.id })
+  const rolls = saved.rolls.length
+  applyCommand(saved, other, { type: 'sheetRoll', rollType: 'attack', sceneId: scene.id, actorId: 'ranger', targetId: wolf.id })
+  assert.ok(saved.rolls.length > rolls, 'another player can still attack the Temp creature')
+  assert.throws(() => applyCommand(saved, other, { type: 'sheetRoll', rollType: 'attack', sceneId: scene.id, actorId: wolf.id, targetId: 'ranger' }), /ควบคุม/)
 })

@@ -111,7 +111,9 @@ export type HitDie = 'd6' | 'd8' | 'd10' | 'd12'
 /** What a Short Rest gives back: all uses, one use, or nothing (Long Rest only). */
 export type ShortRestRecovery = 'all' | 'one' | 'none'
 export type ClassResource = { name: string; max: number; used: number; short: ShortRestRecovery }
-export type Actor = Sheet & { id: string; ownerId: string; temp?: true; templateId?: string; lootResult?: LootResult }
+export type Actor = Sheet & { id: string; ownerId: string; temp?: true; templateId?: string; lootResult?: LootResult
+  /** 0.27: who put a Temp creature on the map; only they (and the DM) run it and see its sheet. */
+  placedBy?: string }
 export type Template = { id: string; sheet: Sheet }
 export type Library = { name: string; sheets: Template[]; objects: SavedObject[] }
 export type MapAsset = { id: string; mime: string }
@@ -297,4 +299,13 @@ export type MusicTrack = { id: string; name: string; mime: string }
 export type RoomMusic = {
   tracks: MusicTrack[]
   playing?: { trackId: string; startedAt: number; loop: boolean }
+}
+
+/**
+ * 0.27: whether a member (not the DM, who controls everything) runs this creature and gets its full sheet:
+ * their own characters and companions, and Temp creatures they placed. Temp creatures from before 0.27
+ * (no `placedBy`) are the DM's alone.
+ */
+export function controlsActor(actor: Pick<Actor, 'ownerId' | 'temp' | 'placedBy'>, memberId: string) {
+  return Boolean(memberId) && (actor.ownerId === memberId || (actor.temp === true && actor.placedBy === memberId))
 }

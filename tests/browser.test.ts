@@ -2199,6 +2199,47 @@ test('0.15–0.16: the DM builds and places an encounter, a player buys from a s
   await mira.getByRole('dialog', { name: 'DM กำลังนำเสนอ · Sword Coast' }).waitFor({ state: 'detached' })
 })
 
+test('0.27: only the player who placed a Temp monster opens its sheet; another player sees no เปิดชีต', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.27 temp', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Den', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  const seats: Page[] = []
+  for (const name of ['Mira', 'Oren']) {
+    const page = await seat(browser, { viewport: { width: 1280, height: 800 } })
+    assert.equal((await page.request.post(base + '/api/join', { data: { invite: room.invite, name, role: 'player' } })).status(), 200)
+    seats.push(page)
+  }
+  const [mira, oren] = seats
+  await command(mira, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Wolf', hp: 11, maxHp: 11, ac: 13 }, x: 5, y: 4 })
+  const wolf = (await state()).scenes[0].tokens[0]
+  for (const [page, sees] of [[mira, true], [oren, false]] as const) {
+    await page.goto(base + '/room/' + room.id)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    // Screen = camera + (cell + ½) × 48 × zoom (scene origin 0).
+    const canvas = page.locator(boardCanvas)
+    const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
+    const zoom = Number(await canvas.getAttribute('data-zoom'))
+    const at = { x: cx + (wolf.x + .5) * 48 * zoom, y: cy + (wolf.y + .5) * 48 * zoom }
+    await page.locator(boardCanvas).click({ position: at, button: 'right' })
+    const menu = page.locator('.context-popover')
+    await menu.waitFor()
+    assert.equal(await menu.getByRole('button', exact('เปิดชีต')).count(), sees ? 1 : 0, (sees ? 'Mira' : 'Oren') + ' and เปิดชีต')
+    // The snapshot agrees: no full sheet (and no AC) for the player who did not place it.
+    const view = await (await page.request.get(path)).json() as Snapshot
+    assert.equal(view.actors.some(actor => actor.id === wolf.actorId), sees)
+    assert.equal(view.publicActors.find(actor => actor.id === wolf.actorId)?.ac, sees ? 13 : undefined)
+  }
+})
+
 async function openPanel(page: Page, name: string) {
   const menu = page.getByRole('button', exact('เมนูโต๊ะ'))
   if (await menu.getAttribute('aria-expanded') === 'false') await menu.click()
