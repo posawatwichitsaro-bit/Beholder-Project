@@ -5,7 +5,7 @@ import type { LibrarySection } from '../library/PersonalLibrary.tsx'
 import { StoragePanel } from '../account/StoragePanel.tsx'
 import { useEffect, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { blankSheet, sizes, objectDefinition, objectLabels, objectOwner, tokenRoleLabels } from '../../../shared/model.ts'
+import { blankSheet, controlsActor, sizes, objectDefinition, objectLabels, objectOwner, tokenRoleLabels } from '../../../shared/model.ts'
 import type { Actor, InventoryItem, ObjectDefinition, Roll, Scene, Sheet, Snapshot, Template, TokenRole } from '../../../shared/model.ts'
 import type { Area, AreaKind } from '../../../shared/area.ts'
 import { AccountPanel } from '../account/AccountPanel.tsx'
@@ -120,7 +120,15 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [libraryDraft, setLibraryDraft] = useState<Sheet>()
   const [objectDraft, setObjectDraft] = useState<ObjectDefinition>()
   const [librarySection, setLibrarySection] = useState<LibrarySection>('sheets')
-  const [hpTarget, setHpTarget] = useState<string>()
+  /** 0.28: whose HP is being adjusted, and where the pointer was (the box opens beside it). */
+  const [hpTarget, setHpTargetState] = useState<{ actorId: string; x: number; y: number }>()
+  const lastPointer = useRef({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
+  useEffect(() => {
+    const remember = (event: PointerEvent) => { lastPointer.current = { x: event.clientX, y: event.clientY } }
+    window.addEventListener('pointerdown', remember, true)
+    return () => window.removeEventListener('pointerdown', remember, true)
+  }, [])
+  const setHpTarget = (actorId: string | undefined) => setHpTargetState(actorId ? { actorId, ...lastPointer.current } : undefined)
   const [conditionTarget, setConditionTarget] = useState<string>()
   const [objectImport, setObjectImport] = useState<{ sceneId: string; point: Point }>()
   const [objectTarget, setObjectTarget] = useState<string>()
@@ -171,7 +179,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const mainToken = !dm ? scene?.tokens.find(token => token.role === 'character' && room.actors.some(actor => actor.id === token.actorId)) : undefined
   const editingScene = typeof modal === 'object' ? room.scenes.find(item => item.id === modal.sceneId) : undefined
   const actor = room.actors.find(item => item.id === selected)
-  const hpActor = room.actors.find(item => item.id === hpTarget)
+  const hpActor = room.actors.find(item => item.id === hpTarget?.actorId)
   const conditionCreature = room.publicActors.find(item => item.id === conditionTarget)
   const sceneObject = scene?.objects?.find(item => item.id === objectTarget)
   const lootMonster = room.publicActors.find(item => item.id === lootTarget && item.lootable && scene?.tokens.some(token => token.actorId === item.id))
@@ -669,11 +677,11 @@ export function Table({ account, changeAccount }: AccountProps) {
         else { setAttackTarget(targetId); void commandHere({ type: 'sheetRoll', rollType: 'attack', actorId: attackerId, targetId }) }
       }} scene={scene} room={room} selected={boardSelected} targetId={combatOpen ? combatTarget : attackTarget || undefined}
         mainTokenId={mainTokenId}
-        quickHp={dm ? async (actorId, text) => {
+        quickHp={async (actorId, text) => {
           const change = readHpChange(text)
           if (!change) { setError('ใส่ตัวเลข เช่น 8 เพื่อรักษา หรือ -15 เพื่อลด HP'); return false }
           return commandHere({ type: 'adjustHp', actorId, ...change })
-        } : undefined}
+        }}
         calibrate={calibratingScene ? rect => setCalibrating({ sceneId: calibratingScene.id, rect }) : undefined}
         gridOverride={calibratingScene ? gridPreview : undefined}
         focus={cameraFocus} areaKind={spellArea?.kind ?? (combatOpen ? areaKind : undefined)} preview={!spellArea && combatOpen ? areaPreview : undefined}
@@ -753,10 +761,12 @@ export function Table({ account, changeAccount }: AccountProps) {
               label: token.role === 'character' ? 'ตั้งเป็น Companion Token' : 'ตั้งเป็น Character Token',
               run: () => void commandHere({ type: 'tokenRole', tokenId: token.id, role: token.role === 'character' ? 'companion' : 'character' })
             }] : []),
+            // 0.28: players adjust their own Character's and Companion's HP too (the DM: anyone's).
+            ...(dm || (accessible && accessible.kind === 'pc' && accessible.life !== 'dead' && controlsActor(accessible, room.me.id))
+              ? [{ label: 'ปรับ HP', run: () => setHpTarget(token.actorId) }] : []),
             ...(dm ? [
               // 0.18: the DM brings the dead back by healing them (the HP dialog, heal mode).
               ...(accessible?.life === 'dead' ? [{ label: 'ชุบชีวิต', run: () => setHpTarget(token.actorId) }] : []),
-              { label: 'ปรับ HP', run: () => setHpTarget(token.actorId) },
               { label: 'นำ Token ออกจากฉาก', disabled: combat?.order.some(entry => entry.actorId === token.actorId),
                 run: () => void commandHere({ type: 'removeToken', tokenId: token.id }) }
             ] : []),
@@ -861,27 +871,16 @@ export function Table({ account, changeAccount }: AccountProps) {
     {lootMonster && <LootDialog key={lootMonster.id} monster={lootMonster} stats={room.actors.find(item => item.id === lootMonster.id)}
       characters={room.actors.filter(item => item.kind === 'pc' && item.life === 'active' && scene?.tokens.some(token => token.actorId === item.id))}
       dm={dm} sceneActive={scene?.id === room.activeSceneId} send={commandHere} close={() => setLootTarget(undefined)} />}
-    {hpActor && dm && <div className="scrim"><form className="dialog compact" onSubmit={async event => {
-      event.preventDefault()
-      const form = new FormData(event.currentTarget)
-      const text = String(form.get('amount'))
-      if (form.get('mode') === 'temp') {
-        const amount = readHpChange(text)?.amount
-        if (amount && await commandHere({ type: 'adjustHp', actorId: hpActor.id, amount, mode: 'temp' })) setHpTarget(undefined)
-        return
-      }
-      const change = readHpChange(text)
-      if (!change) { setError('ใส่ตัวเลข เช่น 8 เพื่อรักษา หรือ -15 เพื่อลด HP'); return }
-      if (await commandHere({ type: 'adjustHp', actorId: hpActor.id, ...change, damageKind: form.get('damageKind') })) setHpTarget(undefined)
-    }}>
-      <header><h2>ปรับ HP · {hpActor.name}</h2><button type="button" aria-label="ปิด" onClick={() => setHpTarget(undefined)}>×</button></header>
-      <p>HP {hpActor.hp}/{hpActor.maxHp} · Temp HP {hpActor.tempHp}</p>
-      {hpActor.life === 'dead' && <p className="hp-revive-hint">เสียชีวิตแล้ว · ใส่จำนวนบวก เช่น 8 เพื่อชุบชีวิตด้วย HP เท่านั้น</p>}
-      <label>จำนวน (ใส่ 8 = รักษา · -15 = ลด HP)<input aria-label="จำนวน" name="amount" inputMode="numeric" autoFocus required placeholder="เช่น -15 หรือ 8" /></label>
-      <label>ประเภทเมื่อเป็นความเสียหาย<DamageTypeSelect /></label>
-      <label>การปรับ<select name="mode"><option value="auto">เพิ่ม/ลด HP ตามเครื่องหมาย</option><option value="temp">ตั้ง Temporary HP</option></select></label>
-      <footer><button type="button" onClick={() => setHpTarget(undefined)}>ยกเลิก</button><button className="primary">ยืนยันการปรับ HP</button></footer>
-    </form></div>}
+    {hpActor && hpTarget && <HpPopover actor={hpActor} at={hpTarget} close={() => setHpTarget(undefined)}
+      submit={async (text, mode, damageKind) => {
+        if (mode === 'temp') {
+          const amount = readHpChange(text)?.amount
+          return Boolean(amount) && commandHere({ type: 'adjustHp', actorId: hpActor.id, amount, mode: 'temp' })
+        }
+        const change = readHpChange(text)
+        if (!change) { setError('ใส่ตัวเลข เช่น 8 เพื่อรักษา หรือ -15 เพื่อลด HP'); return false }
+        return commandHere({ type: 'adjustHp', actorId: hpActor.id, ...change, damageKind })
+      }} />}
     {wizard && <CharacterWizard close={() => setWizard(false)}
       save={async value => {
         const ok = await send({ type: 'sheet', kind: 'pc', sheet: value })
@@ -894,4 +893,51 @@ export function Table({ account, changeAccount }: AccountProps) {
       type: sheet.asTemplate ? 'template' : 'sheet', actorId: sheet.actor?.id, templateId: sheet.template?.id, kind: value.kind, sheet: value
     }).then(ok => { if (ok) { setSheet(undefined); openPanel('sheets') } })} />}
   </main>
+}
+
+/**
+ * 0.28: adjusting HP opens beside the pointer instead of over the board, so the token stays in view.
+ * Quick steps fill the amount; Enter (or the button) applies it. Esc or a click elsewhere closes it.
+ */
+function HpPopover({ actor, at, close, submit }: {
+  actor: Actor; at: { x: number; y: number }; close: () => void
+  submit: (text: string, mode: string, damageKind: string) => Promise<boolean>
+}) {
+  const [amount, setAmount] = useState('')
+  const box = useRef<HTMLFormElement>(null)
+  const width = 288
+  const left = at.x + 18 + width <= window.innerWidth - 8 ? at.x + 18 : Math.max(8, at.x - 18 - width)
+  const top = Math.min(Math.max(8, at.y - 48), window.innerHeight - 360)
+  useEffect(() => {
+    const outside = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node)) close() }
+    // Registered after the click that opened it.
+    const timer = setTimeout(() => window.addEventListener('pointerdown', outside, true))
+    return () => { clearTimeout(timer); window.removeEventListener('pointerdown', outside, true) }
+  }, [])
+  const step = (by: number) => setAmount(value => {
+    const next = (Number(value) || 0) + by
+    return next ? String(next) : ''
+  })
+  return <form ref={box} className="dialog compact hp-popover" role="dialog" aria-label={'ปรับ HP · ' + actor.name} style={{ left, top, width }}
+    onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close() } }}
+    onSubmit={async event => {
+      event.preventDefault()
+      const form = new FormData(event.currentTarget)
+      if (await submit(amount, String(form.get('mode')), String(form.get('damageKind') ?? ''))) close()
+    }}>
+    <header><h2>ปรับ HP · {actor.name}</h2><button type="button" aria-label="ปิด" onClick={close}>×</button></header>
+    <p className="hp-popover-now">HP <b>{actor.hp}/{actor.maxHp}</b>{actor.tempHp > 0 && <> · Temp {actor.tempHp}</>}</p>
+    {actor.life === 'dead' && <p className="hp-revive-hint">เสียชีวิตแล้ว · ใส่จำนวนบวก เช่น 8 เพื่อชุบชีวิตด้วย HP เท่านั้น</p>}
+    <label>จำนวน (ใส่ 8 = รักษา · -15 = ลด HP)<input aria-label="จำนวน" name="amount" value={amount} onChange={event => setAmount(event.target.value)}
+      inputMode="numeric" autoFocus required placeholder="เช่น -15 หรือ 8" /></label>
+    <div className="hp-popover-steps" role="group" aria-label="ปรับจำนวนทีละขั้น">
+      {[-10, -5, -1, 1, 5, 10].map(by => <button type="button" key={by} className={by < 0 ? 'hp-step-down' : 'hp-step-up'}
+        aria-label={(by < 0 ? 'ลด ' : 'เพิ่ม ') + Math.abs(by)} onClick={() => step(by)}>{by > 0 ? '+' + by : '−' + Math.abs(by)}</button>)}
+    </div>
+    <details className="hp-popover-more"><summary>ประเภทความเสียหาย และ Temp HP</summary>
+      <label>ประเภทเมื่อเป็นความเสียหาย<DamageTypeSelect /></label>
+      <label>การปรับ<select name="mode"><option value="auto">เพิ่ม/ลด HP ตามเครื่องหมาย</option><option value="temp">ตั้ง Temporary HP</option></select></label>
+    </details>
+    <footer><button type="button" onClick={close}>ยกเลิก</button><button className="primary">ยืนยันการปรับ HP</button></footer>
+  </form>
 }
