@@ -180,3 +180,6 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
   .table .turn-banner-text { flex: 1 1 auto; white-space: normal; }
   .in-combat .board-tools { top: 250px; }
 }
+/* The DM's current layer stays named under its icon (the one label the column keeps). */
+.table .board-tools .layer-bar > button { flex-direction: column; gap: 1px; min-height: 46px; }
+.table .board-tools .layer-bar .board-tool-label { display: block; font-size: 10px; line-height: 1; max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
