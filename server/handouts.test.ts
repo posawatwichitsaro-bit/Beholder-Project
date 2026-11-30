@@ -10,7 +10,7 @@ import { createApp } from './app.ts'
 import { migrate } from './store.ts'
 import { blankSheet } from '../shared/model.ts'
 import type { Snapshot } from '../shared/model.ts'
-import { canvaEmbed, isCanvaShortLink } from '../shared/handouts.ts'
+import { canvaAtPage, canvaEmbed, currentPage, handoutPages, isCanvaShortLink, pagesKnown } from '../shared/handouts.ts'
 
 test('Canva links: view links become embeds; edit links and other sites are refused', () => {
   assert.deepEqual(canvaEmbed('https://www.canva.com/design/DAF1abc/Xy-9z/view?utm_content=DAF1abc&utm_source=link'),
@@ -30,6 +30,20 @@ test('Canva links: view links become embeds; edit links and other sites are refu
   assert.ok(!isCanvaShortLink('http://canva.link/abc123'))
   assert.ok(!isCanvaShortLink('https://canva.link.evil.example/abc'))
   assert.ok(!isCanvaShortLink('https://canva.link/a/b'))
+})
+
+test('0.24: Canva pages: the embed opens on a page, and a Canva design counts its pages', () => {
+  const embed = 'https://www.canva.com/design/DAF1abc/Xy/view?embed'
+  assert.equal(canvaAtPage(embed, 0), embed + '#1')
+  assert.equal(canvaAtPage(embed + '#4', 2), embed + '#3')
+  const slide = { id: 's', name: 'a.png' } as never
+  assert.equal(handoutPages({ slides: [slide, slide] }), 2)
+  assert.equal(handoutPages({ canva: embed }), 200)
+  assert.equal(handoutPages({ canva: embed, canvaPages: 12, slides: [slide] }), 12)
+  assert.equal(pagesKnown({ canva: embed }), false)
+  assert.equal(pagesKnown({ canva: embed, canvaPages: 3 }), true)
+  assert.equal(currentPage({ canva: embed, canvaPages: 3 }, { page: 9 }), 2)
+  assert.equal(currentPage({ slides: [slide] }, { page: 9 }), 0)
 })
 
 test('handouts reach only their recipients, pictures included, and the DM can present one', { timeout: 30000 }, async t => {
@@ -131,6 +145,17 @@ test('handouts reach only their recipients, pictures included, and the DM can pr
   // Removing one stops presenting it; the DM's undo brings it back.
   await command({ type: 'present', handoutId: all.handoutId })
   assert.equal((await state(oren.cookie)).handouts![0].canva, 'https://www.canva.com/design/DAF1abc/Xy/view?embed')
+  // 0.24: a Canva design turns pages too (players follow by the embed's #page); a page count stops the DM at the end.
+  await command({ type: 'present', handoutId: all.handoutId, page: 7 })
+  assert.equal((await state(oren.cookie)).presenting!.page, 7, 'no page count: any page up to the limit')
+  await command({ type: 'handout', handoutId: all.handoutId, canvaPages: 5 })
+  assert.equal((await state(oren.cookie)).handouts![0].canvaPages, 5)
+  await command({ type: 'present', handoutId: all.handoutId, page: 5 }, dm, 400)
+  await command({ type: 'present', handoutId: all.handoutId, page: 4 })
+  await command({ type: 'present', handoutId: all.handoutId, page: 3 }, oren.cookie, 403)
+  await command({ type: 'handout', handoutId: all.handoutId, canvaPages: 0.5 }, dm, 400)
+  await command({ type: 'handout', handoutId: all.handoutId, canvaPages: null })
+  assert.equal((await state(dm)).handouts!.find(item => item.id === all.handoutId)!.canvaPages, undefined)
   await command({ type: 'handout', handoutId: all.handoutId, remove: true })
   assert.equal((await state(oren.cookie)).presenting, undefined)
   assert.deepEqual((await state(dm)).handouts!.map(item => item.title), ['Secret map'])

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clapperboard, Pencil, Presentation, Trash2, X, Earth } from 'lucide-react'
 import type { Snapshot } from '../../../shared/model.ts'
 import type { Handout } from '../../../shared/handouts.ts'
-import { canvaEmbed, currentPage, handoutLimits, isCanvaShortLink } from '../../../shared/handouts.ts'
+import { canvaAtPage, canvaEmbed, currentPage, handoutLimits, handoutPages, isCanvaShortLink, pagesKnown } from '../../../shared/handouts.ts'
 import { Button, Dialog, EmptyState } from '../../ui/index.ts'
 import { api, json } from '../../lib/api.ts'
 import { refreshRoom } from '../../state/connection.ts'
@@ -64,6 +64,7 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
   const [title, setTitle] = useState(handout?.title ?? '')
   const [text, setText] = useState(handout?.text ?? '')
   const [canva, setCanva] = useState(handout?.canva?.replace('?embed', '') ?? '')
+  const [canvaPages, setCanvaPages] = useState(handout?.canvaPages ? String(handout.canvaPages) : '')
   const [file, setFile] = useState<File>()
   const [slides, setSlides] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
@@ -73,7 +74,9 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
   const canvaWarning = checked && 'warning' in checked ? checked.warning : undefined
   const room_slides = handout?.slides ?? []
   const tooMany = room_slides.length + slides.length > handoutLimits.slides
-  const ready = title.trim() && !canvaProblem && !tooMany && !busy
+  const pageCount = canvaPages.trim() ? Number(canvaPages) : undefined
+  const pagesProblem = pageCount !== undefined && !(Number.isInteger(pageCount) && pageCount >= 1 && pageCount <= handoutLimits.canvaPages)
+  const ready = title.trim() && !canvaProblem && !pagesProblem && !tooMany && !busy
   /** 0.18: a canva.link short link is followed by the server to the full design link, then checked like any other. */
   async function expand(link: string) {
     try {
@@ -96,7 +99,8 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
     setBusy(true)
     let handoutId = handout?.id
     const ok = await sendCommand({
-      type: 'handout', ...(handout ? { handoutId: handout.id } : {}), title: title.trim(), text: text.trim(), canva: link
+      type: 'handout', ...(handout ? { handoutId: handout.id } : {}), title: title.trim(), text: text.trim(), canva: link,
+      canvaPages: link && pageCount !== undefined ? pageCount : null
     }, undefined, receipt => { if (typeof receipt.handoutId === 'string') handoutId = receipt.handoutId })
     if (ok && handoutId) {
       try {
@@ -135,7 +139,11 @@ function HandoutForm({ room, handout, close }: { room: Snapshot; handout?: Hando
       <label>ลิงก์ Canva (ไม่บังคับ)<input value={canva} onChange={event => setCanva(event.target.value)} onBlur={() => { if (short) void expand(canva.trim()) }} inputMode="url"
         placeholder="https://www.canva.com/design/…/view" aria-invalid={Boolean(canvaProblem)} />
         <small className={canvaProblem ? 'field-error' : canvaWarning ? 'field-warning' : 'field-hint'}>{canvaProblem || canvaWarning || (short ? 'ลิงก์สั้น canva.link จะถูกแปลงเป็นลิงก์เต็มให้'
-          : 'Canva เปลี่ยนหน้าตาม DM ไม่ได้ ใช้กับงานหน้าเดียวหรือภาพเคลื่อนไหว ถ้ามีหลายหน้าให้ใช้สไลด์')}</small></label>
+          : 'ตอนนำเสนอ DM เปลี่ยนหน้าด้วยปุ่มของ Beholder แล้วผู้เล่นเปลี่ยนตาม (กดเปลี่ยนหน้าใน Canva เองจะไม่ซิงก์)')}</small></label>
+      {canva.trim() && <label>จำนวนหน้าใน Canva (ไม่บังคับ)<input value={canvaPages} onChange={event => setCanvaPages(event.target.value)} inputMode="numeric"
+        placeholder="เช่น 12" aria-invalid={pagesProblem} />
+        <small className={pagesProblem ? 'field-error' : 'field-hint'}>{pagesProblem ? 'ใส่ 1–' + handoutLimits.canvaPages + ' หน้า'
+          : 'ใส่ไว้เพื่อให้ปุ่มหน้าถัดไปหยุดที่หน้าสุดท้าย'}</small></label>}
       <label>ภาพ (ไม่บังคับ){handout?.image && !file && <small className="field-hint"> · มีภาพอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทน</small>}
         <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="ภาพประกอบ" onChange={event => setFile(event.target.files?.[0])} /></label>
     </form>
@@ -151,7 +159,7 @@ function CutsceneBody({ room, handout, page, locked, full }: { room: Snapshot; h
   return <div className={'handout-view' + (full ? ' handout-full' : '')}>
     {slide && <img className="handout-slide" src={slideUrl(room.id, handout, slide.id)} alt={handout.title + ' · หน้า ' + (page + 1)} />}
     {handout.canva && <div className={'handout-canva' + (locked ? ' locked' : '')}>
-      <iframe src={handout.canva} title={'Canva · ' + handout.title} loading="lazy" allow="fullscreen" tabIndex={locked ? -1 : undefined} /></div>}
+      <iframe src={canvaAtPage(handout.canva, page)} title={'Canva · ' + handout.title} loading="lazy" allow="fullscreen" tabIndex={locked ? -1 : undefined} /></div>}
     {handout.canva && !locked && <p className="handout-canva-open">ภาพไม่ขึ้น? <a href={handout.canva.replace(/\?embed$/, '')} target="_blank" rel="noopener noreferrer">เปิดใน Canva</a></p>}
     {handout.image && <img className="handout-image" src={imageUrl(room.id, handout)} alt={handout.title} />}
     {handout.text && <p className="handout-text">{handout.text}</p>}
@@ -161,17 +169,18 @@ function CutsceneBody({ room, handout, page, locked, full }: { room: Snapshot; h
 /** The DM's preview of a Cutscene, with its own page buttons (players are not affected). */
 export function HandoutViewer({ room, handout, close }: { room: Snapshot; handout: Handout; close: () => void }) {
   const [page, setPage] = useState(0)
-  const pages = handout.slides?.length ?? 0
+  const pages = handoutPages(handout)
   return <Dialog title={handout.title} size="lg" onClose={close}>
     <CutsceneBody room={room} handout={handout} page={Math.min(page, Math.max(0, pages - 1))} />
-    {pages > 1 && <Pager page={page} pages={pages} turn={setPage} label="ตัวอย่าง" />}
+    {pages > 1 && <Pager page={page} pages={pages} known={pagesKnown(handout)} turn={setPage} label="ตัวอย่าง" />}
   </Dialog>
 }
 
-function Pager({ page, pages, turn, label }: { page: number; pages: number; turn: (page: number) => void; label: string }) {
+/** Page buttons; `known` false (a Canva design without a page count) shows only the page number. */
+function Pager({ page, pages, known = true, turn, label }: { page: number; pages: number; known?: boolean; turn: (page: number) => void; label: string }) {
   return <div className="cutscene-pager" role="group" aria-label={label}>
     <button aria-label="หน้าก่อน" disabled={page <= 0} onClick={() => turn(page - 1)}><ChevronLeft size={18} aria-hidden="true" /></button>
-    <span aria-live="polite">หน้า {page + 1}/{pages}</span>
+    <span aria-live="polite">หน้า {page + 1}{known ? '/' + pages : ''}</span>
     <button aria-label="หน้าถัดไป" disabled={page >= pages - 1} onClick={() => turn(page + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
   </div>
 }
@@ -187,7 +196,8 @@ export function CutsceneStage({ room, send }: { room: Snapshot; send: Send }) {
   const [closedAt, setClosedAt] = useState<number>()
   const [watching, setWatching] = useState(false)
   const page = handout ? currentPage(handout, presenting) : 0
-  const pages = handout?.slides?.length ?? 0
+  const pages = handout ? handoutPages(handout) : 0
+  const known = handout ? pagesKnown(handout) : true
   const turn = (next: number) => { if (handout && presenting && next >= 0 && next < pages) void send({ type: 'present', handoutId: handout.id, page: next }) }
   useEffect(() => {
     if (!dm || !handout || pages < 2) return
@@ -202,11 +212,11 @@ export function CutsceneStage({ room, send }: { room: Snapshot; send: Send }) {
   if (!presenting || !handout) return null
   if (dm) return <div className="cutscene-dm-bar" role="region" aria-label="กำลังนำเสนอ Cutscene">
     <Clapperboard size={16} aria-hidden="true" /><b>กำลังนำเสนอ · {handout.title}</b>
-    {pages > 1 && <Pager page={page} pages={pages} turn={turn} label="หน้าที่ผู้เล่นเห็น" />}
+    {pages > 1 && <Pager page={page} pages={pages} known={known} turn={turn} label="หน้าที่ผู้เล่นเห็น" />}
     <button onClick={() => setWatching(true)}>ดูแบบผู้เล่น</button>
     <button className="primary" onClick={() => void send({ type: 'present', handoutId: null })}>หยุดนำเสนอ</button>
     {watching && <div className="handout-present" role="dialog" aria-modal="true" aria-label={'ตัวอย่างที่ผู้เล่นเห็น · ' + handout.title}>
-      <header><b>ผู้เล่นเห็นแบบนี้ · {handout.title}</b>{pages > 1 && <Pager page={page} pages={pages} turn={turn} label="หน้าที่ผู้เล่นเห็น" />}
+      <header><b>ผู้เล่นเห็นแบบนี้ · {handout.title}</b>{pages > 1 && <Pager page={page} pages={pages} known={known} turn={turn} label="หน้าที่ผู้เล่นเห็น" />}
         <button className="primary" onClick={() => setWatching(false)}>ปิด</button></header>
       <CutsceneBody room={room} handout={handout} page={page} locked full />
     </div>}
@@ -214,7 +224,7 @@ export function CutsceneStage({ room, send }: { room: Snapshot; send: Send }) {
   if (closedAt === presenting.at) return <button className="cutscene-reopen" onClick={() => setClosedAt(undefined)}>
     <Clapperboard size={16} aria-hidden="true" /> ดู Cutscene ที่ DM กำลังนำเสนอ</button>
   return <div className="handout-present" role="dialog" aria-modal="true" aria-label={'DM กำลังนำเสนอ · ' + handout.title}>
-    <header><b>DM กำลังนำเสนอ · {handout.title}</b>{pages > 1 && <span className="cutscene-page">หน้า {page + 1}/{pages}</span>}
+    <header><b>DM กำลังนำเสนอ · {handout.title}</b>{pages > 1 && <span className="cutscene-page">หน้า {page + 1}{known ? '/' + pages : ''}</span>}
       <button className="primary" onClick={() => setClosedAt(presenting.at)}>ปิด</button></header>
     <CutsceneBody room={room} handout={handout} page={page} locked full />
   </div>
