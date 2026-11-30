@@ -82,3 +82,5 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 }
 /* The lobby's own dark fields follow the same parchment inlay. */
 .lobby .lobby-form input { background-color: var(--bh-field); color: var(--bh-field-ink); border-color: var(--bh-field-line); }
+/* The empty-board card is a carved sign. */
+.empty .bh-empty { background: var(--bh-wood); border: 1px solid var(--bh-brass); box-shadow: var(--bh-wood-bevel), 0 10px 30px #000a; }
