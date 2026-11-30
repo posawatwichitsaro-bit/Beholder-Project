@@ -2311,6 +2311,14 @@ test('0.28: a player adjusts their own Character HP from the wheel; the box open
   await quick.fill('3')
   await quick.press('Enter')
   await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Lyra')?.hp === 17, path)
+  // The DM's Rat: no ปรับ HP for her.
+  await mira.keyboard.press('Escape')
+  const rat = await screen(9, 4)
+  await mira.mouse.click(rat.x, rat.y, { button: 'right' })
+  const menu = mira.locator('.context-popover')
+  await menu.waitFor()
+  assert.equal(await menu.locator('strong').textContent(), 'Rat')
+  assert.equal(await menu.getByRole('button', exact('ปรับ HP')).count(), 0)
   // Review: on a phone the box leaves the token uncovered too, fold open or not.
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
   await phone.context().addCookies(await mira.context().cookies())
@@ -2339,14 +2347,6 @@ test('0.28: a player adjusts their own Character HP from the wheel; the box open
   await phoneBox.locator('summary').click()
   await reachable(phone, phoneBox)
   await phone.close()
-  // The DM's Rat: no ปรับ HP for her.
-  await mira.keyboard.press('Escape')
-  const rat = await screen(9, 4)
-  await mira.mouse.click(rat.x, rat.y, { button: 'right' })
-  const menu = mira.locator('.context-popover')
-  await menu.waitFor()
-  assert.equal(await menu.locator('strong').textContent(), 'Rat')
-  assert.equal(await menu.getByRole('button', exact('ปรับ HP')).count(), 0)
 })
 
 async function openPanel(page: Page, name: string) {
