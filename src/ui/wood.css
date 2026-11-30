@@ -207,3 +207,23 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 /* The HP box never runs off the window: it scrolls inside, and its buttons stay pinned at the bottom. */
 .dialog.hp-popover { max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; }
 .hp-popover footer { position: sticky; bottom: -12px; margin: 0 -14px -12px; padding: 8px 14px 12px; background: var(--bh-parchment, #f4ead3); border-top: 1px solid #c9a46666; }
+
+/* ---------- 5. 0.29: On-hit Riders, rejected damage, weapon traits ---------- */
+.rider-offers {
+  position: absolute; z-index: 4; right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px)); bottom: 230px;
+  width: min(320px, calc(100% - 24px)); display: grid; gap: 8px;
+}
+.rider-offer {
+  display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid #c9a466;
+  background: var(--bh-parchment, #f4ead3); color: var(--bh-ink, #2a1a0e); box-shadow: 0 8px 20px #0009;
+  animation: bh-rise var(--bh-medium, .18s) var(--bh-ease, ease-out);
+}
+.rider-offer p { margin: 0; font-size: var(--bh-text-sm, .85rem); }
+.rider-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rider-actions button { min-height: 34px; }
+.rider-smite { display: inline-flex; gap: 6px; align-items: center; }
+.rider-hint { color: var(--bh-ink-muted, #5a4128); font-size: 11.5px; }
+.roll-rejected { color: #b0584a; font-weight: 600; }
+.attack-traits { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: var(--bh-text-sm, .85rem); }
+.attack-trait { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 760px) { .rider-offers { right: 8px; left: 8px; width: auto; bottom: 200px; } }

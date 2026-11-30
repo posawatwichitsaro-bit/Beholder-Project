@@ -127,7 +127,9 @@ export function weaponAttack(item: CatalogItem, sheet: Pick<Sheet, 'abilities' |
     name: item.name, bonus: modifier + sheet.proficiency,
     damage: d.damageDice + (modifier ? (modifier > 0 ? '+' : '') + modifier : ''),
     damageKind: Object.hasOwn(damageKinds, kind) ? kind as DamageKind : 'untyped',
-    notes: [ability, ...(d.properties ?? []), d.mastery && 'Mastery ' + d.mastery].filter(Boolean).join(' · ').slice(0, 500)
+    notes: [ability, ...(d.properties ?? []), d.mastery && 'Mastery ' + d.mastery].filter(Boolean).join(' · ').slice(0, 500),
+    // 0.29: what the combat add-ons read (Off-hand Attack, Sneak Attack, Divine Smite).
+    ability, light: Boolean(d.properties?.some(property => property.startsWith('Light'))), finesse: Boolean(finesse), ranged: d.attackRange === 'ranged'
   }
 }
 

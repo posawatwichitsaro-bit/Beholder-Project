@@ -42,7 +42,8 @@ test('variants, long text, tools and magic facts carry over', () => {
 test('catalog weapons become attacks with the right ability, and armor sets AC', () => {
   const rogue = { ...blankSheet(), abilities: { STR: 10, DEX: 16, CON: 12, INT: 10, WIS: 10, CHA: 10 }, proficiency: 2 }
   assert.deepEqual(weaponAttack(find('Dagger'), rogue), {
-    name: 'Dagger', bonus: 5, damage: '1d4+3', damageKind: 'piercing', notes: 'DEX · Finesse · Light · Thrown (Range 20/60) · Mastery Nick'
+    name: 'Dagger', bonus: 5, damage: '1d4+3', damageKind: 'piercing', notes: 'DEX · Finesse · Light · Thrown (Range 20/60) · Mastery Nick',
+    ability: 'DEX', light: true, finesse: true, ranged: false
   })
   assert.equal(weaponAttack(find('Greataxe'), rogue)?.bonus, 2, 'no Finesse: Strength')
   assert.equal(weaponAttack(find('Shortbow'), rogue)?.damage, '1d6+3', 'ranged: Dexterity')

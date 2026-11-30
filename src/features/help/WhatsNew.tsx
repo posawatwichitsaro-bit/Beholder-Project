@@ -4,14 +4,15 @@ import type { PanelId } from '../shell/panelRegistry.ts'
 
 /**
  * "มีอะไรใหม่" (since 0.22): shown once to a DM who had already finished the tour, after the table updates.
- * 0.28: players adjust their own HP; the HP box opens beside the pointer.
+ * 0.29: On-hit Riders, the Off-hand Attack and Pending Damage from sheets.
  */
 export function WhatsNew({ close, openPanel }: { close: () => void; openPanel: (id: PanelId) => void }) {
   return <aside className="whats-new" role="dialog" aria-label={'มีอะไรใหม่ใน ' + appVersion}>
     <h2><Sparkles size={16} aria-hidden="true" /> มีอะไรใหม่ใน {appVersion}</h2>
     <ul>
-      <li><b>ปรับ HP</b> ผู้เล่นปรับ HP ของ Character และ Companion ของตัวเองได้ (คลิกขวาที่ Token หรือช่อง ±HP บนแถบ Token) DM ยังเป็นผู้ชุบชีวิต</li>
-      <li><b>กล่องปรับ HP</b> ขึ้นข้างเมาส์แทนกลางจอ เห็น Token ที่กำลังปรับ มีปุ่ม −10 −5 −1 +1 +5 +10 กด Enter เพื่อยืนยัน</li>
+      <li><b>Sneak Attack และ Divine Smite</b> โจมตีโดนแล้วมีปุ่มให้เลือกเพิ่มความเสียหาย (คริติคอลคูณลูกเต๋าให้) DM ยืนยันแยกเป็นอีกรายการ</li>
+      <li><b>โจมตีมือรอง</b> อาวุธ Light ชิ้นที่สองใช้ Bonus Action ไม่บวกค่า modifier เว้นแต่ติ๊ก Two-Weapon Fighting ในชีต</li>
+      <li><b>ความเสียหายจากชีต</b> ระหว่างต่อสู้ ปุ่ม Damage และสูตรที่บันทึกไว้ส่งไปหาเป้าหมายให้ DM ยืนยัน · DM กด "ไม่เกิดผล" ได้</li>
     </ul>
     <button type="button" className="primary" onClick={close}>เข้าใจแล้ว</button>
   </aside>

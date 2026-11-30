@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { weaponTraits } from '../../../shared/combatRiders.ts'
 import type { FormEvent } from 'react'
 import { abilities, sizes } from '../../../shared/model.ts'
 import type { ItemProficiency, Sheet } from '../../../shared/model.ts'
@@ -122,10 +123,21 @@ export function SheetEditor({ initial, save, cancel, copy, editInventory = true,
       <label>โบนัส<input required type="number" value={attack.bonus} onChange={e => editAttack(index, { bonus: e.target.valueAsNumber })} /></label>
       <label>สูตร Damage<input required value={attack.damage} onChange={e => editAttack(index, { damage: e.target.value })} /></label>
       <button type="button" aria-label={'ลบอาวุธ ' + (index + 1)} onClick={() => set({ ...sheet, attacks: attacks.filter((_, current) => current !== index) })}>×</button>
+      {/* 0.29: what Sneak Attack, Divine Smite and the Off-hand Attack read (unset = from the notes). */}
+      <div className="attack-traits">
+        <label>ค่าที่ใช้<select value={weaponTraits(attack).ability ?? ''} onChange={e => editAttack(index, { ability: (e.target.value || undefined) as 'STR' | 'DEX' | undefined })}>
+          <option value="">ไม่ระบุ</option><option value="STR">STR</option><option value="DEX">DEX</option></select></label>
+        {(['light', 'finesse', 'ranged'] as const).map(key => <label key={key} className="attack-trait"><input type="checkbox" checked={weaponTraits(attack)[key]}
+          onChange={e => editAttack(index, { [key]: e.target.checked })} />{{ light: 'Light', finesse: 'Finesse', ranged: 'Ranged' }[key]}</label>)}
+      </div>
       {attack.notes && <small className="attack-notes">{attack.notes}</small>}
     </div>)}</div>}
     <button type="button" disabled={attacks.length >= 20}
       onClick={() => set({ ...sheet, attacks: [...attacks, { name: '', bonus: 0, damage: '1d6' }] })}>+ รายการโจมตี</button>
+    {/* 0.29: the Fighting Style the Off-hand Attack reads (kept as the SRD feat). */}
+    <label className="attack-trait"><input type="checkbox" checked={Boolean(sheet.feats?.includes('Two-Weapon Fighting'))}
+      onChange={e => set({ ...sheet, feats: e.target.checked ? [...(sheet.feats ?? []).filter(feat => feat !== 'Two-Weapon Fighting'), 'Two-Weapon Fighting']
+        : (sheet.feats ?? []).filter(feat => feat !== 'Two-Weapon Fighting') })} />Two-Weapon Fighting (โจมตีมือรองบวกค่า modifier)</label>
     <footer>{copy && <button type="button" onClick={copy}>คัดลอกเข้าคลังส่วนตัว</button>}
       <button type="button" onClick={cancel}>ยกเลิก</button><button className="primary" disabled={loadingImage || loadingPdf}>บันทึกชีต</button></footer>
   </form></div>
