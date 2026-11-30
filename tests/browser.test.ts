@@ -1617,11 +1617,13 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await dm.getByRole('button', exact('นำเสนอ จดหมายจากท่านเคานต์')).click()
   const show = mira.getByRole('dialog', { name: 'DM กำลังนำเสนอ · จดหมายจากท่านเคานต์' })
   await show.getByRole('img', exact('จดหมายจากท่านเคานต์ · หน้า 1')).waitFor()
-  assert.equal(await show.locator('.handout-canva.locked iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed')
+  // 0.24: the Canva frame opens on the DM's page (#1) and follows the DM's page buttons.
+  assert.equal(await show.locator('.handout-canva.locked iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed#1')
   await show.getByText('พบข้าที่ประตูเมืองตอนรุ่งสาง').waitFor()
   const bar = dm.getByRole('region', exact('กำลังนำเสนอ Cutscene'))
   await bar.getByRole('button', exact('หน้าถัดไป')).click()
   await show.getByRole('img', exact('จดหมายจากท่านเคานต์ · หน้า 2')).waitFor()
+  assert.equal(await show.locator('.handout-canva.locked iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed#2')
   await mira.screenshot({ path: '.data/0.19-cutscene.png' })
   // Mira closes it, then opens it again while the DM is still presenting.
   await show.getByRole('button', exact('ปิด')).click()
@@ -1632,6 +1634,14 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await show.waitFor({ state: 'detached' })
   assert.equal(await mira.getByRole('button', exact('ดู Cutscene ที่ DM กำลังนำเสนอ')).count(), 0)
 
+  // 0.24: the version sits in the top bar for DM and players, uncovered, to quote in reports.
+  for (const page of [dm, mira]) {
+    const version = page.locator('.hud-version')
+    assert.equal(await version.textContent(), 'v' + appVersion)
+    const box = (await version.boundingBox())!
+    const atPoint = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [box.x + box.width / 2, box.y + box.height / 2])
+    assert.equal(atPoint, 'hud-version', 'nothing covers the version')
+  }
   // The map: Mira's copy is black beyond the door; the DM's is whole.
   const sharp = (await import('sharp')).default
   const map = await sharp({ create: { width: 14 * 48, height: 9 * 48, channels: 3, background: '#ffffff' } }).png().toBuffer()

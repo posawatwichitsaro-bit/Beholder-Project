@@ -1,6 +1,7 @@
 import { usePing } from '../help/TableStatus.tsx'
 import { Boxes, Menu, Search, Wifi, WifiOff } from 'lucide-react'
 import { BeholderEyeIcon, Button } from '../../ui/index.ts'
+import { appVersion } from '../../../shared/version.ts'
 
 /**
  * The 58 px bar above the map: menu toggle, where the table is, the DM's
@@ -55,6 +56,8 @@ export function HudTopBar({ sceneName, roomName, preparing, live, canPublish, pu
         {online && ping !== undefined && <small className={'hud-ping' + (ping > 300 ? ' slow' : '')} title="เวลาไปกลับถึง server">{ping} ms</small>}
       </span>
       <span className="hud-me">{me} · {dm ? 'DM' : 'ผู้เล่น'}</span>
+      {/* 0.24: the version, always in view, to quote when reporting a problem. */}
+      <small className="hud-version" title="เวอร์ชันของ Beholder ที่โต๊ะนี้รันอยู่">v{appVersion}</small>
     </div>
   </header>
 }

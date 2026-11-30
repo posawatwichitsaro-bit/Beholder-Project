@@ -1,5 +1,5 @@
 import { Invalid } from '../rules.ts'
-import { canvaEmbed, handoutLimits } from '../../shared/handouts.ts'
+import { canvaEmbed, handoutLimits, handoutPages } from '../../shared/handouts.ts'
 import type { Handout } from '../../shared/handouts.ts'
 import { canEditPin, pinKinds, worldLimits } from '../../shared/worldMaps.ts'
 import type { PinKind, WorldPin } from '../../shared/worldMaps.ts'
@@ -116,6 +116,12 @@ export function worldCommand(ctx: CommandContext): unknown {
           handout.canva = embed.url
         }
       }
+      // 0.24: the Canva design's page count (blank = unknown, the DM turns until the limit).
+      if (command.canvaPages !== undefined) {
+        if (command.canvaPages === null || command.canvaPages === '' || command.canvaPages === 0) delete handout.canvaPages
+        else handout.canvaPages = number(command.canvaPages, 1, handoutLimits.canvaPages)
+      }
+      if (!handout.canva) delete handout.canvaPages
       // 0.19: slide pictures come by their own upload; here they can be dropped or moved one place.
       if (command.removeSlide !== undefined) {
         handout.slides = (handout.slides ?? []).filter(slide => slide.id !== command.removeSlide)
@@ -136,8 +142,9 @@ export function worldCommand(ctx: CommandContext): unknown {
       requireDM(member)
       if (command.handoutId === null) { delete room.presenting; return {} }
       const handout = get(room.handouts ?? [], command.handoutId)
-      const page = command.page === undefined ? 0 : number(command.page, 0, handoutLimits.slides - 1)
-      if (page && page >= (handout.slides?.length ?? 0)) throw new Invalid('ไม่มีหน้านี้')
+      // Pages are the slides, or the Canva design's pages (0.24).
+      const page = command.page === undefined ? 0 : number(command.page, 0, Math.max(handoutLimits.slides, handoutLimits.canvaPages) - 1)
+      if (page && page >= handoutPages(handout)) throw new Invalid('ไม่มีหน้านี้')
       // Turning a page keeps the same presentation (players who closed it stay closed); a new one opens for everyone.
       room.presenting = room.presenting?.handoutId === handout.id && command.page !== undefined
         ? { ...room.presenting, page } : { handoutId: handout.id, at: Date.now(), page }
