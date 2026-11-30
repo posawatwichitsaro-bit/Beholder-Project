@@ -126,3 +126,29 @@ test('redo (0.13): puts back your own last undo, step by step; doing something e
   assert.equal(room.rolls.find(roll => roll.id === hit.id)!.undone, undefined)
   assert.equal(goblin.hp, 4)
 })
+
+test('0.27: a saved step on a Temp creature replays only while its member still controls it (pre-0.27 history included)', () => {
+  const { mira, room, run } = table()
+  const wolf: Actor = { ...blankSheet('monster'), id: 'wolf', ownerId: '', temp: true, placedBy: 'm', name: 'Wolf' }
+  room.actors.push(wolf)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'wolf', x: 5, y: 5 })
+  // The placer moves and undoes freely.
+  run(mira, { type: 'move', tokenId: 't3', x: 6, y: 5 })
+  run(mira, { type: 'undo' })
+  assert.deepEqual([room.scenes[0].tokens[2].x, room.scenes[0].tokens[2].y], [5, 5])
+  run(mira, { type: 'redo' })
+  assert.equal(room.scenes[0].tokens[2].x, 6)
+  // History saved before 0.27 (the Wolf then had no placedBy, so it is now the DM's): Mira's step no longer replays,
+  // also after the room goes through storage (jsonb reorders keys).
+  run(mira, { type: 'move', tokenId: 't3', x: 7, y: 5 })
+  delete wolf.placedBy
+  const saved: Room = JSON.parse(JSON.stringify(room, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).reverse()) : value))
+  const result = applyCommand(saved, mira, { sceneId: 's', type: 'undo' }) as { notice: string }
+  assert.match(result.notice, /ไม่ได้/)
+  assert.equal(saved.scenes[0].tokens.find(token => token.id === 't3')!.x, 7, 'the Wolf stays where it is')
+  // Her own character still undoes as before.
+  applyCommand(saved, mira, { sceneId: 's', type: 'move', tokenId: 't1', x: 0, y: 2 })
+  applyCommand(saved, mira, { sceneId: 's', type: 'undo' })
+  assert.equal(saved.scenes[0].tokens[0].y, 0)
+})

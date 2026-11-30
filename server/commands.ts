@@ -136,6 +136,7 @@ function copyScene(room: Room, source: Scene, name: string) {
     tokens: source.tokens.map(token => {
       const actor = get(room.actors, token.actorId)
       let actorId = actor.id
+      // Monsters and Temp creatures are copied with the scene; a Temp copy keeps its placedBy, so the same player runs it (0.27).
       if (actor.kind === 'monster' || actor.temp) {
         const duplicate = structuredClone(actor)
         duplicate.id = actorId = id()
@@ -412,8 +413,8 @@ export function snapshot(room: Room, me: Member): Snapshot {
     actors: room.actors.filter(actor => dm || actor.ownerId === me.id || (controlsActor(actor, me.id) && visible.has(actor.id)))
       .map(({ dmNotes, ...actor }) => ({ ...actor, ...(dm && dmNotes ? { dmNotes } : {}), portrait: actor.portrait ?? monsterPortrait(actor.monsterReference?.id), effects: visibleEffects(actor.effects, dm) })),
     publicActors: room.actors.filter(actor => dm || visible.has(actor.id)).map(({ id, name, kind, size, portrait, monsterReference, hp, maxHp, tempHp, life, lootResult, conditions, effects, ac, ownerId, temp, placedBy }) => {
-      // 0.20: everyone sees player characters' AC; a monster's AC only the DM (and its controller).
-      const showAc = dm || kind === 'pc' || controlsActor({ ownerId, temp, placedBy }, me.id)
+      // 0.20: everyone sees player characters' AC; a monster's (and, 0.27, any Temp creature's) only the DM and its controller.
+      const showAc = dm || (kind === 'pc' && !temp) || controlsActor({ ownerId, temp, placedBy }, me.id)
       return { id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), hp, maxHp, tempHp, lootResult, conditions,
         effects: showAc ? visibleEffects(effects, dm) : withoutAc(visibleEffects(effects, dm)), lootable: kind === 'monster' && life === 'dead', ...(showAc ? { ac } : {}) }
     }),
@@ -1018,7 +1019,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
     case 'place': {
       const target = board()
       if (command.templateId) requireDM(member)
-      // A player's monster from the Manual is a temp token: it belongs to the scene, and anyone there can run it.
+      // A player's monster from the Manual is a temp token on this scene; since 0.27 only its placer (and the DM) runs it.
       const playerMonster = member.role !== 'dm' && command.kind === 'monster' && command.sheet !== undefined
       if (command.kind === 'monster' && !playerMonster) requireDM(member)
       if ([command.templateId, command.actorId, command.sheet].filter(value => value !== undefined).length !== 1) throw new Invalid('เลือกชีตสำหรับวาง Token')

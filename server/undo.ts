@@ -1,4 +1,5 @@
-import type { Member, Room, Scene, UndoStep } from '../shared/model.ts'
+import type { Actor, Member, Room, Scene, Token, UndoStep } from '../shared/model.ts'
+import { controlsActor } from '../shared/model.ts'
 
 /**
  * Undo for everyone (0.12): each member takes back only what their own
@@ -148,13 +149,38 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
   const rollIds = room.rolls.slice(before.rolls).map(roll => roll.id)
   // A player's dice stand: from a step that rolled, keep only changes to their own creatures.
   if (member.role !== 'dm' && rollIds.length) {
-    const own = new Set([...room.actors.filter(actor => actor.ownerId === member.id).map(actor => actor.id), ...alsoOwn].map(id => 'actor:' + id))
+    const own = new Set([...room.actors.filter(actor => controlsActor(actor, member.id)).map(actor => actor.id), ...alsoOwn].map(id => 'actor:' + id))
     // …and that creature's Action use in a fight (scene:<id>:use:<actor>).
     changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')))
   }
   if (!changed.length && !(member.role === 'dm' && rollIds.length)) return
   const step: UndoStep = { at: Date.now(), label: undoLabels[type] ?? 'การกระทำ', units: changed, ...(member.role === 'dm' && rollIds.length ? { rollIds } : {}) }
   room.undoSteps = { ...room.undoSteps, [member.id]: [...(room.undoSteps?.[member.id] ?? []), step].slice(-undoDepth) }
+}
+
+/**
+ * No Temp creature (or its token) in the step has slipped out of the member's control since it was saved.
+ * Other creatures keep the old rules: a step only ever recorded what its command was allowed to change
+ * (taking loot from a monster stays undoable).
+ */
+function stillControls(room: Room, member: Member, step: UndoStep) {
+  const actorOf = (id: string) => room.actors.find(actor => actor.id === id)
+  for (const unit of step.units) {
+    let actorId: string | undefined
+    let fallback: Actor | undefined
+    if (unit.key.startsWith('actor:')) {
+      actorId = unit.key.slice('actor:'.length)
+      fallback = unit.before as Actor | undefined
+    } else {
+      const token = /^scene:([^:]+):token:(.+)$/.exec(unit.key)
+      if (!token) continue
+      const current = room.scenes.find(scene => scene.id === token[1])?.tokens.find(item => item.id === token[2])
+      actorId = current?.actorId ?? (unit.before as Token | undefined)?.actorId
+    }
+    const actor = (actorId && actorOf(actorId)) || fallback
+    if (actor?.temp && !controlsActor(actor, member.id)) return false
+  }
+  return true
 }
 
 /** Put one unit back to `value` (undefined = it did not exist). */
@@ -245,6 +271,9 @@ function move(room: Room, member: Member, from: 'undoSteps' | 'redoSteps', undon
   const step = steps.at(-1)
   if (!step) return { result: 'empty' }
   room[from] = { ...room[from], [member.id]: steps.slice(0, -1) }
+  // 0.27: a saved step only goes back while its member still controls every creature it touches
+  // (a step from before 0.27 may hold a shared Temp creature that is now the DM's).
+  if (member.role !== 'dm' && !stillControls(room, member, step)) return { result: 'blocked', label: step.label }
   const reverse = swap(room, step, undone)
   if (!reverse) return { result: 'blocked', label: step.label }
   room[to] = { ...room[to], [member.id]: [...(room[to]?.[member.id] ?? []), reverse].slice(-undoDepth) }

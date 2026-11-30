@@ -406,6 +406,18 @@ test('0.27: a Temp creature sheet and controls belong to whoever placed it (and 
   assert.deepEqual([sheetOf(other, 'scout'), sheetOf(other, 'ranger')], [false, true])
   assert.deepEqual([sheetOf(player, old.id), sheetOf(other, old.id), sheetOf(dm, old.id)], [false, false, true])
 
+  // Temp companions (kind pc) follow the same rule: their AC and AC effects only for the placer and the DM.
+  const pet: Actor = { ...blankSheet(), id: 'pet', ownerId: '', temp: true, placedBy: player.id, name: 'Hawk', ac: 15,
+    effects: [{ id: 'shield', condition: 'Shield', ac: 2 }] }
+  const oldPet: Actor = { ...blankSheet(), id: 'oldpet', ownerId: '', temp: true, name: 'Old Hawk', ac: 14 }
+  saved.actors.push(pet, oldPet)
+  saved.scenes[0].tokens.push({ id: 't6', actorId: pet.id, x: 1, y: 6, role: 'companion' }, { id: 't7', actorId: oldPet.id, x: 2, y: 6, role: 'companion' })
+  assert.deepEqual([face(player, 'pet')!.ac, face(other, 'pet')!.ac, face(dm, 'pet')!.ac], [15, undefined, 15])
+  assert.equal((face(other, 'pet')!.effects ?? []).some(effect => 'ac' in effect), false, 'no AC modifiers for the other player')
+  assert.deepEqual([face(player, 'oldpet')!.ac, face(other, 'oldpet')!.ac, face(dm, 'oldpet')!.ac], [undefined, undefined, 14])
+  // A character the other player owns still shows its AC to everyone.
+  assert.equal(face(player, 'ranger')!.ac, ranger.ac)
+
   // Moving: the placer and the DM; not the other player; nobody but the DM moves the old Temp creature.
   applyCommand(saved, player, { type: 'move', sceneId: scene.id, tokenId: wolfToken.id, x: 5, y: 4 })
   assert.throws(() => applyCommand(saved, other, { type: 'move', sceneId: scene.id, tokenId: wolfToken.id, x: 5, y: 5 }), /ควบคุม/)

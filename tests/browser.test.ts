@@ -2238,6 +2238,12 @@ test('0.27: only the player who placed a Temp monster opens its sheet; another p
     const view = await (await page.request.get(path)).json() as Snapshot
     assert.equal(view.actors.some(actor => actor.id === wolf.actorId), sees)
     assert.equal(view.publicActors.find(actor => actor.id === wolf.actorId)?.ac, sees ? 13 : undefined)
+    // Review: the token bar's controls follow the same rule (the placer gets สภาพ, the other player does not).
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'detached' })
+    await page.locator(boardCanvas).click({ position: at })
+    await page.waitForTimeout(400)
+    assert.equal(await page.getByRole('button', exact('สภาพ')).count() > 0, sees, (sees ? 'Mira' : 'Oren') + ' and the สภาพ control')
   }
 })
 
