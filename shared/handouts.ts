@@ -12,6 +12,8 @@ export type Handout = {
   image?: MapAsset
   /** A Canva design shared as a view link, kept as its embed address (see canvaEmbed). */
   canva?: string
+  /** 0.24: how many pages the Canva design has, if the DM says (the embed cannot tell us). */
+  canvaPages?: number
   /** 0.19: pages exported as pictures; the DM turns them and every player follows. */
   slides?: MapAsset[]
   /** Before 0.19: who it was sent to. Kept on old rooms, no longer used (every Cutscene is the DM's). */
@@ -21,12 +23,35 @@ export type Handout = {
 /** The Cutscene the DM is presenting now (full screen for every player), and the slide page shown (0-based, 0.19). */
 export type Presenting = { handoutId: string; at: number; page?: number }
 
-export const handoutLimits = { title: 120, text: 5000, count: 200, slides: 60 }
+export const handoutLimits = { title: 120, text: 5000, count: 200, slides: 60, canvaPages: 200 }
 
-/** The slide a presentation is on, kept inside the slides it has. */
-export function currentPage(handout: Pick<Handout, 'slides'>, presenting?: Pick<Presenting, 'page'>) {
-  const last = Math.max(0, (handout.slides?.length ?? 0) - 1)
+/**
+ * How many pages the DM can turn: the slide pictures, or the Canva design's pages (0.24).
+ * A Canva design whose page count the DM left blank can turn up to the limit.
+ */
+export function handoutPages(handout: Pick<Handout, 'slides' | 'canva' | 'canvaPages'>) {
+  const slides = handout.slides?.length ?? 0
+  const canva = handout.canva ? handout.canvaPages ?? handoutLimits.canvaPages : 0
+  return Math.max(slides, canva)
+}
+
+/** Whether the page count shown to people is known (slides, or a Canva page count the DM gave). */
+export function pagesKnown(handout: Pick<Handout, 'slides' | 'canva' | 'canvaPages'>) {
+  return !handout.canva || handout.canvaPages !== undefined
+}
+
+/** The page a presentation is on, kept inside the pages it has. */
+export function currentPage(handout: Pick<Handout, 'slides' | 'canva' | 'canvaPages'>, presenting?: Pick<Presenting, 'page'>) {
+  const last = Math.max(0, handoutPages(handout) - 1)
   return Math.min(last, Math.max(0, presenting?.page ?? 0))
+}
+
+/**
+ * 0.24: the Canva embed opened on one page. Canva's view page reads `#N` (1-based) and moves to that
+ * page, also when only the fragment changes, so players follow the DM without reloading the frame.
+ */
+export function canvaAtPage(embed: string, page: number) {
+  return embed.replace(/#.*$/, '') + '#' + (Math.max(0, Math.floor(page)) + 1)
 }
 
 /**

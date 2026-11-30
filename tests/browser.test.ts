@@ -1617,11 +1617,13 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await dm.getByRole('button', exact('นำเสนอ จดหมายจากท่านเคานต์')).click()
   const show = mira.getByRole('dialog', { name: 'DM กำลังนำเสนอ · จดหมายจากท่านเคานต์' })
   await show.getByRole('img', exact('จดหมายจากท่านเคานต์ · หน้า 1')).waitFor()
-  assert.equal(await show.locator('.handout-canva.locked iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed')
+  // 0.24: the Canva frame opens on the DM's page (#1) and follows the DM's page buttons.
+  assert.equal(await show.locator('.handout-canva.locked iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed#1')
   await show.getByText('พบข้าที่ประตูเมืองตอนรุ่งสาง').waitFor()
   const bar = dm.getByRole('region', exact('กำลังนำเสนอ Cutscene'))
   await bar.getByRole('button', exact('หน้าถัดไป')).click()
   await show.getByRole('img', exact('จดหมายจากท่านเคานต์ · หน้า 2')).waitFor()
+  assert.equal(await show.locator('.handout-canva.locked iframe').getAttribute('src'), 'https://www.canva.com/design/DAF1abc/Xy-9/view?embed#2')
   await mira.screenshot({ path: '.data/0.19-cutscene.png' })
   // Mira closes it, then opens it again while the DM is still presenting.
   await show.getByRole('button', exact('ปิด')).click()
