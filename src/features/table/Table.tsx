@@ -16,7 +16,8 @@ import { upgradeFromSrd } from '../../../shared/monsterManual.ts'
 import { Board } from '../board/Board.tsx'
 import { CombatPanel } from '../combat/CombatPanel.tsx'
 import { DamageTypeSelect } from '../combat/CombatEffects.tsx'
-import { hpPopoverPlace } from './hpPopoverPlace.ts'
+import { hpPopoverPlace, tokenRect } from './hpPopoverPlace.ts'
+import type { Rect } from './hpPopoverPlace.ts'
 import { InitiativeBar, TurnBanner } from '../combat/InitiativeBar.tsx'
 import { DamageQueue } from '../combat/DamageQueue.tsx'
 import { EffectsPanel, PendingSaves } from '../combat/EffectsPanel.tsx'
@@ -122,14 +123,20 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [objectDraft, setObjectDraft] = useState<ObjectDefinition>()
   const [librarySection, setLibrarySection] = useState<LibrarySection>('sheets')
   /** 0.28: whose HP is being adjusted, and where the pointer was (the box opens beside it). */
-  const [hpTarget, setHpTargetState] = useState<{ actorId: string; x: number; y: number }>()
+  const [hpTarget, setHpTargetState] = useState<{ actorId: string; token: Rect }>()
   const lastPointer = useRef({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
   useEffect(() => {
     const remember = (event: PointerEvent) => { lastPointer.current = { x: event.clientX, y: event.clientY } }
     window.addEventListener('pointerdown', remember, true)
     return () => window.removeEventListener('pointerdown', remember, true)
   }, [])
-  const setHpTarget = (actorId: string | undefined) => setHpTargetState(actorId ? { actorId, ...lastPointer.current } : undefined)
+  const setHpTarget = (actorId: string | undefined) => {
+    if (!actorId) { setHpTargetState(undefined); return }
+    const token = scene?.tokens.find(item => item.actorId === actorId)
+    const size = room.publicActors.find(item => item.id === actorId)?.size ?? 'Medium'
+    const piece = token && { x: token.x, y: token.y, span: token.size ? token.size / 5 : sizes[size] }
+    setHpTargetState({ actorId, token: tokenRect(document.querySelector('canvas.board-canvas'), scene?.cell ?? 48, piece, lastPointer.current) })
+  }
   const [conditionTarget, setConditionTarget] = useState<string>()
   const [objectImport, setObjectImport] = useState<{ sceneId: string; point: Point }>()
   const [objectTarget, setObjectTarget] = useState<string>()
@@ -872,7 +879,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     {lootMonster && <LootDialog key={lootMonster.id} monster={lootMonster} stats={room.actors.find(item => item.id === lootMonster.id)}
       characters={room.actors.filter(item => item.kind === 'pc' && item.life === 'active' && scene?.tokens.some(token => token.actorId === item.id))}
       dm={dm} sceneActive={scene?.id === room.activeSceneId} send={commandHere} close={() => setLootTarget(undefined)} />}
-    {hpActor && hpTarget && <HpPopover actor={hpActor} at={hpTarget} close={() => setHpTarget(undefined)}
+    {hpActor && hpTarget && <HpPopover actor={hpActor} token={hpTarget.token} close={() => setHpTarget(undefined)}
       submit={async (text, mode, damageKind) => {
         if (mode === 'temp') {
           const amount = readHpChange(text)?.amount
@@ -900,8 +907,8 @@ export function Table({ account, changeAccount }: AccountProps) {
  * 0.28: adjusting HP opens beside the pointer instead of over the board, so the token stays in view.
  * Quick steps fill the amount; Enter (or the button) applies it. Esc or a click elsewhere closes it.
  */
-function HpPopover({ actor, at, close, submit }: {
-  actor: Actor; at: { x: number; y: number }; close: () => void
+function HpPopover({ actor, token, close, submit }: {
+  actor: Actor; token: Rect; close: () => void
   submit: (text: string, mode: string, damageKind: string) => Promise<boolean>
 }) {
   const [amount, setAmount] = useState('')
@@ -913,13 +920,13 @@ function HpPopover({ actor, at, close, submit }: {
   useLayoutEffect(() => {
     const element = box.current
     if (!element) return
-    const fit = () => setPlace(hpPopoverPlace(at, { width, height: element.scrollHeight }, { width: window.innerWidth, height: window.innerHeight }))
+    const fit = () => setPlace(hpPopoverPlace(token, { width, height: element.scrollHeight }, { width: window.innerWidth, height: window.innerHeight }))
     fit()
     const watch = new ResizeObserver(fit)
     watch.observe(element)
     window.addEventListener('resize', fit)
     return () => { watch.disconnect(); window.removeEventListener('resize', fit) }
-  }, [at.x, at.y, width])
+  }, [token.left, token.top, width])
   useEffect(() => {
     const outside = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node)) close() }
     // Registered after the click that opened it.

@@ -1,27 +1,28 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { hpPopoverPlace } from './hpPopoverPlace.ts'
+import type { Rect } from './hpPopoverPlace.ts'
 
-/** The token: 30 px around the pointer. */
-const covers = (at: { x: number; y: number }, place: { left: number; top: number; maxHeight?: number }, box: { width: number; height: number }) => {
-  const height = Math.min(box.height, place.maxHeight ?? Infinity)
-  return place.left < at.x + 30 && place.left + box.width > at.x - 30 && place.top < at.y + 30 && place.top + height > at.y - 30
-}
-const inside = (place: { left: number; top: number; maxHeight?: number }, box: { width: number; height: number }, view: { width: number; height: number }) =>
-  place.left >= 8 && place.left + box.width <= view.width - 8 && place.top >= 8 && place.top + Math.min(box.height, place.maxHeight ?? Infinity) <= view.height - 8
+const square = (x: number, y: number, size: number): Rect => ({ left: x - size / 2, top: y - size / 2, right: x + size / 2, bottom: y + size / 2 })
+const placed = (place: { left: number; top: number; maxHeight?: number }, box: { width: number; height: number }) =>
+  ({ left: place.left, top: place.top, right: place.left + box.width, bottom: place.top + Math.min(box.height, place.maxHeight ?? Infinity) })
+const overlaps = (a: Rect, b: Rect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 
 test('0.28: the HP box sits beside the token, never over it, and inside the window (desktop, phone, opened fold)', () => {
   const desktop = { width: 1280, height: 800 }, phone = { width: 390, height: 844 }
-  const small = { width: 288, height: 300 }, tall = { width: 288, height: 470 }, narrow = { width: 374, height: 300 }, narrowTall = { width: 374, height: 470 }
-  const cases: [{ x: number; y: number }, typeof small, typeof desktop][] = [
-    [{ x: 300, y: 400 }, small, desktop], [{ x: 1200, y: 400 }, small, desktop], [{ x: 640, y: 780 }, tall, desktop], [{ x: 640, y: 20 }, tall, desktop],
-    [{ x: 195, y: 300 }, narrow, phone], [{ x: 195, y: 600 }, narrow, phone], [{ x: 195, y: 422 }, narrowTall, phone], [{ x: 40, y: 700 }, narrowTall, phone]
+  const small = { width: 288, height: 300 }, tall = { width: 288, height: 470 }
+  const cases: [Rect, typeof small, typeof desktop][] = [
+    [square(300, 400, 48), small, desktop], [square(1200, 400, 48), small, desktop], [square(640, 770, 48), tall, desktop], [square(640, 30, 48), tall, desktop],
+    // A phone, the board zoomed in (a 110 px token), the fold closed and open.
+    [square(195, 300, 110), small, phone], [square(195, 600, 110), small, phone], [square(195, 506, 110), tall, phone], [square(195, 422, 110), tall, phone],
+    [square(60, 700, 110), tall, phone], [square(330, 120, 110), tall, phone]
   ]
-  for (const [at, box, view] of cases) {
-    const place = hpPopoverPlace(at, box, view)
-    assert.ok(!covers(at, place, box), 'covers the token at ' + JSON.stringify(at) + ' ' + JSON.stringify(place))
-    assert.ok(inside(place, box, view), 'outside the window at ' + JSON.stringify(at) + ' ' + JSON.stringify(place))
+  for (const [token, box, view] of cases) {
+    const place = hpPopoverPlace(token, box, view)
+    const rect = placed(place, box)
+    assert.ok(!overlaps(rect, token), 'covers the token ' + JSON.stringify(token) + ' ' + JSON.stringify(rect))
+    assert.ok(rect.left >= 8 && rect.right <= view.width - 8 && rect.top >= 8 && rect.bottom <= view.height - 8, 'outside the window ' + JSON.stringify(rect))
   }
-  // Desktop with room: to the right of the pointer.
-  assert.equal(hpPopoverPlace({ x: 300, y: 400 }, small, desktop).left, 330)
+  // Desktop with room: just right of the token.
+  assert.equal(hpPopoverPlace(square(300, 400, 48), small, desktop).left, 332)
 })

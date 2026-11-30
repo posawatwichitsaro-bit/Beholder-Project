@@ -2332,6 +2332,7 @@ test('0.28: a player adjusts their own Character HP from the wheel; the box open
     await phone.waitForTimeout(200)
     const f = (await phoneBox.boundingBox())!
     const half = onPhone.cell / 2
+    // (the token's square: half a cell each way from its centre)
     const over = f.x < onPhone.x + half && f.x + f.width > onPhone.x - half && f.y < onPhone.y + half && f.y + f.height > onPhone.y - half
     assert.ok(!over, 'phone: the box does not cover the token (fold ' + fold + '): ' + JSON.stringify(f))
   }
