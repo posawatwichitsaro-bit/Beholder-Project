@@ -2232,6 +2232,7 @@ test('0.27: only the player who placed a Temp monster opens its sheet; another p
     await page.locator(boardCanvas).click({ position: at, button: 'right' })
     const menu = page.locator('.context-popover')
     await menu.waitFor()
+    assert.equal(await menu.locator('strong').textContent(), 'Wolf', 'the menu is for the Wolf token')
     assert.equal(await menu.getByRole('button', exact('เปิดชีต')).count(), sees ? 1 : 0, (sees ? 'Mira' : 'Oren') + ' and เปิดชีต')
     // The snapshot agrees: no full sheet (and no AC) for the player who did not place it.
     const view = await (await page.request.get(path)).json() as Snapshot
