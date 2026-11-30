@@ -224,3 +224,46 @@ test('0.27 (review): ending a turn undoes and redoes by whose turn it ended, eve
   // Advancing never hands her the Bat: she cannot end the Bat's turn, and a Bat step is never hers to replay.
   assert.throws(() => run(mira, { type: 'endTurn', actorId: 'bat' }), /เทิร์น/)
 })
+
+test('0.27 (review): steps saved without `ended` still undo and redo by whose turn it ended; a legacy Temp turn stays the DM\'s', () => {
+  const { dm, mira, room, run } = table()
+  const fox: Actor = { ...blankSheet('monster'), id: 'fox', ownerId: '', temp: true, placedBy: 'm', name: 'Fox' }
+  const bat: Actor = { ...blankSheet('monster'), id: 'bat', ownerId: '', temp: true, placedBy: 'dm', name: 'Bat' }
+  room.actors.push(fox, bat)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'fox', x: 5, y: 5 }, { id: 't4', actorId: 'bat', x: 6, y: 6 })
+  run(dm, { type: 'combat', participants: ['hero', 'bat', 'fox', 'gob'] })
+  const order = (...ids: string[]) => {
+    const combat = room.scenes[0].combat!
+    combat.order.sort((a, b) => ids.indexOf(a.actorId) - ids.indexOf(b.actorId))
+    combat.turn = 0
+  }
+  const turn = () => room.scenes[0].combat!.turn
+  // Pre-0.27 history: no `ended` on any saved step (and the room went through storage).
+  const legacy = () => {
+    for (const list of [room.undoSteps, room.redoSteps]) for (const steps of Object.values(list ?? {})) for (const step of steps) delete step.ended
+    const saved = JSON.parse(JSON.stringify(room)) as Room
+    Object.assign(room, saved)
+  }
+  order('hero', 'bat', 'fox', 'gob')
+  // A legacy undo step on her character's End Turn (DM Temp Bat next): undo, then redo.
+  run(mira, { type: 'endTurn', actorId: 'hero' })
+  legacy()
+  run(mira, { type: 'undo' })
+  assert.equal(turn(), 0, 'legacy undo works')
+  legacy()
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1, 'a saved legacy redo works')
+  // A redo created by undoing a legacy step works too.
+  legacy()
+  run(mira, { type: 'undo' })
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1)
+  // Her Fox, now a legacy Temp (DM only): its ended turn is not hers to undo or redo.
+  order('fox', 'bat', 'hero', 'gob')
+  run(mira, { type: 'endTurn', actorId: 'fox' })
+  // (legacy() swapped in stored copies, so find the Fox again)
+  delete room.actors.find(actor => actor.id === 'fox')!.placedBy
+  legacy()
+  assert.match((run(mira, { type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  assert.equal(turn(), 1, 'the Fox does not get its turn back')
+})

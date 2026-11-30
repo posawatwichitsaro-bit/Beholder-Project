@@ -167,7 +167,7 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
  * Other creatures keep the old rules: a step only ever recorded what its command was allowed to change
  * (taking loot from a monster stays undoable).
  */
-function stillControls(room: Room, member: Member, step: UndoStep) {
+function stillControls(room: Room, member: Member, step: UndoStep, ended: string | undefined) {
   const actorOf = (id: string) => room.actors.find(actor => actor.id === id)
   const sceneOf = (id: string) => room.scenes.find(scene => scene.id === id)
   const controls = (actorId: string | undefined, fallback?: Actor) => {
@@ -178,8 +178,6 @@ function stillControls(room: Room, member: Member, step: UndoStep) {
   // (its fresh Action uses, the cleared feet) comes with it and hands nobody control of that creature.
   const turnUnit = step.units.find(unit => /^scene:[^:]+:combat$/.test(unit.key))
   if (turnUnit) {
-    // Steps saved before `ended` existed: the turn holder in the unit's saved value.
-    const ended = step.ended ?? (turnUnit.before as Order | undefined)?.order?.[(turnUnit.before as Order).turn]?.actorId
     // Everything else in such a step (the next creature's fresh uses, effects that end or tick at the
     // turn boundary) is what ending that turn did, so it follows the same answer.
     return controls(ended)
@@ -282,6 +280,25 @@ function swap(room: Room, step: UndoStep, undone: boolean): UndoStep | undefined
 
 type Outcome = { result: 'done' | 'blocked' | 'empty'; label?: string }
 /** Move this member's newest step from one list to the other, applying it on the way. */
+/**
+ * For a step that changed whose turn it is: the creature whose turn the original action ended.
+ * Steps saved before 0.27 carry no `ended`, but where they sit says which state their saved values hold:
+ * an undo step keeps the state before the action (its turn holder ended the turn), a redo step the state
+ * after it, while the room is back at the state before (a step only replays when nothing changed since),
+ * so the room's turn holder now is the one.
+ */
+function endedBy(room: Room, step: UndoStep, from: 'undoSteps' | 'redoSteps') {
+  if (step.ended) return step.ended
+  const turnUnit = step.units.find(unit => /^scene:[^:]+:combat$/.test(unit.key))
+  if (!turnUnit) return undefined
+  if (from === 'undoSteps') {
+    const before = turnUnit.before as Order | undefined
+    return before?.order?.[before.turn]?.actorId
+  }
+  const combat = room.scenes.find(scene => 'scene:' + scene.id + ':combat' === turnUnit.key)?.combat
+  return combat?.order[combat.turn]?.actorId
+}
+
 function move(room: Room, member: Member, from: 'undoSteps' | 'redoSteps', undone: boolean): Outcome {
   const to = from === 'undoSteps' ? 'redoSteps' : 'undoSteps'
   const steps = room[from]?.[member.id] ?? []
@@ -290,9 +307,12 @@ function move(room: Room, member: Member, from: 'undoSteps' | 'redoSteps', undon
   room[from] = { ...room[from], [member.id]: steps.slice(0, -1) }
   // 0.27: a saved step only goes back while its member still controls every creature it touches
   // (a step from before 0.27 may hold a shared Temp creature that is now the DM's).
-  if (member.role !== 'dm' && !stillControls(room, member, step)) return { result: 'blocked', label: step.label }
-  const reverse = swap(room, step, undone)
-  if (!reverse) return { result: 'blocked', label: step.label }
+  const ended = endedBy(room, step, from)
+  if (member.role !== 'dm' && !stillControls(room, member, step, ended)) return { result: 'blocked', label: step.label }
+  const swapped = swap(room, step, undone)
+  if (!swapped) return { result: 'blocked', label: step.label }
+  // The reverse step keeps whose turn it was, so the next replay (either way) needs no guessing.
+  const reverse: UndoStep = ended ? { ...swapped, ended } : swapped
   room[to] = { ...room[to], [member.id]: [...(room[to]?.[member.id] ?? []), reverse].slice(-undoDepth) }
   return { result: 'done', label: step.label }
 }
