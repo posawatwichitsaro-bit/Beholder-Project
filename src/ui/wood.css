@@ -209,8 +209,9 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .hp-popover footer { position: sticky; bottom: -12px; margin: 0 -14px -12px; padding: 8px 14px 12px; background: var(--bh-parchment, #f4ead3); border-top: 1px solid #c9a46666; }
 
 /* ---------- 5. 0.29: On-hit Riders, rejected damage, weapon traits ---------- */
+/* Left of the map, clear of the DM's card on the right and the board tools column. */
 .rider-offers {
-  position: absolute; z-index: 4; right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 8px)); bottom: 230px;
+  position: absolute; z-index: 4; left: 84px; bottom: 150px;
   width: min(320px, calc(100% - 24px)); display: grid; gap: 8px;
 }
 .rider-offer {
@@ -222,6 +223,7 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .rider-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rider-actions button { min-height: 34px; }
 .rider-smite { display: inline-flex; gap: 6px; align-items: center; }
+.table .rider-offer .rider-skip { background: transparent; border: 1px solid #9c7744; color: var(--bh-ink, #2a1a0e); }
 .rider-hint { color: var(--bh-ink-muted, #5a4128); font-size: 11.5px; }
 .roll-rejected { color: #b0584a; font-weight: 600; }
 .attack-traits { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: var(--bh-text-sm, .85rem); }

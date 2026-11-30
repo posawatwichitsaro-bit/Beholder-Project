@@ -15,11 +15,11 @@ export function RiderOffers({ room, send }: { room: Snapshot; send: Send }) {
   const scene = room.scenes.find(item => item.id === room.activeSceneId)
   const combat = scene?.combat
   if (!combat) return null
-  const dm = room.me.role === 'dm'
   const offers = room.rolls.slice(-30).flatMap(roll => {
     if (!roll.attack || roll.sceneId !== scene.id || hidden.includes(roll.id)) return []
     const attacker = room.actors.find(actor => actor.id === roll.sourceId)
-    if (!attacker || !(dm || controlsActor(attacker, room.me.id))) return []
+    // Whoever runs the attacker (a player's own creature, or the DM's own NPC): the DM is not offered players' choices.
+    if (!attacker || !controlsActor(attacker, room.me.id)) return []
     const options = riderOptions(roll, attacker, combat, combat.uses?.[attacker.id]?.sneakTurn)
     return options.length ? [{ roll, attacker, options }] : []
   })
@@ -43,7 +43,7 @@ export function RiderOffers({ room, send }: { room: Snapshot; send: Send }) {
             </select>
             <button type="button" className="primary" onClick={() => use('divineSmite')}>+ {riderLabels.divineSmite}</button>
           </span>}
-          <button type="button" onClick={() => setHidden([...hidden, roll.id])}>ไม่ใช้</button>
+          <button type="button" className="rider-skip" onClick={() => setHidden([...hidden, roll.id])}>ไม่ใช้</button>
         </div>
         {options.includes('sneakAttack') && <small className="rider-hint">ต้องมี Advantage หรือมีพวกยืนติดเป้า และไม่มี Disadvantage · DM ยืนยันอีกครั้ง</small>}
       </article>
