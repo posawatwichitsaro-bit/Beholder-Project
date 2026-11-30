@@ -930,7 +930,7 @@ function HpPopover({ actor, at, close, submit }: {
     {actor.life === 'dead' && <p className="hp-revive-hint">เสียชีวิตแล้ว · ใส่จำนวนบวก เช่น 8 เพื่อชุบชีวิตด้วย HP เท่านั้น</p>}
     <label>จำนวน (ใส่ 8 = รักษา · -15 = ลด HP)<input aria-label="จำนวน" name="amount" value={amount} onChange={event => setAmount(event.target.value)}
       inputMode="numeric" autoFocus required placeholder="เช่น -15 หรือ 8" /></label>
-    <div className="hp-popover-steps" role="group" aria-label="ปรับจำนวนทีละขั้น">
+    <div className="hp-popover-steps" role="group" aria-label="ขั้นปรับ HP">
       {[-10, -5, -1, 1, 5, 10].map(by => <button type="button" key={by} className={by < 0 ? 'hp-step-down' : 'hp-step-up'}
         aria-label={(by < 0 ? 'ลด ' : 'เพิ่ม ') + Math.abs(by)} onClick={() => step(by)}>{by > 0 ? '+' + by : '−' + Math.abs(by)}</button>)}
     </div>
