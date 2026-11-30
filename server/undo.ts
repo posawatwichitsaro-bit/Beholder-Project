@@ -154,7 +154,11 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
     changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')))
   }
   if (!changed.length && !(member.role === 'dm' && rollIds.length)) return
-  const step: UndoStep = { at: Date.now(), label: undoLabels[type] ?? 'การกระทำ', units: changed, ...(member.role === 'dm' && rollIds.length ? { rollIds } : {}) }
+  // 0.27: a turn change remembers whose turn it ended; replaying it (either way) is about that creature only.
+  const turnUnit = changed.find(unit => /^scene:[^:]+:combat$/.test(unit.key))
+  const ended = turnUnit && (turnUnit.before as Order | undefined)?.order?.[(turnUnit.before as Order).turn]?.actorId
+  const step: UndoStep = { at: Date.now(), label: undoLabels[type] ?? 'การกระทำ', units: changed, ...(member.role === 'dm' && rollIds.length ? { rollIds } : {}),
+    ...(ended ? { ended } : {}) }
   room.undoSteps = { ...room.undoSteps, [member.id]: [...(room.undoSteps?.[member.id] ?? []), step].slice(-undoDepth) }
 }
 
@@ -166,28 +170,31 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
 function stillControls(room: Room, member: Member, step: UndoStep) {
   const actorOf = (id: string) => room.actors.find(actor => actor.id === id)
   const sceneOf = (id: string) => room.scenes.find(scene => scene.id === id)
+  const controls = (actorId: string | undefined, fallback?: Actor) => {
+    const actor = (actorId && actorOf(actorId)) || fallback
+    return !actor?.temp || controlsActor(actor, member.id)
+  }
+  // A turn change is about the creature whose turn it ended. Starting the next creature's turn
+  // (its fresh Action uses, the cleared feet) comes with it and hands nobody control of that creature.
+  const turnUnit = step.units.find(unit => /^scene:[^:]+:combat$/.test(unit.key))
+  if (turnUnit) {
+    // Steps saved before `ended` existed: the turn holder in the unit's saved value.
+    const ended = step.ended ?? (turnUnit.before as Order | undefined)?.order?.[(turnUnit.before as Order).turn]?.actorId
+    // Everything else in such a step (the next creature's fresh uses, effects that end or tick at the
+    // turn boundary) is what ending that turn did, so it follows the same answer.
+    return controls(ended)
+  }
   for (const unit of step.units) {
-    // The creatures a unit is about: [actor id, its saved copy if it is gone now].
-    const about: [string | undefined, Actor | undefined][] = []
-    const scene = /^scene:([^:]+):(token|use|moved|combat)(?::(.+))?$/.exec(unit.key)
-    if (unit.key.startsWith('actor:')) about.push([unit.key.slice('actor:'.length), unit.before as Actor | undefined])
+    const scene = /^scene:([^:]+):(token|use|moved)(?::(.+))?$/.exec(unit.key)
+    if (unit.key.startsWith('actor:')) { if (!controls(unit.key.slice('actor:'.length), unit.before as Actor | undefined)) return false }
     else if (scene?.[2] === 'token') {
       const current = sceneOf(scene[1])?.tokens.find(item => item.id === scene[3])
-      about.push([current?.actorId, undefined], [(unit.before as Token | undefined)?.actorId, undefined])
+      if (!controls(current?.actorId) || !controls((unit.before as Token | undefined)?.actorId)) return false
     }
-    // Combat pieces: a creature's Action use, the feet it moved, and whose turn it is (endTurn, next).
-    else if (scene?.[2] === 'use') about.push([scene[3], undefined])
+    // Outside a turn change: a creature's own Action use (a Reaction, an Action) and the feet it moved.
     // (A step only replays while the room is as it left it, so "now" is the step's own result.)
-    else if (scene?.[2] === 'moved') about.push([sceneOf(scene[1])?.combat?.moved?.actorId, undefined])
-    else if (scene?.[2] === 'combat') {
-      // The turn the step ended: undoing it hands that creature its turn back.
-      const before = unit.before as Order | undefined
-      about.push([before?.order?.[before.turn]?.actorId, undefined])
-    }
-    for (const [actorId, fallback] of about) {
-      const actor = (actorId && actorOf(actorId)) || fallback
-      if (actor?.temp && !controlsActor(actor, member.id)) return false
-    }
+    else if (scene?.[2] === 'use') { if (!controls(scene[3])) return false }
+    else if (scene?.[2] === 'moved') { if (!controls(sceneOf(scene[1])?.combat?.moved?.actorId)) return false }
   }
   return true
 }

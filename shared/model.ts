@@ -208,7 +208,9 @@ export function nextLivingTurn(combat: Combat, isDead: (actorId: string) => bool
 /** XP waiting for the DM after a fight: the total from defeated monsters and who fought. */
 export type XpAward = { total: number; actorIds: string[]; at: number }
 /** One undo step: the units a command changed, with their old value and the fingerprint the command left (server/undo.ts). */
-export type UndoStep = { at: number; label: string; units: { key: string; before: unknown; after: number }[]; rollIds?: string[] }
+export type UndoStep = { at: number; label: string; units: { key: string; before: unknown; after: number }[]; rollIds?: string[]
+  /** 0.27: when the step moved a fight's turn on, the creature whose turn it ended (kept for undo and redo alike). */
+  ended?: string }
 export type Scene = {
   /** XP from the last fight, until the DM shares it out or skips it. */
   xpAward?: XpAward

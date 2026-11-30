@@ -192,3 +192,35 @@ test('0.27: combat history (ended turns, Action uses, feet moved) on a Temp crea
   applyCommand(saved, dm, { sceneId: 's', type: 'undo' })
   assert.equal(saved.scenes[0].tokens.find(token => token.id === 't3')!.x, 7)
 })
+
+test('0.27 (review): ending a turn undoes and redoes by whose turn it ended, even when a DM Temp creature is next', () => {
+  const { dm, mira, room, run } = table()
+  const fox: Actor = { ...blankSheet('monster'), id: 'fox', ownerId: '', temp: true, placedBy: 'm', name: 'Fox' }
+  const bat: Actor = { ...blankSheet('monster'), id: 'bat', ownerId: '', temp: true, placedBy: 'dm', name: 'Bat' }
+  room.actors.push(fox, bat)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'fox', x: 5, y: 5 }, { id: 't4', actorId: 'bat', x: 6, y: 6 })
+  run(dm, { type: 'combat', participants: ['hero', 'bat', 'fox', 'gob'] })
+  const order = (...ids: string[]) => {
+    const combat = room.scenes[0].combat!
+    combat.order.sort((a, b) => ids.indexOf(a.actorId) - ids.indexOf(b.actorId))
+    combat.turn = 0
+  }
+  const turn = () => room.scenes[0].combat!.turn
+  // Her own character ends its turn; the DM's Temp Bat is next. Undo and redo both work.
+  order('hero', 'bat', 'fox', 'gob')
+  run(mira, { type: 'endTurn', actorId: 'hero' })
+  assert.equal(turn(), 1)
+  run(mira, { type: 'undo' })
+  assert.equal(turn(), 0, 'undo hands Hero the turn back')
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1, 'redo ends it again')
+  // Her own Temp Fox ends its turn; the Bat is next. Undo and redo both work.
+  order('fox', 'bat', 'hero', 'gob')
+  run(mira, { type: 'endTurn', actorId: 'fox' })
+  run(mira, { type: 'undo' })
+  assert.equal(turn(), 0)
+  run(mira, { type: 'redo' })
+  assert.equal(turn(), 1)
+  // Advancing never hands her the Bat: she cannot end the Bat's turn, and a Bat step is never hers to replay.
+  assert.throws(() => run(mira, { type: 'endTurn', actorId: 'bat' }), /เทิร์น/)
+})
