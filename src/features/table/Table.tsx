@@ -3,7 +3,7 @@ import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
 import type { LibrarySection } from '../library/PersonalLibrary.tsx'
 import { StoragePanel } from '../account/StoragePanel.tsx'
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { blankSheet, controlsActor, sizes, objectDefinition, objectLabels, objectOwner, tokenRoleLabels } from '../../../shared/model.ts'
 import type { Actor, InventoryItem, ObjectDefinition, Roll, Scene, Sheet, Snapshot, Template, TokenRole } from '../../../shared/model.ts'
@@ -16,6 +16,7 @@ import { upgradeFromSrd } from '../../../shared/monsterManual.ts'
 import { Board } from '../board/Board.tsx'
 import { CombatPanel } from '../combat/CombatPanel.tsx'
 import { DamageTypeSelect } from '../combat/CombatEffects.tsx'
+import { hpPopoverPlace } from './hpPopoverPlace.ts'
 import { InitiativeBar, TurnBanner } from '../combat/InitiativeBar.tsx'
 import { DamageQueue } from '../combat/DamageQueue.tsx'
 import { EffectsPanel, PendingSaves } from '../combat/EffectsPanel.tsx'
@@ -905,9 +906,20 @@ function HpPopover({ actor, at, close, submit }: {
 }) {
   const [amount, setAmount] = useState('')
   const box = useRef<HTMLFormElement>(null)
-  const width = 288
-  const left = at.x + 18 + width <= window.innerWidth - 8 ? at.x + 18 : Math.max(8, at.x - 18 - width)
-  const top = Math.min(Math.max(8, at.y - 48), window.innerHeight - 360)
+  const width = Math.min(288, window.innerWidth - 16)
+  const [place, setPlace] = useState<{ left: number; top: number; maxHeight?: number }>({ left: -9999, top: 0 })
+  // Placed from its real height (it grows when the fold opens): beside the token if it fits,
+  // else below or above it; never over the token, and always inside the window (it scrolls inside if it must).
+  useLayoutEffect(() => {
+    const element = box.current
+    if (!element) return
+    const fit = () => setPlace(hpPopoverPlace(at, { width, height: element.scrollHeight }, { width: window.innerWidth, height: window.innerHeight }))
+    fit()
+    const watch = new ResizeObserver(fit)
+    watch.observe(element)
+    window.addEventListener('resize', fit)
+    return () => { watch.disconnect(); window.removeEventListener('resize', fit) }
+  }, [at.x, at.y, width])
   useEffect(() => {
     const outside = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node)) close() }
     // Registered after the click that opened it.
@@ -918,7 +930,7 @@ function HpPopover({ actor, at, close, submit }: {
     const next = (Number(value) || 0) + by
     return next ? String(next) : ''
   })
-  return <form ref={box} className="dialog compact hp-popover" role="dialog" aria-label={'ปรับ HP · ' + actor.name} style={{ left, top, width }}
+  return <form ref={box} className="dialog compact hp-popover" role="dialog" aria-label={'ปรับ HP · ' + actor.name} style={{ left: place.left, top: place.top, width, maxHeight: place.maxHeight }}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close() } }}
     onSubmit={async event => {
       event.preventDefault()
@@ -941,3 +953,4 @@ function HpPopover({ actor, at, close, submit }: {
     <footer><button type="button" onClick={close}>ยกเลิก</button><button className="primary">ยืนยันการปรับ HP</button></footer>
   </form>
 }
+

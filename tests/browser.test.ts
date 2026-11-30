@@ -2288,6 +2288,17 @@ test('0.28: a player adjusts their own Character HP from the wheel; the box open
   const overlaps = frame.x < token.right && frame.x + frame.width > token.left && frame.y < token.bottom && frame.y + frame.height > token.top
   assert.ok(!overlaps, 'the box does not cover the token')
   assert.ok(Math.abs(frame.x - at.x) < 340 && Math.abs(frame.y - at.y) < 380, 'the box opens near the pointer')
+  // Review: with the fold open (damage type, Temp HP) the confirm button is still inside the window.
+  const reachable = async (page: Page, dialog: typeof box) => {
+    await dialog.locator('summary').click()
+    const button = dialog.getByRole('button', exact('ยืนยันการปรับ HP'))
+    await button.scrollIntoViewIfNeeded()
+    const b = (await button.boundingBox())!
+    const view = page.viewportSize()!
+    assert.ok(b.y >= 0 && b.y + b.height <= view.height && b.x >= 0 && b.x + b.width <= view.width, 'confirm button inside the window: ' + JSON.stringify(b))
+    await dialog.locator('summary').click()
+  }
+  await reachable(mira, box)
   await box.getByRole('button', exact('ลด 5')).click()
   await box.getByRole('button', exact('ลด 1')).click()
   assert.equal(await box.getByLabel('จำนวน').inputValue(), '-6')
@@ -2300,6 +2311,33 @@ test('0.28: a player adjusts their own Character HP from the wheel; the box open
   await quick.fill('3')
   await quick.press('Enter')
   await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Lyra')?.hp === 17, path)
+  // Review: on a phone the box leaves the token uncovered too, fold open or not.
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await phone.context().addCookies(await mira.context().cookies())
+  await phone.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ tourSeen: { dm: true, player: true }, seenNews: 'all', dicePin: true })))
+  await phone.goto(base + '/room/' + room.id)
+  const phoneCanvas = phone.locator(boardCanvas + '[data-renderer=pixi]')
+  await phoneCanvas.waitFor()
+  await phone.waitForTimeout(500)
+  const [px, py] = (await phoneCanvas.getAttribute('data-camera'))!.split(',').map(Number)
+  const pz = Number(await phoneCanvas.getAttribute('data-zoom'))
+  const pf = (await phoneCanvas.boundingBox())!
+  const onPhone = { x: pf.x + px + 5.5 * 48 * pz, y: pf.y + py + 4.5 * 48 * pz, cell: 48 * pz }
+  await phone.mouse.click(onPhone.x, onPhone.y, { button: 'right' })
+  await phone.locator('.context-popover').getByRole('button', exact('ปรับ HP')).click()
+  const phoneBox = phone.getByRole('dialog', exact('ปรับ HP · Lyra'))
+  await phoneBox.waitFor()
+  for (const fold of [false, true]) {
+    if (fold) await phoneBox.locator('summary').click()
+    await phone.waitForTimeout(200)
+    const f = (await phoneBox.boundingBox())!
+    const half = onPhone.cell / 2
+    const over = f.x < onPhone.x + half && f.x + f.width > onPhone.x - half && f.y < onPhone.y + half && f.y + f.height > onPhone.y - half
+    assert.ok(!over, 'phone: the box does not cover the token (fold ' + fold + '): ' + JSON.stringify(f))
+  }
+  await phoneBox.locator('summary').click()
+  await reachable(phone, phoneBox)
+  await phone.close()
   // The DM's Rat: no ปรับ HP for her.
   await mira.keyboard.press('Escape')
   const rat = await screen(9, 4)
