@@ -33,7 +33,7 @@ import { WorldMapPanel, WorldMapPresenter, WorldMapViewer } from '../world/World
 import type { EncounterPlacement } from '../encounters/EncounterPanel.tsx'
 import type { Handout } from '../../../shared/handouts.ts'
 import { DiceReveal } from '../dice/DiceReveal.tsx'
-import { DiceBar } from '../dice/DiceBar.tsx'
+import { DiceBar, RollFeed } from '../dice/DiceBar.tsx'
 import { usePrefs } from '../../state/prefs.ts'
 import { PersonalLibrary } from '../library/PersonalLibrary.tsx'
 import { ObjectEditor, ObjectActions } from '../objects/Objects.tsx'
@@ -781,6 +781,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       <DiceBar room={room} scene={scene} send={commandHere} rolls={room.rolls} history={rollHistory} open={diceOpen} setOpen={setDiceOpen}
         privateRoll={privateRoll} setPrivateRoll={setPrivateRoll} targetId={dm ? combatTarget || boardSelected || undefined : attackTarget || undefined} pickedActorId={boardSelected || undefined} />
       <DiceReveal rolls={room.rolls} />
+      <RollFeed rolls={room.rolls} />
       {scene && showTurnRail && <InitiativeBar scene={scene} room={room} send={commandHere} focus={actorId => {
         if (menuOpen) closePanels()
         setCameraFocus(current => ({ actorId, sequence: (current?.sequence ?? 0) + 1 }))

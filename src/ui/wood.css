@@ -1,0 +1,86 @@
+/*
+ * 0.24 · Carved wood and readable fields (Grimoire, medieval fantasy).
+ *
+ * Loaded last so it wins over the legacy and feature sheets:
+ *   1. Every text field is a parchment inlay with dark ink. Before, many fields
+ *      inherited ink-coloured text from a parchment panel while keeping a dark
+ *      field, so typed text was nearly invisible.
+ *   2. The dark "leather" surfaces become walnut planks: a warm base, long grain
+ *      drawn by SVG noise (no image files), fine rings and a brass-edged bevel.
+ */
+:root {
+  /* Long horizontal grain: noise stretched along x, tinted dark brown with alpha. */
+  --bh-wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1000' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.19' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.05 0 0 0 0 0.02 0 0 0 1.1 -0.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --bh-wood-rings: repeating-linear-gradient(180deg, #ffffff06 0 1px, transparent 1px 5px, #00000010 5px 6px, transparent 6px 9px);
+  --bh-wood: var(--bh-wood-grain), var(--bh-wood-rings), linear-gradient(180deg, #45301f, #33231a 55%, #2a1c14);
+  --bh-wood-dark: var(--bh-wood-grain), var(--bh-wood-rings), linear-gradient(180deg, #33231a, #241811);
+  --bh-wood-light: var(--bh-wood-grain), var(--bh-wood-rings), linear-gradient(180deg, #5a3e28, #4a3220);
+  --bh-wood-bevel: inset 0 1px 0 #f2c98a2e, inset 0 -2px 0 #0000004d, inset 0 0 0 1px #00000040;
+
+  /* Parchment field */
+  --bh-field: #f7eedb;
+  --bh-field-ink: #2a1a0e;
+  --bh-field-line: #a8865a;
+  --bh-field-hint: #8a6f50;
+}
+
+/* ---------- 1. Text fields: parchment inlay, dark ink, always readable ---------- */
+:is(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button], [type=reset]), select, textarea) {
+  background-color: var(--bh-field);
+  background-image: linear-gradient(180deg, #e9dbbd 0, var(--bh-field) 5px);
+  color: var(--bh-field-ink);
+  border-color: var(--bh-field-line);
+  caret-color: var(--bh-crimson);
+  box-shadow: inset 0 1px 3px #4a2e1440;
+}
+:is(input, textarea)::placeholder { color: var(--bh-field-hint); opacity: 1; }
+:is(input:not([type=checkbox], [type=radio]), select, textarea):focus-visible {
+  border-color: var(--bh-brass); outline: 2px solid var(--bh-brass-bright); outline-offset: 1px;
+  box-shadow: inset 0 1px 3px #4a2e1440, 0 0 0 4px #e0b87833;
+}
+:is(input, select, textarea):disabled, input[readonly] { background-color: #e4d3b3; background-image: none; color: #6e5034; }
+select option { background: var(--bh-field); color: var(--bh-field-ink); }
+/* Fields that are deliberately bare (search lines set into a bar) keep their own look. */
+.manage-search input { background: transparent; background-image: none; box-shadow: none; color: var(--bh-text); }
+.manage-search input::placeholder { color: var(--bh-text-muted); }
+
+/* ---------- 2. Walnut planks for the dark surfaces ---------- */
+.table .hud-top {
+  background: var(--bh-wood-dark);
+  box-shadow: 0 2px 14px #000a, inset 0 -1px 0 #e0b87833, inset 0 1px 0 #f2c98a1f;
+}
+.hud-dock-panel, .bh-panel[data-surface='leather'], .dice-menu, .table .board-tools, .entry form, .lobby-form {
+  background: var(--bh-wood);
+  box-shadow: var(--bh-wood-bevel), var(--bh-shadow-2, 0 8px 24px #0008);
+}
+.hud-dock-head {
+  background: var(--bh-wood-light);
+  box-shadow: inset 0 1px 0 #f2c98a33, inset 0 -1px 0 #00000059;
+}
+/* Rail buttons and round tools: small turned-wood knobs that keep their category colour as a stain. */
+.hud-menu, .table .scale, .table .placing { background-image: var(--bh-wood-grain), var(--bh-wood-rings); }
+.hud-rail-button { background-image: var(--bh-wood-grain), linear-gradient(180deg, #ffffff14, #00000026); background-blend-mode: multiply, normal; }
+/* Brass corner studs on the dock panels and the dice menu. */
+.hud-dock-panel, .dice-menu { position: relative; }
+.hud-dock-panel::after, .dice-menu::after {
+  content: ''; position: absolute; inset: 5px; pointer-events: none; border-radius: inherit;
+  background:
+    radial-gradient(circle at 0 0, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) top left / 10px 10px no-repeat,
+    radial-gradient(circle at 100% 0, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) top right / 10px 10px no-repeat,
+    radial-gradient(circle at 0 100%, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) bottom left / 10px 10px no-repeat,
+    radial-gradient(circle at 100% 100%, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) bottom right / 10px 10px no-repeat;
+  opacity: .85;
+}
+/* Plain buttons on wood: a slightly raised plank with a brass hairline. */
+.hud-dock-panel button:not(.primary, .danger, .bh-chip, .hud-dock-action, [class*='sheet-'], [role=tab]),
+.dice-menu button:not(.primary, .danger, .bh-chip, [role=tab]) {
+  background-image: linear-gradient(180deg, #ffffff12, #00000022);
+  box-shadow: inset 0 1px 0 #f2c98a26, 0 1px 2px #0006;
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .hud-dock-panel::after, .dice-menu::after { display: none; }
+}
+/* The lobby's own dark fields follow the same parchment inlay. */
+.lobby .lobby-form input { background-color: var(--bh-field); color: var(--bh-field-ink); border-color: var(--bh-field-line); }
+/* The empty-board card is a carved sign. */
+.empty .bh-empty { background: var(--bh-wood); border: 1px solid var(--bh-brass); box-shadow: var(--bh-wood-bevel), 0 10px 30px #000a; }

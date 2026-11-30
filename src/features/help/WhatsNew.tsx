@@ -1,20 +1,19 @@
-import { Earth, Presentation, Sparkles } from 'lucide-react'
+import { Dices, Sparkles } from 'lucide-react'
 import { appVersion } from '../../../shared/version.ts'
 import type { PanelId } from '../shell/panelRegistry.ts'
 
 /**
- * "มีอะไรใหม่" (0.22): shown once to a DM who had already finished the tour, after the table updates.
- * Points at what DMs said they could not find, and what changed for everyone.
+ * "มีอะไรใหม่" (since 0.22): shown once to a DM who had already finished the tour, after the table updates.
+ * 0.24: the dice bar from 0.23 (with its feedback round) and the wood look with readable fields.
  */
 export function WhatsNew({ close, openPanel }: { close: () => void; openPanel: (id: PanelId) => void }) {
   return <aside className="whats-new" role="dialog" aria-label={'มีอะไรใหม่ใน ' + appVersion}>
     <h2><Sparkles size={16} aria-hidden="true" /> มีอะไรใหม่ใน {appVersion}</h2>
     <ul>
-      <li><b>ชื่อปุ่ม</b> ขึ้นข้างไอคอนบนแถบด้านขวาแล้ว (ปิดได้ใน ตั้งค่าการแสดงผล)</li>
-      <li><button type="button" onClick={() => openPanel('world')}><Earth size={14} aria-hidden="true" /> แผนที่โลก</button> อยู่บนแถบด้านขวา หรือกด W</li>
-      <li><button type="button" onClick={() => openPanel('handouts')}><Presentation size={14} aria-hidden="true" /> นำเสนอ</button> (เดิมชื่อ Cutscene) เปิดภาพ สไลด์ หรือแผนที่โลกเต็มจอให้ทุกคน กด H</li>
-      <li><b>ย่อ ขยาย หมุน พลิก</b> Token และ Object ด้วยที่จับรอบชิ้นที่เลือก</li>
-      <li><b>จังหวะการโจมตี</b> ขึ้นผลทีละขั้น ปรับเร็วหรือช้าได้ใน ตั้งค่าการแสดงผล</li>
+      <li><button type="button" onClick={() => openPanel('dice')}><Dices size={14} aria-hidden="true" /> แถบลูกเต๋า</button> อยู่ขอบล่าง ซ่อนเองจนกว่าเมาส์จะเข้าใกล้ กดหมุดเพื่อเปิดค้าง หรือย้ายไปขอบขวาได้ · D เปิดเมนูเต็ม</li>
+      <li><b>ลูกเต๋า 3D</b> ตกลงบนแผนที่เหมือนทอยในถาด ผลทอยขึ้นมุมขวาล่างชั่วคราว (ดูย้อนหลังใน Log)</li>
+      <li><b>ทอยลับของ DM</b> ปุ่มบอกชัดว่า "ทุกคนเห็น" หรือ "เห็นแค่ DM"</li>
+      <li><b>ช่องพิมพ์ข้อความ</b> เป็นกระดาษพื้นสว่าง ตัวอักษรเข้ม อ่านออกทุกที่ และแผงต่าง ๆ เป็นลายไม้</li>
     </ul>
     <button type="button" className="primary" onClick={close}>เข้าใจแล้ว</button>
   </aside>
