@@ -191,6 +191,8 @@ export function objectDefinition(object: SceneObject): ObjectDefinition {
 }
 
 export type Combat = {
+  /** 0.29: tells one encounter from the next in the same scene (old hits never offer riders in a new fight). */
+  id?: string
   order: { actorId: string; initiative: number }[]; turn: number; round: number
   deathSaveAt?: string
   /** Feet the creature whose turn it is has moved this turn (diagonals count 5 ft, 2024 rules). */

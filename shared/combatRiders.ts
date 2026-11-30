@@ -51,7 +51,7 @@ export const fiendOrUndead = (creature: Pick<Actor, 'monsterReference'> | undefi
   /\b(Fiend|Undead)\b/.test((creature?.monsterReference?.statBlock ?? '').slice(0, 200))
 
 /** The fight's turn right now, as movement keys it ("round:turn"). */
-export const turnKeyOf = (combat: NonNullable<Scene['combat']>) => combat.round + ':' + combat.turn
+export const turnKeyOf = (combat: NonNullable<Scene['combat']>) => (combat.id ? combat.id + '@' : '') + combat.round + ':' + combat.turn
 /** Spell slots that are left, lowest first (normal and Pact). */
 export function slotsLeft(sheet: Pick<Sheet, 'slots' | 'pactSlots'>) {
   const normal = (parseSlots(sheet.slots ?? '') ?? []).filter(slot => slot.left > 0).map(slot => ({ level: slot.level, pact: false }))

@@ -67,7 +67,7 @@
 .sheet-targeting, .sheet-inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .sheet-targeting label, .sheet-inline label { flex: 1 1 140px; }
 .sheet-attacks { display: flex; flex-direction: column; gap: 6px; }
-.sheet-attack { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; padding: 6px 8px; border-radius: var(--bh-radius-md); background: var(--bh-parchment-2); border: 1px solid var(--bh-parchment-line); }
+.sheet-attack { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; padding: 6px 8px; border-radius: var(--bh-radius-md); background: var(--bh-parchment-2); border: 1px solid var(--bh-parchment-line); }
 .sheet-attack-name { display: flex; align-items: center; gap: 6px; font: 700 1.05rem var(--bh-font-display); flex-wrap: wrap; }
 .sheet-attack-name small { flex-basis: 100%; font: 400 var(--bh-text-xs) var(--bh-font-body); color: var(--bh-ink-muted); }
 .sheet-spell-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }

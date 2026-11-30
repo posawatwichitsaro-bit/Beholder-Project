@@ -141,3 +141,36 @@ test('0.29: damage rolled from a sheet or a saved roll in a fight with a target 
   assert.equal(last(room).applied, true)
   assert.equal(room.actors[2].hp, hp - last(room).total)
 })
+
+test('0.29 QA: a hit from an earlier encounter offers no rider in a new one, even on the same round and turn', () => {
+  const { dm, mira, room, run, hit } = table()
+  run(dm, { type: 'combat', participants: ['vex', 'ghoul'] })
+  while (room.scenes[0].combat!.order[room.scenes[0].combat!.turn].actorId !== 'vex') run(dm, { type: 'next' })
+  const stab = hit(mira, { actorId: 'vex', weaponIndex: 0 })
+  run(dm, { type: 'end' })
+  run(dm, { type: 'combat', participants: ['vex', 'ghoul'] })
+  const combat = room.scenes[0].combat!
+  // Line the new fight up on the very round and turn the old hit was made in.
+  const [round, turn] = stab.attack!.turnKey.split('@').at(-1)!.split(':').map(Number)
+  combat.round = round; combat.turn = turn
+  assert.deepEqual(riderOptions(stab, room.actors[0], combat), [])
+  assert.throws(() => run(mira, { type: 'rider', rollId: stab.id, kind: 'sneakAttack' }), /ใช้กับการโจมตีนี้ไม่ได้/)
+})
+
+test('0.29 QA: an Opportunity Attack from the card strikes with a melee weapon, so a Finesse Dagger can Sneak Attack', () => {
+  const { dm, mira, room, run } = table()
+  room.actors[0].attacks = [{ ...maul, notes: 'DEX · Ammunition (Range 80/320)', ranged: true }, dagger]
+  run(dm, { type: 'combat', participants: ['vex', 'ghoul'] })
+  const combat = room.scenes[0].combat!
+  while (combat.order[combat.turn].actorId !== 'ghoul') run(dm, { type: 'next' })
+  for (let tries = 0; tries < 50; tries++) {
+    combat.prompts = [{ id: 'p' + tries, attackerId: 'vex', targetId: 'ghoul', at: Date.now() }]
+    run(mira, { type: 'opportunity', promptId: 'p' + tries, attack: true })
+    const attack = [...room.rolls].reverse().find(roll => roll.attack)!
+    assert.equal(attack.attack!.weaponIndex, 1, 'the Dagger, not the bow')
+    if (attack.outcome === 'พลาด') { delete combat.uses; continue }
+    assert.deepEqual(riderOptions(attack, room.actors[0], combat, combat.uses?.vex?.sneakTurn), ['sneakAttack'])
+    return
+  }
+  throw new Error('never hit')
+})

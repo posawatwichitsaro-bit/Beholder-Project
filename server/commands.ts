@@ -1607,7 +1607,10 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       combat.prompts = combat.prompts!.filter(item => item.id !== prompt.id)
       if (command.attack !== true) return {}
       if (!target.tokens.some(token => token.actorId === prompt.targetId)) throw new Invalid('เป้าหมายออกจากฉากแล้ว')
-      return runCommand(room, member, { type: 'sheetRoll', rollType: 'attack', sceneId: target.id, actorId: prompt.attackerId, targetId: prompt.targetId })
+      // An Opportunity Attack is a melee attack: use the first melee weapon on the sheet, so its traits (Finesse) count.
+      const melee = (get(room.actors, prompt.attackerId).attacks ?? []).findIndex(weapon => !weaponTraits(weapon).ranged)
+      return runCommand(room, member, { type: 'sheetRoll', rollType: 'attack', sceneId: target.id, actorId: prompt.attackerId, targetId: prompt.targetId,
+        ...(melee >= 0 ? { weaponIndex: melee } : {}) })
     }
     case 'terrain': {
       // DM paints Difficult Terrain (any scene, vision or not), or clears it.

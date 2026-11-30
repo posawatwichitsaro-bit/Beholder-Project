@@ -212,7 +212,8 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 /* Left of the map, clear of the DM's card on the right and the board tools column. */
 .rider-offers {
   position: absolute; z-index: 4; left: 84px; bottom: 150px;
-  width: min(320px, calc(100% - 24px)); display: grid; gap: 8px;
+  width: min(320px, calc(100% - 24px)); display: grid; gap: 8px; align-content: start;
+  max-height: calc(100% - 170px); overflow-y: auto; overscroll-behavior: contain;
 }
 .rider-offer {
   display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid #c9a466;
@@ -228,4 +229,4 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .roll-rejected { color: #b0584a; font-weight: 600; }
 .attack-traits { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: var(--bh-text-sm, .85rem); }
 .attack-trait { display: inline-flex; align-items: center; gap: 4px; }
-@media (max-width: 760px) { .rider-offers { right: 8px; left: 8px; width: auto; bottom: 200px; } }
+@media (max-width: 760px) { .rider-offers { right: 8px; left: 8px; width: auto; bottom: 200px; max-height: calc(100% - 216px); } }
