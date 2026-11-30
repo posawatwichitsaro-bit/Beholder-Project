@@ -2506,7 +2506,8 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   await dm.getByText('7/10', { exact: true }).waitFor()
   await one.keyboard.press('Escape')
   await one.locator(boardCanvas).click({ position: { x: 165, y: 115 }, button: 'right' })
-  assert.equal(await one.getByRole('button', exact('ปรับ HP')).count(), 0)
+  // 0.28: a player adjusts their own character's HP too.
+  assert.equal(await one.getByRole('button', exact('ปรับ HP')).count(), 1)
   await one.getByRole('button', exact('เปิดชีต')).click()
   await one.getByRole('button', exact('STR check')).click()
   // 0.23: everyone gets the result (it flashes by in the reveal).
