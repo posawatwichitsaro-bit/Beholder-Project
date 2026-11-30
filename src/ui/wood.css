@@ -10,7 +10,7 @@
  */
 :root {
   /* Long horizontal grain: noise stretched along x, tinted dark brown with alpha. */
-  --bh-wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.19' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.05 0 0 0 0 0.02 0 0 0 1.1 -0.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --bh-wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1000' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.19' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.05 0 0 0 0 0.02 0 0 0 1.1 -0.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --bh-wood-rings: repeating-linear-gradient(180deg, #ffffff06 0 1px, transparent 1px 5px, #00000010 5px 6px, transparent 6px 9px);
   --bh-wood: var(--bh-wood-grain), var(--bh-wood-rings), linear-gradient(180deg, #45301f, #33231a 55%, #2a1c14);
   --bh-wood-dark: var(--bh-wood-grain), var(--bh-wood-rings), linear-gradient(180deg, #33231a, #241811);
