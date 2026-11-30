@@ -172,3 +172,11 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
   .in-combat .board-tools { top: 178px; }
 }
 @media (prefers-reduced-motion: reduce) { .table .initiative-entry[aria-current=step] .initiative-portrait { animation: none; } }
+@media (max-width: 760px) {
+  /* Phone: the banner spans the map width; star and name on one line, chips and End Turn wrap below. */
+  .table .turn-banner, .table:has(> .hud-dock:not([hidden])) .turn-banner {
+    left: 8px; right: 8px; transform: none; max-width: none; justify-content: flex-start; gap: 6px 8px;
+  }
+  .table .turn-banner-text { flex: 1 1 auto; white-space: normal; }
+  .in-combat .board-tools { top: 250px; }
+}
