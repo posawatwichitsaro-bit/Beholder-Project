@@ -576,7 +576,9 @@ test('a player takes gear from the SRD item catalog, wields the weapon and wears
   await sheet.getByRole('button', exact('สวมใส่')).click()
   await waitInPage(page, async url => (await (await fetch(url)).json()).actors[0].ac === 14, path)
   const vex = await actorOf()
-  assert.deepEqual(vex.attacks?.[0] && { ...vex.attacks[0], notes: undefined }, { name: 'Rapier', bonus: 5, damage: '1d8+3', damageKind: 'piercing', notes: undefined })
+  assert.deepEqual(vex.attacks?.[0] && { ...vex.attacks[0], notes: undefined }, { name: 'Rapier', bonus: 5, damage: '1d8+3', damageKind: 'piercing', notes: undefined,
+    // 0.29: the traits the combat add-ons read.
+    ability: 'DEX', light: false, finesse: true, ranged: false })
   assert.equal(vex.ac, 11 + 3, 'Leather Armor: 11 + Dex')
   const potion = vex.inventory!.find(item => item.ref === 'srd-5.2.1:magic:potions-of-healing')!
   assert.deepEqual([potion.name, potion.quantity, potion.rarity], ['Potion of Healing (greater)', 2, 'Uncommon'])
