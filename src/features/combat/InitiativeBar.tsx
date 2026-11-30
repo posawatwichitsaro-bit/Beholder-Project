@@ -2,7 +2,7 @@ import { shownHp, useHpHold } from '../../state/pacing.ts'
 import { feetMoved, speedNow } from '../../../shared/movement.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Star } from 'lucide-react'
 import { nextLivingTurn } from '../../../shared/model.ts'
 import type { Scene, Snapshot } from '../../../shared/model.ts'
 import { CrossedSwordsIcon, HpBar } from '../../ui/index.ts'
@@ -117,8 +117,9 @@ export function TurnBanner({ scene, room, send }: { scene: Scene; room: Snapshot
   if (!mine) return null
   return <div className="turn-banner" role="status" {...bannerMovable}>
     <MoveHandle id="turn-banner" label="ป้ายถึงเทิร์น" />
+    <Star className="turn-banner-star" size={16} aria-hidden="true" />
     <span className="turn-banner-text">ถึงเทิร์นของคุณ, {mine.name}</span>
     <TurnChips actor={mine} scene={scene} command={command => send({ ...command, sceneId: scene.id })} compact />
-    <button type="button" onClick={() => void send({ type: 'endTurn', sceneId: scene.id, actorId: mine.id })}>จบเทิร์น</button>
+    <button type="button" className="turn-banner-end" onClick={() => void send({ type: 'endTurn', sceneId: scene.id, actorId: mine.id })}>จบเทิร์น</button>
   </div>
 }
