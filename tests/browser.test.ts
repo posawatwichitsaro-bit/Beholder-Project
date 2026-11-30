@@ -1634,6 +1634,14 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
   await show.waitFor({ state: 'detached' })
   assert.equal(await mira.getByRole('button', exact('ดู Cutscene ที่ DM กำลังนำเสนอ')).count(), 0)
 
+  // 0.24: the version sits in the top bar for DM and players, uncovered, to quote in reports.
+  for (const page of [dm, mira]) {
+    const version = page.locator('.hud-version')
+    assert.equal(await version.textContent(), 'v' + appVersion)
+    const box = (await version.boundingBox())!
+    const atPoint = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [box.x + box.width / 2, box.y + box.height / 2])
+    assert.equal(atPoint, 'hud-version', 'nothing covers the version')
+  }
   // The map: Mira's copy is black beyond the door; the DM's is whole.
   const sharp = (await import('sharp')).default
   const map = await sharp({ create: { width: 14 * 48, height: 9 * 48, channels: 3, background: '#ffffff' } }).png().toBuffer()
