@@ -165,23 +165,33 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
  */
 function stillControls(room: Room, member: Member, step: UndoStep) {
   const actorOf = (id: string) => room.actors.find(actor => actor.id === id)
+  const sceneOf = (id: string) => room.scenes.find(scene => scene.id === id)
   for (const unit of step.units) {
-    let actorId: string | undefined
-    let fallback: Actor | undefined
-    if (unit.key.startsWith('actor:')) {
-      actorId = unit.key.slice('actor:'.length)
-      fallback = unit.before as Actor | undefined
-    } else {
-      const token = /^scene:([^:]+):token:(.+)$/.exec(unit.key)
-      if (!token) continue
-      const current = room.scenes.find(scene => scene.id === token[1])?.tokens.find(item => item.id === token[2])
-      actorId = current?.actorId ?? (unit.before as Token | undefined)?.actorId
+    // The creatures a unit is about: [actor id, its saved copy if it is gone now].
+    const about: [string | undefined, Actor | undefined][] = []
+    const scene = /^scene:([^:]+):(token|use|moved|combat)(?::(.+))?$/.exec(unit.key)
+    if (unit.key.startsWith('actor:')) about.push([unit.key.slice('actor:'.length), unit.before as Actor | undefined])
+    else if (scene?.[2] === 'token') {
+      const current = sceneOf(scene[1])?.tokens.find(item => item.id === scene[3])
+      about.push([current?.actorId, undefined], [(unit.before as Token | undefined)?.actorId, undefined])
     }
-    const actor = (actorId && actorOf(actorId)) || fallback
-    if (actor?.temp && !controlsActor(actor, member.id)) return false
+    // Combat pieces: a creature's Action use, the feet it moved, and whose turn it is (endTurn, next).
+    else if (scene?.[2] === 'use') about.push([scene[3], undefined])
+    // (A step only replays while the room is as it left it, so "now" is the step's own result.)
+    else if (scene?.[2] === 'moved') about.push([sceneOf(scene[1])?.combat?.moved?.actorId, undefined])
+    else if (scene?.[2] === 'combat') {
+      // The turn the step ended: undoing it hands that creature its turn back.
+      const before = unit.before as Order | undefined
+      about.push([before?.order?.[before.turn]?.actorId, undefined])
+    }
+    for (const [actorId, fallback] of about) {
+      const actor = (actorId && actorOf(actorId)) || fallback
+      if (actor?.temp && !controlsActor(actor, member.id)) return false
+    }
   }
   return true
 }
+type Order = Pick<NonNullable<Scene['combat']>, 'order' | 'turn'>
 
 /** Put one unit back to `value` (undefined = it did not exist). */
 function restore(room: Room, key: string, value: unknown) {

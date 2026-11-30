@@ -152,3 +152,43 @@ test('0.27: a saved step on a Temp creature replays only while its member still 
   applyCommand(saved, mira, { sceneId: 's', type: 'undo' })
   assert.equal(saved.scenes[0].tokens[0].y, 0)
 })
+
+test('0.27: combat history (ended turns, Action uses, feet moved) on a Temp creature replays only for whoever controls it now', () => {
+  const { dm, mira, room, run } = table()
+  const wolf: Actor = { ...blankSheet('monster'), id: 'wolf', ownerId: '', temp: true, placedBy: 'm', name: 'Wolf', speed: 40 }
+  room.actors.push(wolf)
+  room.scenes[0].tokens.push({ id: 't3', actorId: 'wolf', x: 5, y: 5 })
+  run(dm, { type: 'combat', participants: ['wolf', 'hero', 'gob'] })
+  const combat = room.scenes[0].combat!
+  // The Wolf goes first, so ending its turn never starts a new round (which clears everyone's history).
+  combat.order.sort((a, b) => (a.actorId === 'wolf' ? -1 : 0) - (b.actorId === 'wolf' ? -1 : 0))
+  combat.turn = 0
+  const wolfTurn = combat.turn
+  // While Mira runs the Wolf her combat steps undo normally.
+  run(mira, { type: 'move', tokenId: 't3', x: 6, y: 5 })
+  run(mira, { type: 'undo' })
+  assert.equal(room.scenes[0].tokens[2].x, 5)
+  run(mira, { type: 'endTurn', actorId: 'wolf' })
+  run(mira, { type: 'undo' })
+  // (undo puts back a fresh combat object, so read it again)
+  assert.equal(room.scenes[0].combat!.turn, wolfTurn, 'her End Turn on the Wolf undoes')
+  // A step saved while the Wolf was shared, replayed after it became the DM's (pre-0.27 history), stays put.
+  run(mira, { type: 'move', tokenId: 't3', x: 7, y: 5 })
+  run(mira, { type: 'endTurn', actorId: 'wolf' })
+  assert.notEqual(room.scenes[0].combat!.turn, wolfTurn)
+  delete wolf.placedBy
+  const saved: Room = JSON.parse(JSON.stringify(room, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).reverse()) : value))
+  const turn = saved.scenes[0].combat!.turn
+  assert.match((applyCommand(saved, mira, { sceneId: 's', type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  assert.equal(saved.scenes[0].combat!.turn, turn, 'the ended turn is not handed back')
+  assert.match((applyCommand(saved, mira, { sceneId: 's', type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  assert.equal(saved.scenes[0].tokens.find(token => token.id === 't3')!.x, 7, 'the move is not taken back')
+  // Unrelated history is untouched: Mira's own character and the DM still undo.
+  applyCommand(saved, mira, { sceneId: 's', type: 'move', tokenId: 't1', x: 0, y: 2 })
+  applyCommand(saved, mira, { sceneId: 's', type: 'undo' })
+  assert.equal(saved.scenes[0].tokens[0].y, 0)
+  applyCommand(saved, dm, { sceneId: 's', type: 'move', tokenId: 't3', x: 9, y: 9 })
+  applyCommand(saved, dm, { sceneId: 's', type: 'undo' })
+  assert.equal(saved.scenes[0].tokens.find(token => token.id === 't3')!.x, 7)
+})
