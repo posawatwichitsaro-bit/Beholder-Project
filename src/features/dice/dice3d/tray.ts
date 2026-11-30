@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshStandardMaterial,
-  PerspectiveCamera, PlaneGeometry, Quaternion, SRGBColorSpace, Scene, Timer, Vector3, WebGLRenderer
+  PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, SRGBColorSpace, Scene, ShadowMaterial, Timer, Vector3, WebGLRenderer
 } from 'three'
 import type { Die } from './plan.ts'
 import { faceLabel } from './plan.ts'
@@ -11,9 +11,15 @@ import { landing, shapeOf } from './shapes.ts'
  * page, created the first time dice are shown; its canvas moves into whichever
  * reveal is playing. The loop runs only while dice tumble, then stops on the
  * last frame. Dice land on the faces the server rolled.
+ *
+ * 0.23: no backdrop. The canvas is transparent and only the dice's shadows
+ * fall on an invisible table, so the dice look thrown onto the map itself:
+ * they fly up from the dice bar, bounce a few times and settle.
  */
 export type Outcome = 'critical' | 'fumble' | 'normal'
-export const rollMs = 1200
+export const rollMs = 1300
+/** The invisible table the dice rest on (their shadows fall here). */
+const tableZ = -.8
 
 let renderer: WebGLRenderer | undefined
 const scene = new Scene()
@@ -27,12 +33,23 @@ function setup() {
   renderer = new WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
   renderer.toneMapping = ACESFilmicToneMapping
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFSoftShadowMap
   renderer.domElement.className = 'dice-tray-3d'
   renderer.domElement.setAttribute('aria-hidden', 'true')
   scene.add(new HemisphereLight(0xfff2dc, 0x3a2418, 1.4))
   const key = new DirectionalLight(0xffffff, 2.6)
-  key.position.set(-3, 4, 9)
+  key.position.set(-4, 5, 8)
+  key.castShadow = true
+  key.shadow.mapSize.set(1024, 1024)
+  Object.assign(key.shadow.camera, { left: -14, right: 14, top: 10, bottom: -10, near: 1, far: 30 })
+  key.shadow.camera.updateProjectionMatrix()
+  key.shadow.radius = 4
   scene.add(key)
+  const table = new Mesh(new PlaneGeometry(80, 40), new ShadowMaterial({ opacity: .42 }))
+  table.position.z = tableZ
+  table.receiveShadow = true
+  scene.add(table)
   camera.position.set(0, -1.2, 10)
   camera.lookAt(0, 0, 0)
   timer.connect(document)
@@ -79,7 +96,9 @@ const planes = new Map<number, PlaneGeometry>()
 function build(die: Die, outcome: Outcome) {
   const shape = shapeOf(die.sides)
   const group = new Group()
-  group.add(new Mesh(shape.geometry, body(outcome)))
+  const solid = new Mesh(shape.geometry, body(outcome))
+  solid.castShadow = true
+  group.add(solid)
   let plane = planes.get(die.sides)
   if (!plane) planes.set(die.sides, plane = new PlaneGeometry(labelSize[die.sides], labelSize[die.sides]))
   shape.faces.forEach((face, index) => {
@@ -99,9 +118,9 @@ function frame() {
   elapsed += Math.min(Math.max(timer.getDelta(), 0), .1) * 1000
   for (const die of dice) {
     const t = Math.max(0, Math.min(1, (elapsed - die.delay) / (rollMs - die.delay)))
-    // Slide in from the left with a small hop, tumbling; settle onto the rolled face over the last half.
+    // Thrown up from the dice bar: three bounces that shrink, tumbling; settle onto the rolled face over the last half.
     die.group.position.lerpVectors(die.from, die.to, ease(t))
-    die.group.position.z = Math.abs(Math.sin(t * Math.PI * 2.5)) * (1 - t) * 1.2
+    die.group.position.z = Math.abs(Math.sin(t * Math.PI * 3)) * Math.pow(1 - t, 2) * 2.6
     const spin = new Quaternion().setFromAxisAngle(die.axis, 16 * ease(t)).multiply(die.start)
     die.group.quaternion.slerpQuaternions(spin, die.end, smooth((t - .45) / .55))
   }
@@ -132,7 +151,7 @@ export function playDice(host: HTMLElement, list: Die[], outcome: Outcome) {
     const x = (index - (list.length - 1) / 2) * 2.5
     const face = shapeOf(die.sides).faces[die.value - 1]
     return {
-      group, from: new Vector3(x - 7, -1.5, 0), to: new Vector3(x, 0, 0),
+      group, from: new Vector3(x * .4 + (Math.random() - .5) * 2, -7, 0), to: new Vector3(x, (Math.random() - .5) * .6, 0),
       start: new Quaternion().random(), end: landing(face, (Math.random() - .5) * .5),
       axis: new Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize(), delay: index * 60
     }

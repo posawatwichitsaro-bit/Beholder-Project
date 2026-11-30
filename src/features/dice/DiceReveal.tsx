@@ -20,7 +20,8 @@ const shapes: Record<number, string> = {
 /**
  * A short dice animation for each new roll at the table (yours and others'):
  * the die tumbles, lands on its face, then shows the total. Natural 20s burst
- * gold, natural 1s shake red. Purely visual — the dice tray and log announce
+ * gold, natural 1s shake red. Since 0.23 there is no backdrop: the dice land on
+ * the map like on a tray and the total bounces up above them. Purely visual — the dice tray and log announce
  * results to screen readers — so its text lives in CSS attributes, not the DOM.
  */
 export function DiceReveal({ rolls }: { rolls: Roll[] }) {
@@ -50,7 +51,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     if (sound) playDiceSound(current.outcome)
     // 3D dice need time to land and be read before the reveal fades.
     const shows3d = dice3d && Boolean(diceFor(current.roll))
-    const timer = setTimeout(() => setCurrent(queue.current.shift()), (current.outcome === 'normal' ? 1700 : 2600) + (shows3d ? 900 : 0))
+    const timer = setTimeout(() => setCurrent(queue.current.shift()), (current.outcome === 'normal' ? 2000 : 2900) + (shows3d ? 900 : 0))
     return () => clearTimeout(timer)
   }, [current])
   // three.js loads with the first 3D roll; a slow or failed load just leaves the flat die.
@@ -72,15 +73,15 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const sides = dieOf(roll)
   const banner = outcome === 'critical' ? 'CRITICAL!' : outcome === 'fumble' ? 'พลาดเต็ม ๆ' : ''
   return <div key={current.key} className="dice-reveal" data-outcome={outcome} data-3d={list ? 'true' : undefined} aria-hidden="true">
+    <div className="dice-reveal-text">
+      {banner && <span className="dice-reveal-banner" data-text={banner} />}
+      <span className="dice-reveal-total" data-text={String(roll.total)} />
+      <span className="dice-reveal-who" data-text={roll.name + ' · ' + roll.label} />
+    </div>
     {list ? <div className="dice-reveal-3d" ref={tray} data-dice={list.length} />
       : <div className="dice-reveal-die">
         <svg viewBox="0 0 100 100" width="76" height="76"><polygon points={shapes[sides] ?? shapes[20]} /></svg>
         <span className="dice-reveal-face" data-text={String(faceOf(roll))} />
       </div>}
-    <div className="dice-reveal-text">
-      <span className="dice-reveal-who" data-text={roll.name + ' · ' + roll.label} />
-      <span className="dice-reveal-total" data-text={String(roll.total)} />
-      {banner && <span className="dice-reveal-banner" data-text={banner} />}
-    </div>
   </div>
 }

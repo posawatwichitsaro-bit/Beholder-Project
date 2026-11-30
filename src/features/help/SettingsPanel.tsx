@@ -1,5 +1,5 @@
 import { TableStatusPanel } from './TableStatus.tsx'
-import type { AttackPace } from '../../state/prefs.ts'
+import type { AttackPace, DiceEdge } from '../../state/prefs.ts'
 import { usePrefs, uiScales } from '../../state/prefs.ts'
 import type { Role } from '../shell/panelRegistry.ts'
 import { appVersion } from '../../../shared/version.ts'
@@ -45,6 +45,12 @@ export function SettingsPanel({ role, replayTour }: { role: Role; replayTour: ()
         <span><b>ลูกเต๋า 3D</b><small>ลูกเต๋ากลิ้งแล้วหยุดที่หน้าที่ทอยได้ (ปิดเองเมื่อเปิดลดแอนิเมชัน)</small></span></label>
       <label className="settings-toggle"><input type="checkbox" checked={prefs.railLabels} onChange={event => prefs.update({ railLabels: event.target.checked })} />
         <span><b>แสดงชื่อปุ่ม</b><small>ชื่อสั้น ๆ ข้างไอคอนบนแถบด้านขวา ปิดได้ถ้าจอเล็ก</small></span></label>
+      <label className="settings-toggle"><input type="checkbox" checked={prefs.dicePin} onChange={event => prefs.update({ dicePin: event.target.checked })} />
+        <span><b>เปิดแถบลูกเต๋าค้างไว้</b><small>ถ้าไม่ติ๊ก แถบจะซ่อนเหลือลูกเต๋าลูกเล็ก แล้วขึ้นมาเองเมื่อเลื่อนเมาส์เข้าใกล้</small></span></label>
+      <label>ตำแหน่งแถบลูกเต๋า<select value={prefs.diceEdge} onChange={event => { const layout = { ...prefs.layout }; delete layout['dice-bar']; prefs.update({ diceEdge: event.target.value as DiceEdge, layout }) }} aria-label="ตำแหน่งแถบลูกเต๋า">
+        <option value="bottom">ขอบล่าง</option>
+        <option value="right">ขอบขวา</option>
+      </select></label>
       <label>จังหวะการโจมตี<select value={prefs.attackPace} onChange={event => prefs.update({ attackPace: event.target.value as AttackPace })} aria-label="จังหวะการโจมตี">
         <option value="normal">ปกติ · ทอย → โดน/พลาด → ความเสียหาย → HP ลด</option>
         <option value="slow">ช้า (ดราม่า)</option>
