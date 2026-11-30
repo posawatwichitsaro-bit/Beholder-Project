@@ -576,7 +576,9 @@ test('a player takes gear from the SRD item catalog, wields the weapon and wears
   await sheet.getByRole('button', exact('สวมใส่')).click()
   await waitInPage(page, async url => (await (await fetch(url)).json()).actors[0].ac === 14, path)
   const vex = await actorOf()
-  assert.deepEqual(vex.attacks?.[0] && { ...vex.attacks[0], notes: undefined }, { name: 'Rapier', bonus: 5, damage: '1d8+3', damageKind: 'piercing', notes: undefined })
+  assert.deepEqual(vex.attacks?.[0] && { ...vex.attacks[0], notes: undefined }, { name: 'Rapier', bonus: 5, damage: '1d8+3', damageKind: 'piercing', notes: undefined,
+    // 0.29: the traits the combat add-ons read.
+    ability: 'DEX', light: false, finesse: true, ranged: false })
   assert.equal(vex.ac, 11 + 3, 'Leather Armor: 11 + Dex')
   const potion = vex.inventory!.find(item => item.ref === 'srd-5.2.1:magic:potions-of-healing')!
   assert.deepEqual([potion.name, potion.quantity, potion.rarity], ['Potion of Healing (greater)', 2, 'Uncommon'])
@@ -2347,6 +2349,61 @@ test('0.28: a player adjusts their own Character HP from the wheel; the box open
   await phoneBox.locator('summary').click()
   await reachable(phone, phoneBox)
   await phone.close()
+})
+
+test('0.29: a Rogue adds Sneak Attack after a hit; the DM sees it as its own line and can reject it', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.29 riders', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Alley', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  const mira = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  const dagger = { name: 'Dagger', bonus: 5, damage: '1d4+3', damageKind: 'piercing', notes: 'DEX · Finesse · Light', ability: 'DEX', light: true, finesse: true }
+  const sword = { name: 'Shortsword', bonus: 5, damage: '1d6+3', damageKind: 'piercing', notes: 'DEX · Finesse · Light', ability: 'DEX', light: true, finesse: true }
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Vex', classLevel: 'Rogue 5', abilities: { ...blankSheet().abilities, DEX: 16 }, attacks: [dagger, sword] } })
+  const vex = (await state()).actors.find(actor => actor.name === 'Vex')!
+  await command(mira, { type: 'place', sceneId, actorId: vex.id, role: 'character', x: 4, y: 4 })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Thug', hp: 200, maxHp: 200, ac: 1 }, x: 5, y: 4 })
+  const thug = (await state()).actors.find(actor => actor.name === 'Thug')!
+  await command(dm, { type: 'combat', sceneId, participants: [vex.id, thug.id] })
+  for (let i = 0; i < 3 && (await state()).scenes[0].combat!.order[(await state()).scenes[0].combat!.turn].actorId !== vex.id; i++) await command(dm, { type: 'next', sceneId })
+  await mira.goto(base + '/room/' + room.id)
+  await dm.goto(base + '/room/' + room.id)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  // Hit with the Dagger (a natural 1 misses, so try again).
+  for (let tries = 0; tries < 20; tries++) {
+    await command(mira, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: vex.id, targetId: thug.id, weaponIndex: 0 })
+    const attack = (await state()).rolls.filter(roll => roll.attack).at(-1)!
+    if (attack.outcome !== 'พลาด') break
+  }
+  const offer = mira.getByRole('region', exact('ผลเสริมหลังโจมตีโดน'))
+  await offer.getByRole('button', exact('+ Sneak Attack 3d6')).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string; applied?: boolean }) => roll.label.startsWith('Sneak Attack · Thug') && roll.applied === false), path)
+  await offer.waitFor({ state: 'detached' })
+  // The DM's card lists it on its own; "ไม่เกิดผล" rejects it and everyone's log says so.
+  const card = dm.getByRole('region', exact('ผลรอจัดการ'))
+  const line = card.locator('.queue-item').filter({ hasText: 'Sneak Attack · Thug' })
+  await line.waitFor()
+  assert.equal(await card.locator('.queue-item').count(), 2, 'weapon damage and Sneak Attack, separately')
+  const hp = (await state()).actors.find(actor => actor.id === thug.id)!.hp
+  await line.getByRole('button', exact('ไม่เกิดผล')).click()
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string; rejected?: boolean }) => roll.label.startsWith('Sneak Attack') && roll.rejected), path)
+  assert.equal((await state()).actors.find(actor => actor.id === thug.id)!.hp, hp)
+  await line.waitFor({ state: 'detached' })
+  // The Off-hand Attack is on Mira's token menu for the Thug.
+  const canvas = mira.locator(boardCanvas)
+  const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
+  const zoom = Number(await canvas.getAttribute('data-zoom'))
+  await canvas.click({ position: { x: cx + 5.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', exact('มือรอง: Shortsword (Bonus Action)')).waitFor()
 })
 
 async function openPanel(page: Page, name: string) {

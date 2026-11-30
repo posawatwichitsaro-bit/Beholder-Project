@@ -76,6 +76,7 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
               <span className="log-formula"> · {roll.formula}{roll.faces.length > 1 ? ' [' + roll.faces.join(', ') + ']' : ''}</span>
               {roll.outcome && <span className="log-outcome"> · {roll.outcome}</span>}
               {roll.applied === false && !roll.undone && <span className="log-outcome roll-waiting"> · รอ DM ยืนยัน</span>}
+              {roll.rejected && <span className="log-outcome roll-rejected"> · DM ไม่ให้เกิดผล</span>}
               {roll.undone && <span className="log-outcome log-undone-tag"> · ย้อนแล้ว</span>}
               {outcome !== 'normal' && <span className="log-badge">{outcome === 'critical' ? 'Natural 20' : 'Natural 1'}</span>}
             </span>

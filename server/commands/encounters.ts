@@ -36,7 +36,7 @@ export function startCombat(room: Room, target: Scene, list: unknown[], surprise
     if (group) initiativeByGroup.set(group, initiative)
     return { actorId: creature.id, initiative }
   })
-  target.combat = { order: order.sort((a, b) => b.initiative - a.initiative), round: 1, turn: 0 }
+  target.combat = { id: crypto.randomUUID(), order: order.sort((a, b) => b.initiative - a.initiative), round: 1, turn: 0 }
   target.lastParticipants = participants as string[]
   addLog(room, { kind: 'combat', sceneId: target.id, text: 'เริ่มการต่อสู้ · ' + target.combat.order.map(entry =>
     get(room.actors, entry.actorId).name + ' ' + entry.initiative).join(', ') })

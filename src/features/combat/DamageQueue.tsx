@@ -37,7 +37,8 @@ function QueueItem({ roll, name, send, sceneId }: { roll: Roll; name: string; se
     <div className="queue-actions">
       <button className="primary">หัก HP</button>
       <button type="button" onClick={() => void apply(Math.floor(Number(amount) / 2))}>ครึ่ง</button>
-      <button type="button" onClick={() => void send({ type: 'damage', rollId: roll.id, actorId: roll.targetId, amount: 0, sceneId })}>ข้ามผล</button>
+      {/* 0.29: "ไม่เกิดผล" rejects it: no HP lost, and the log tells everyone. */}
+      <button type="button" onClick={() => void send({ type: 'damage', rollId: roll.id, actorId: roll.targetId, reject: true, sceneId })}>ไม่เกิดผล</button>
     </div>
   </form>
 }

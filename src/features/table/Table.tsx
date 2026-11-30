@@ -20,6 +20,8 @@ import { hpPopoverPlace, tokenRect } from './hpPopoverPlace.ts'
 import type { Rect } from './hpPopoverPlace.ts'
 import { InitiativeBar, TurnBanner } from '../combat/InitiativeBar.tsx'
 import { DamageQueue } from '../combat/DamageQueue.tsx'
+import { RiderOffers } from '../combat/RiderOffers.tsx'
+import { canOffHand, lightWeapons } from '../../../shared/combatRiders.ts'
 import { EffectsPanel, PendingSaves } from '../combat/EffectsPanel.tsx'
 import { EncounterEnd } from '../combat/EncounterEnd.tsx'
 import { SheetEditor } from '../sheets/SheetEditor.tsx'
@@ -250,10 +252,10 @@ export function Table({ account, changeAccount }: AccountProps) {
   const ownedHere = !dm ? room.actors.filter(item => scene?.tokens.some(token => token.actorId === item.id)) : []
   const attacker = ownedHere.find(item => item.id === combat?.order[combat.turn]?.actorId)
     ?? ownedHere.find(item => item.id === mainToken?.actorId) ?? ownedHere[0]
-  function attackWith(target: string, weaponIndex?: number, chosen?: RollMode) {
+  function attackWith(target: string, weaponIndex?: number, chosen?: RollMode, offHand = false) {
     if (!attacker) return
     setAttackTarget(target)
-    void commandHere({ type: 'sheetRoll', rollType: 'attack', actorId: attacker.id, targetId: target, weaponIndex, ...(chosen ? { rollMode: chosen } : {}) })
+    void commandHere({ type: 'sheetRoll', rollType: 'attack', actorId: attacker.id, targetId: target, weaponIndex, ...(chosen ? { rollMode: chosen } : {}), ...(offHand ? { offHand: true } : {}) })
   }
   /** What conditions say about the attacker hitting this creature (for the roll menu). */
   function attackOddsAgainst(targetId: string) {
@@ -488,7 +490,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const rollHistory = <div className="dice-history">
       <ol className="rolls">{[...history].reverse().map(roll => <li key={roll.id}>
         <div><small>{roll.name} · {roll.label}</small><br /><span>{roll.formula}{roll.faces.length > 0 && ' · [' + roll.faces.join(', ') + ']'}{roll.modifier ? ' ' + (roll.modifier > 0 ? '+' : '') + roll.modifier : ''}</span>
-          {roll.outcome && <small> · {roll.outcome}</small>}{roll.applied === false && <small className="roll-waiting"> · รอ DM ยืนยัน</small>}</div><strong>{roll.total}</strong>
+          {roll.outcome && <small> · {roll.outcome}</small>}{roll.applied === false && <small className="roll-waiting"> · รอ DM ยืนยัน</small>}{roll.rejected && <small className="roll-rejected"> · DM ไม่ให้เกิดผล</small>}</div><strong>{roll.total}</strong>
         {roll.cast && !roll.cast.resolved && !dm && room.actors.some(item => item.id === roll.targetId) && <div className="inline damage">
           <label><input type="checkbox" checked={saveProficiency[roll.id] ?? false}
             onChange={event => setSaveProficiency({ ...saveProficiency, [roll.id]: event.target.checked })} />Proficient</label>
@@ -754,7 +756,12 @@ export function Table({ account, changeAccount }: AccountProps) {
             ...(attacker.attacks ?? []).slice(0, 2).map((attack, index) => ({
               label: attack.name + ' (' + signedBonus(attack.bonus) + ')', run: () => attackWith(foe.id, index),
               roll: (mode: RollMode) => attackWith(foe.id, index, mode), odds: () => attackOddsAgainst(foe.id)
-            }))
+            })),
+            // 0.29: the Off-hand Attack (Bonus Action) with a Light weapon, when the sheet has two.
+            ...(canOffHand(attacker) ? lightWeapons(attacker).slice(0, 2).map(({ weapon, index }) => ({
+              label: 'มือรอง: ' + weapon.name + ' (Bonus Action)', run: () => attackWith(foe.id, index, undefined, true),
+              roll: (mode: RollMode) => attackWith(foe.id, index, mode, true), odds: () => attackOddsAgainst(foe.id)
+            })) : [])
           ] : []
           return [
             ...attackActions,
@@ -806,6 +813,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       }} />}
       {scene?.combat && scene.id === room.activeSceneId && <TurnBanner scene={scene} room={room} send={commandHere} />}
       <DamageQueue room={room} send={send} />
+      <RiderOffers room={room} send={commandHere} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
       <OpportunityCards room={room} scene={scene} send={commandHere} />

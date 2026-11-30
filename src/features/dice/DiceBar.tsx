@@ -49,7 +49,7 @@ export function RollFeed({ rolls }: { rolls: Roll[] }) {
   useEffect(() => () => timers.current.forEach(timer => window.clearTimeout(timer)), [])
   if (!fresh.length) return null
   return <ol className="roll-feed" aria-hidden="true">{fresh.map(entry => <li key={entry.id} data-outcome={diceOutcome(entry)} data-secret={entry.privateTo ? 'true' : undefined}>
-    <span><b>{entry.name}</b> · {entry.label}{entry.privateTo ? ' · เห็นแค่ DM' : ''}{entry.outcome ? ' · ' + entry.outcome : ''}{entry.applied === false ? ' · รอ DM ยืนยัน' : ''}</span>
+    <span><b>{entry.name}</b> · {entry.label}{entry.privateTo ? ' · เห็นแค่ DM' : ''}{entry.outcome ? ' · ' + entry.outcome : ''}{entry.rejected ? ' · DM ไม่ให้เกิดผล' : entry.applied === false ? ' · รอ DM ยืนยัน' : ''}</span>
     <strong>{entry.total}</strong></li>)}</ol>
 }
 
@@ -153,7 +153,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
       <div className="dice-tab" role="tabpanel">
         {tab === 'dice' && <DiceTab roll={roll} d20={d20} rolls={rolls} me={room.me.name} />}
         {tab === 'character' && <CharacterTab room={room} scene={scene} send={send} targetId={targetId} pickedActorId={pickedActorId} />}
-        {tab === 'saved' && <SavedTab room={room} scene={scene} send={send} pickedActorId={pickedActorId} />}
+        {tab === 'saved' && <SavedTab room={room} scene={scene} send={send} pickedActorId={pickedActorId} targetId={targetId} />}
         {tab === 'history' && history}
       </div>
     </div>}
@@ -255,8 +255,10 @@ function CharacterTab({ room, scene, send, targetId, pickedActorId }: { room: Sn
   </div>
 }
 
-function SavedTab({ room, scene, send, pickedActorId }: { room: Snapshot; scene?: Scene; send: Send; pickedActorId?: string }) {
+function SavedTab({ room, scene, send, pickedActorId, targetId }: { room: Snapshot; scene?: Scene; send: Send; pickedActorId?: string; targetId?: string }) {
   const { actor, picker } = useCharacter(room, scene, pickedActorId)
+  // 0.29: in a fight with a target picked, a saved roll is Pending Damage on that target (the DM confirms it).
+  const target = scene?.combat && targetId && targetId !== actor?.id ? room.publicActors.find(item => item.id === targetId) : undefined
   const [name, setName] = useState('')
   const [formula, setFormula] = useState('')
   if (!actor) return <p className="muted">ยังไม่มีตัวละคร · สูตรจะเก็บไว้กับชีต</p>
@@ -266,7 +268,8 @@ function SavedTab({ room, scene, send, pickedActorId }: { room: Snapshot; scene?
     {picker}
     {!list.length && <p className="muted">ยังไม่มีสูตร · เช่น Sneak Attack 3d6 หรือ Fireball 8d6 (เก็บกับชีตของ {actor.name})</p>}
     <ul>{list.map((entry, index) => <li key={index}>
-      <button type="button" className="primary" onClick={() => void send({ type: 'roll', formula: entry.formula, label: entry.name + ' · ' + actor.name })}>{entry.name} <small>{entry.formula}</small></button>
+      <button type="button" className="primary" onClick={() => void send({ type: 'roll', formula: entry.formula, label: entry.name + ' · ' + actor.name,
+        actorId: actor.id, ...(target ? { targetId: target.id } : {}) })}>{entry.name} <small>{entry.formula}{target ? ' → ' + target.name : ''}</small></button>
       <button type="button" className="sheet-icon" aria-label={'ลบสูตร ' + entry.name} onClick={() => void save(list.filter((_, at) => at !== index))}><Trash2 size={13} aria-hidden="true" /></button>
     </li>)}</ul>
     <form className="inline" onSubmit={async event => {

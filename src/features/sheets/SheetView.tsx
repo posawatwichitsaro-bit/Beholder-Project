@@ -22,6 +22,7 @@ import { RestPanel } from './RestPanel.tsx'
 import { Spellbook } from '../spells/Spellbook.tsx'
 import { inspirationDie } from '../../../shared/classFeatures.ts'
 import { ClassFeatures } from './ClassFeatures.tsx'
+import { canOffHand, weaponTraits } from '../../../shared/combatRiders.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
 import type { DrawArea } from '../spells/Spellbook.tsx'
 
@@ -71,7 +72,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
   const [usePact, setUsePact] = useState(false)
   const lowest = (usePact ? pactLevels : slotLevels).find(slot => slot.left > 0)?.level ?? 0
   const castLevel = slotLevel !== undefined && (slotLevel === 0 || (usePact ? pactLevels : slotLevels).some(slot => slot.level === slotLevel && slot.left > 0)) ? slotLevel : lowest
-  type RollExtra = { ability?: Ability; skill?: Skill; weaponIndex?: number; slotLevel?: number }
+  type RollExtra = { ability?: Ability; skill?: Skill; weaponIndex?: number; slotLevel?: number; offHand?: boolean }
   /** A sheet roll. `chosen` comes from the right-click menu; otherwise the Mode toggle, else the conditions decide. */
   function roll(rollType: string, extra: RollExtra = {}, chosen?: RollMode, inspiration = false) {
     void send({
@@ -80,7 +81,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
       ability: extra.ability ?? 'STR', skill: extra.skill, weaponIndex: extra.weaponIndex, slotLevel: extra.slotLevel || undefined,
       ...(chosen ? { rollMode: chosen } : { advantage: mode === 'advantage', disadvantage: mode === 'disadvantage' }),
       ...(usePact && extra.slotLevel ? { pact: true } : {}),
-      proficient, cover, formula: spellDamage
+      proficient, cover, formula: spellDamage, ...(extra.offHand ? { offHand: true } : {})
     })
   }
   /** What the conditions suggest for this roll, shown in the right-click menu. */
@@ -107,6 +108,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
     return trained ? bonusForCheck(actor, trained) : abilityModifier(actor.abilities[commonSkills[key]])
   }
   const attacks = actor.attacks ?? []
+  const offHandReady = canOffHand(actor)
 
   const rollOptions = <div className="sheet-roll-options" role="group" aria-label="ตัวเลือกการทอย">
     <div className="sheet-segment" role="group" aria-label="ได้เปรียบหรือเสียเปรียบ">
@@ -223,6 +225,8 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
             <span className="sheet-attack-name"><Swords size={14} aria-hidden="true" /> {attack.name}{attack.notes && <small>{attack.notes}</small>}</span>
             <button type="button" disabled={!targetId || !onBoard} {...menu('attack', { weaponIndex: index })} onClick={() => roll('attack', { weaponIndex: index })} aria-label={'Attack ' + attack.name}>{signed(attack.bonus)} โจมตี</button>
             <button type="button" onClick={() => roll('damage', { weaponIndex: index })} aria-label={'Damage ' + attack.name}>{attack.damage}</button>
+            {offHandReady && weaponTraits(attack).light && <button type="button" disabled={!targetId || !onBoard} onClick={() => roll('attack', { weaponIndex: index, offHand: true })}
+              aria-label={'มือรอง ' + attack.name} title="Off-hand Attack · Bonus Action · ไม่บวกค่า modifier ในความเสียหาย เว้นแต่มี Two-Weapon Fighting">มือรอง</button>}
           </div>)}
         </div>
         {!onBoard && <p className="sheet-note">วาง Token ของตัวละครนี้ในฉากก่อนจึงจะโจมตีได้</p>}
