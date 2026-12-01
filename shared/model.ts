@@ -1,3 +1,4 @@
+import type { WeaponMastery } from './weaponMastery.ts'
 import type { Layer, LayerSettings } from './layers.ts'
 import type { Handout, Presenting } from './handouts.ts'
 import type { Encounter } from './encounters.ts'
@@ -41,7 +42,7 @@ export type Sheet = {
   initiative: number; attack: number; damage: string; spellAttack: number; spellDC: number
   attacks?: { name: string; bonus: number; damage: string; damageKind?: DamageKind; notes?: string
     /** 0.29: the ability in its damage (STR, or DEX for Finesse / ranged), and the properties the add-ons read. Unset = read from notes. */
-    ability?: Ability; light?: boolean; finesse?: boolean; ranged?: boolean }[]
+    ability?: Ability; light?: boolean; finesse?: boolean; ranged?: boolean; mastery?: WeaponMastery }[]
   spells: string; slots: string; conditions: string
   portrait?: string
   /** Where a monster sheet came from: the stat block text, its SRD page, and the catalog id / D&D Beyond page when imported from the SRD catalog. */
@@ -244,7 +245,7 @@ export type Roll = {
   offer?: { condition: string; targetId: string; sourceId: string; label: string; concentration?: boolean; dismissed?: boolean }
   critical?: boolean; privateTo?: string; sceneId?: string; sourceId?: string; damageKind?: DamageKind
   /** 0.29: a weapon attack roll in a fight: what an On-hit Rider needs (shared/combatRiders.ts), and the riders taken on it. */
-  attack?: { weaponIndex?: number; melee: boolean; sneakable: boolean; turnKey: string; riders?: ('sneakAttack' | 'divineSmite')[]; offHand?: boolean }
+  attack?: { mastery?: { kind: WeaponMastery; modifier: number; dc: number; damageKind?: DamageKind; used?: boolean }; weaponIndex?: number; melee: boolean; sneakable: boolean; turnKey: string; riders?: ('sneakAttack' | 'divineSmite')[]; offHand?: boolean }
   /** 0.29: Pending Damage the DM rejected ("ไม่เกิดผล"): no HP lost, kept in the log. */
   rejected?: boolean
   /** When the roll happened (ms). Older rolls have none. */

@@ -7,7 +7,8 @@ import type { Area } from '../shared/area.ts'
 import { d20, deathSave, die, harm, heal, Invalid, parseDice, rollDice, rollPool } from './rules.ts'
 import { center, isNear, structureCover } from './cover.ts'
 import { createRoadsideEncounter } from './encounter.ts'
-import { bonusForCheck, calculatedSheet, commonSkills } from '../shared/characterStats.ts'
+import { canUseMastery, isWeaponMastery, masteryInstructions, masteryOffer } from '../shared/weaponMastery.ts'
+import { abilityModifier, bonusForCheck, calculatedSheet, commonSkills } from '../shared/characterStats.ts'
 import { conditionBase, formatConditions, parseConditions, tickConditions } from '../shared/conditions.ts'
 import { advanceEffects, concentrationDc, d20Penalty, effectName, hasCondition, incapacitating, acOf } from '../shared/effects.ts'
 import { hitDiceLeft, hitDieHealing, restedSheet } from '../shared/rest.ts'
@@ -282,6 +283,7 @@ export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory
       parseDice(damage)
       return { name: text(attack.name), bonus: number(attack.bonus, -999, 999), damage,
         damageKind: attack.damageKind === undefined ? undefined : damageKind(attack.damageKind),
+        ...(isWeaponMastery(attack.mastery) ? { mastery: attack.mastery } : {}),
         notes: attack.notes ? text(attack.notes, 500) : undefined,
         // 0.29: what the combat add-ons read (unset = from the notes).
         ...(attack.ability === 'STR' || attack.ability === 'DEX' ? { ability: attack.ability as Ability } : {}),
@@ -411,7 +413,13 @@ export function snapshot(room: Room, me: Member): Snapshot {
     ...room.actors.filter(actor => layerHidden.has(actor.id)).map(actor => actor.name)])]
     .sort((a, b) => b.length - a.length) // longest first: "Goblin 10" before "Goblin 1"
   const mask = (text: string) => unseen.reduce((value, name) => name ? value.split(name).join('บางสิ่ง') : value, text)
-  const rolls = visibleRolls(room, me).map(roll => unseen.length ? { ...roll, label: mask(roll.label), outcome: roll.outcome && mask(roll.outcome) } : roll)
+  const controlled = new Set(room.actors.filter(actor => controlsActor(actor, me.id)).map(actor => actor.id))
+  const rolls = visibleRolls(room, me).map(roll => {
+    const view = unseen.length ? { ...roll, label: mask(roll.label), outcome: roll.outcome && mask(roll.outcome) } : roll
+    if (!view.attack?.mastery || (view.sourceId && controlled.has(view.sourceId))) return view
+    const { mastery: _mastery, ...attack } = view.attack
+    return { ...view, attack }
+  })
   return {
     id: room.id, name: room.name, revision: room.revision, me: publicMember(me), members: room.members.map(publicMember),
     activeSceneId: room.activeSceneId, scenes, invite: dm ? room.invite : undefined, dmInvite: dm ? room.dmInvite : undefined,
@@ -696,9 +704,14 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     const context = { sceneId: target.id, sourceId: creature.id, targetId: victim.id }
     // 0.29: a weapon attack in a fight remembers what an On-hit Rider needs (shared/combatRiders.ts).
     const traits = weaponTraits(how.weapon)
+    const kind = how.weapon?.mastery
+    const masteryMod = abilityModifier(creature.abilities[traits.ability ?? 'STR'])
+    const mastery = isWeaponMastery(kind) && canUseMastery(creature)
+      ? { kind, modifier: masteryMod, dc: 8 + masteryMod + creature.proficiency, damageKind: how.damageKind }
+      : undefined
     const attack = !how.spell && target.combat ? { attack: {
       ...(how.weaponIndex !== undefined ? { weaponIndex: how.weaponIndex } : {}), melee: !traits.ranged, sneakable: traits.finesse || traits.ranged,
-      turnKey: turnKeyOf(target.combat), ...(how.offHand ? { offHand: true } : {}) } } : {}
+      ...(mastery ? { mastery } : {}), turnKey: turnKeyOf(target.combat), ...(how.offHand ? { offHand: true } : {}) } } : {}
     saveRoll(how.label + ' · ' + creature.name + odds.note, hitRoll, { ...context, outcome: critical ? 'คริติคัล' : hit ? 'โดน' : 'พลาด', ...attack })
     if (!hit) return {}
     // Rage Damage on a Barbarian's weapon hits while Raging.
@@ -1505,6 +1518,26 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const odds = decide(checkOdds)
       return saveRoll((rollType === 'check' && skill ? skill : ability) + ' ' + rollType + ' · ' + creature.name + odds.note,
         inspired(creature, d20(bonus + d20Penalty(creature), odds.advantage, odds.disadvantage)), checkOdds.autoFail ? { outcome: 'ล้มเหลวอัตโนมัติ (' + checkOdds.autoFail + ')' } : {})
+    }
+    case 'weaponMastery': {
+      const roll = get(room.rolls, command.rollId)
+      const creature = get(room.actors, roll.sourceId)
+      if (!controlsActor(creature, member.id)) throw new Forbidden('คุณไม่ได้ควบคุมตัวนี้')
+      const target = active()
+      const mastery = masteryOffer(roll, target.combat)
+      if (!mastery || roll.sceneId !== target.id || ![creature.id, roll.targetId].every(id => target.tokens.some(token => token.actorId === id))) {
+        throw new Invalid('ใช้ Weapon Mastery กับการโจมตีนี้ไม่ได้แล้ว')
+      }
+      const victim = get(room.actors, roll.targetId)
+      mastery.used = true
+      const label = mastery.kind + ' · ' + victim.name + (mastery.kind === 'Topple' ? ' · DC ' + mastery.dc : '')
+      if (mastery.kind === 'Graze') {
+        return pendingDamage(target, victim, label, rollDice(String(mastery.modifier)), {
+          sourceId: creature.id, damageKind: mastery.damageKind
+        })
+      }
+      addLog(room, { kind: 'combat', sceneId: target.id, text: creature.name + ' · ' + label + ' · ' + masteryInstructions[mastery.kind] })
+      return {}
     }
     case 'rider': {
       // 0.29: an On-hit Rider on a hit just rolled (Sneak Attack, Divine Smite): its own Pending Damage on the same target.

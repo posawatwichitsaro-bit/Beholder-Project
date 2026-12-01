@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Roll } from '../shared/model.ts'
 import { applyCommand, snapshot } from './commands.ts'
+import { masteryOffer, weaponMasteries } from '../shared/weaponMastery.ts'
 import { offHandDamage, riderOptions, sneakDice, smiteDice, weaponTraits } from '../shared/combatRiders.ts'
 
 const dagger = { name: 'Dagger', bonus: 5, damage: '1d4+3', damageKind: 'piercing' as const, notes: 'DEX · Finesse · Light', ability: 'DEX' as const, light: true, finesse: true, ranged: false }
@@ -33,6 +34,35 @@ function table() {
   }
   return { dm, mira, vex, sol, ghoul, room, run, hit }
 }
+test('Weapon Mastery offers follow attack results and stay with the controller', () => {
+  for (const kind of weaponMasteries) {
+    const { dm, mira, vex, ghoul, room, run, hit } = table()
+    vex.attacks![0] = { ...dagger, mastery: kind }
+    run(dm, { type: 'combat', participants: [vex.id, ghoul.id] })
+    const attack = hit(mira, { actorId: vex.id, weaponIndex: 0 })
+    assert.equal(attack.attack?.mastery?.kind, kind)
+    assert.equal(snapshot(room, dm).rolls.find(roll => roll.id === attack.id)?.attack?.mastery, undefined)
+    assert.equal(snapshot(room, mira).publicActors.find(actor => actor.id === ghoul.id)?.ac, undefined)
+    const combat = room.scenes[0].combat
+    assert.equal(masteryOffer(attack, combat)?.kind, kind === 'Graze' ? undefined : kind)
+    assert.equal(masteryOffer({ ...attack, outcome: 'พลาด' }, combat)?.kind, kind === 'Graze' ? kind : undefined)
+
+    if (kind === 'Graze') attack.outcome = 'พลาด'
+    const command = { type: 'weaponMastery', rollId: attack.id }
+    assert.throws(() => run(dm, command))
+    run(mira, command)
+    assert.throws(() => run(mira, command))
+    assert.equal(ghoul.hp, 200)
+    if (kind === 'Graze') {
+      assert.equal(room.rolls.at(-1)?.total, 3)
+      assert.equal(room.rolls.at(-1)?.applied, false)
+      assert.equal(room.rolls.at(-1)?.damageKind, 'piercing')
+    } else {
+      assert.equal(ghoul.effects?.length ?? 0, 0)
+    }
+  }
+})
+
 const last = (room: Room) => room.rolls.at(-1) as Roll
 
 test('0.29 helpers: weapon traits from fields or notes, Off-hand damage, Sneak Attack and Smite dice', () => {

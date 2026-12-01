@@ -2404,6 +2404,22 @@ test('0.29: a Rogue adds Sneak Attack after a hit; the DM sees it as its own lin
   const zoom = Number(await canvas.getAttribute('data-zoom'))
   await canvas.click({ position: { x: cx + 5.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
   await mira.locator('.context-popover').getByRole('button', exact('มือรอง: Shortsword (Bonus Action)')).waitFor()
+  await mira.keyboard.press('Escape')
+  await canvas.click({ position: { x: cx + 4.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', exact('เปิดชีต')).click()
+  await mira.getByRole('button', exact('แก้ชีต')).click()
+  const picker = mira.locator('.attack-row').nth(1).getByLabel('Weapon Mastery')
+  await picker.selectOption('Vex')
+  await mira.getByRole('button', exact('บันทึกชีต')).click()
+  await mira.locator('.dialog').waitFor({ state: 'hidden' })
+  for (let tries = 0; tries < 20; tries++) {
+    await command(mira, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: vex.id, targetId: thug.id, weaponIndex: 1 })
+    if ((await state()).rolls.filter(roll => roll.attack).at(-1)!.outcome !== 'พลาด') break
+  }
+  const mastery = offer.getByRole('button', exact('+ Vex'))
+  await mastery.click()
+  await mastery.waitFor({ state: 'detached' })
+  assert.equal(await dm.getByRole('button', exact('+ Vex')).count(), 0)
 })
 
 async function openPanel(page: Page, name: string) {
