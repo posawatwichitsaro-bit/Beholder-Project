@@ -47,11 +47,12 @@ test("a player's dice stand: undoing a spell attack gives back the slot, not the
 
 test('the DM can take back their own roll: it stays in the log marked undone, and the HP comes back', () => {
   const { dm, hero, room, run } = table()
-  run(dm, { type: 'sheetRoll', rollType: 'attack', actorId: 'gob', targetId: 'hero' })
+  // A natural 1 always misses: attack until it lands.
+  for (let tries = 0; tries < 50 && hero.hp === 20; tries++) run(dm, { type: 'sheetRoll', rollType: 'attack', actorId: 'gob', targetId: 'hero' })
   assert.ok(hero.hp < 20, 'the hit landed (auto damage)')
   run(dm, { type: 'undo' })
   assert.equal(hero.hp, 20)
-  assert.ok(room.rolls.every(roll => roll.undone), 'both the attack and its damage roll are struck through')
+  assert.ok(room.rolls.slice(-2).every(roll => roll.undone), 'both the attack and its damage roll are struck through')
 })
 
 test('undo covers inventory, removed tokens and walls; a new round or another scene clears everyone', () => {
