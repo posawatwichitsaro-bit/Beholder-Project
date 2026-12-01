@@ -3,6 +3,7 @@ import type { Snapshot } from '../../../shared/model.ts'
 import { controlsActor } from '../../../shared/model.ts'
 import { riderLabels, riderOptions, slotsLeft, smiteDice, sneakDice } from '../../../shared/combatRiders.ts'
 import type { RiderKind } from '../../../shared/combatRiders.ts'
+import { masteryInstructions, masteryOffer } from '../../../shared/weaponMastery.ts'
 import type { Send } from '../../state/useCommand.ts'
 
 /**
@@ -21,18 +22,19 @@ export function RiderOffers({ room, send }: { room: Snapshot; send: Send }) {
     // Whoever runs the attacker (a player's own creature, or the DM's own NPC): the DM is not offered players' choices.
     if (!attacker || !controlsActor(attacker, room.me.id)) return []
     const options = riderOptions(roll, attacker, combat, combat.uses?.[attacker.id]?.sneakTurn)
-    return options.length ? [{ roll, attacker, options }] : []
+    const mastery = masteryOffer(roll, combat)
+    return options.length || mastery ? [{ roll, attacker, options, mastery }] : []
   })
   if (!offers.length) return null
   const name = (id?: string) => room.publicActors.find(actor => actor.id === id)?.name ?? 'เป้าหมาย'
   return <section className="rider-offers" aria-label="ผลเสริมหลังโจมตีโดน">
-    {offers.map(({ roll, attacker, options }) => {
+    {offers.map(({ roll, attacker, options, mastery }) => {
       const slots = slotsLeft(attacker)
       const chosen = slot[roll.id] ?? (slots[0] ? slots[0].level + (slots[0].pact ? 'p' : '') : '')
       const use = (kind: RiderKind) => void send({ type: 'rider', rollId: roll.id, kind, sceneId: scene.id,
         ...(kind === 'divineSmite' ? { slotLevel: Number.parseInt(chosen), pact: chosen.endsWith('p') } : {}) })
       return <article key={roll.id} className="rider-offer">
-        <p><b>{attacker.name}</b> โจมตีโดน {name(roll.targetId)}{roll.outcome === 'คริติคัล' ? ' · คริติคัล (ลูกเต๋าคูณสอง)' : ''}</p>
+        <p><b>{attacker.name}</b> {roll.outcome === 'พลาด' ? 'โจมตีพลาด' : 'โจมตีโดน'} {name(roll.targetId)}{roll.outcome === 'คริติคัล' ? ' · คริติคัล (ลูกเต๋าคูณสอง)' : ''}</p>
         <div className="rider-actions">
           {options.includes('sneakAttack') && <button type="button" className="primary" onClick={() => use('sneakAttack')}>
             + {riderLabels.sneakAttack} {sneakDice(attacker)}d6</button>}
@@ -43,8 +45,11 @@ export function RiderOffers({ room, send }: { room: Snapshot; send: Send }) {
             </select>
             <button type="button" className="primary" onClick={() => use('divineSmite')}>+ {riderLabels.divineSmite}</button>
           </span>}
+          {mastery && <button type="button" className="primary"
+            onClick={() => void send({ type: 'weaponMastery', rollId: roll.id, sceneId: scene.id })}>+ {mastery.kind}</button>}
           <button type="button" className="rider-skip" onClick={() => setHidden([...hidden, roll.id])}>ไม่ใช้</button>
         </div>
+        {mastery && <small className="rider-hint">{masteryInstructions[mastery.kind]}</small>}
         {options.includes('sneakAttack') && <small className="rider-hint">ต้องมี Advantage หรือมีพวกยืนติดเป้า และไม่มี Disadvantage · DM ยืนยันอีกครั้ง</small>}
       </article>
     })}

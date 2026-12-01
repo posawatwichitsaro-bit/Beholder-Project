@@ -206,7 +206,8 @@ export function spellCommand(ctx: CommandContext): unknown {
       const offer = !passed && roll.cast.condition && roll.sourceId
         ? { condition: roll.cast.condition, targetId: victim.id, sourceId: roll.sourceId, label: roll.cast.spell ?? roll.cast.condition, ...(roll.cast.concentration ? { concentration: true } : {}) }
         : undefined
-      const saveReceipt = saveRoll('Spell Save · ' + victim.name + (decided.note ? ' · ' + decided.note : ''), result,
+      const saveLabel = roll.cast.spell === 'Topple' ? 'Topple Save' : 'Spell Save'
+      const saveReceipt = saveRoll(saveLabel + ' · ' + victim.name + (decided.note ? ' · ' + decided.note : ''), result,
         { ...context, outcome: saveOdds.autoFail ? 'พลาดอัตโนมัติ (' + saveOdds.autoFail + ')' : passed ? 'ผ่าน' : 'พลาด', ...(offer ? { offer } : {}) })
       if (roll.cast.damage && (!passed || roll.cast.half)) {
         const damage = rollDice(roll.cast.damage)
