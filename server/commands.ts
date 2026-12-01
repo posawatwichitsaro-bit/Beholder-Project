@@ -436,7 +436,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
     presentingMap: room.presentingMap && room.worldMaps?.some(map => map.id === room.presentingMap!.mapId && worldMapFor(map, me)) ? room.presentingMap : undefined,
     combatQueue: dm && active ? rolls.filter((roll, index) =>
       (roll.sceneId === active.id || (!roll.sceneId && active.tokens.some(token => token.actorId === roll.targetId))) &&
-      (roll.applied === false || (roll.cast && !roll.cast.resolved) || (index >= rolls.length - 40 && openOffer(room, roll)))) : undefined
+      !roll.undone && (roll.applied === false || (roll.cast && !roll.cast.resolved) || (index >= rolls.length - 40 && openOffer(room, roll)))) : undefined
   }
 }
 
@@ -1851,7 +1851,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const creature = actor()
       if (!target.tokens.some(token => token.actorId === creature.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
       const roll = get(room.rolls, command.rollId)
-      if (roll.targetId !== creature.id || roll.applied === undefined || (roll.sceneId && roll.sceneId !== target.id)) throw new Invalid('ผลทอยนี้ใช้กับเป้าหมายไม่ได้')
+      if (roll.undone || roll.targetId !== creature.id || roll.applied === undefined || (roll.sceneId && roll.sceneId !== target.id)) throw new Invalid('ผลทอยนี้ใช้กับเป้าหมายไม่ได้')
       // 0.29: "ไม่เกิดผล": the DM rejects Pending Damage; no HP lost, and the log says so for everyone.
       if (command.reject === true) {
         if (roll.applied) throw new Conflict('ผลนี้ถูกจัดการไปแล้ว')
