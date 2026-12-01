@@ -58,6 +58,15 @@ test('Weapon Mastery offers follow attack results and stay with the controller',
       assert.equal(room.rolls.at(-1)?.applied, false)
       assert.equal(room.rolls.at(-1)?.damageKind, 'piercing')
     } else {
+      if (kind === 'Topple') {
+        const save = room.rolls.at(-1)!
+        assert.equal(save.cast?.ability, 'CON')
+        assert.equal(save.cast?.dc, 13)
+        ghoul.abilities.CON = 1
+        save.cast!.dc = 31
+        run(dm, { type: 'spellSave', rollId: save.id })
+        assert.equal(room.rolls.at(-1)?.offer?.condition, 'Prone')
+      }
       assert.equal(ghoul.effects?.length ?? 0, 0)
     }
   }

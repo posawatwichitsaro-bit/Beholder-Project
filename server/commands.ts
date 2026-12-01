@@ -1536,6 +1536,12 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
           sourceId: creature.id, damageKind: mastery.damageKind
         })
       }
+      if (mastery.kind === 'Topple') {
+        return saveRoll(label, { total: mastery.dc, faces: [], formula: 'CON Save DC', modifier: 0 }, {
+          sceneId: target.id, sourceId: creature.id, targetId: victim.id,
+          cast: { ability: 'CON', dc: mastery.dc, targetId: victim.id, half: false, spell: mastery.kind, condition: 'Prone' }
+        })
+      }
       addLog(room, { kind: 'combat', sceneId: target.id, text: creature.name + ' · ' + label + ' · ' + masteryInstructions[mastery.kind] })
       return {}
     }
