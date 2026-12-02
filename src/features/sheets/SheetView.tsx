@@ -23,7 +23,7 @@ import { Spellbook } from '../spells/Spellbook.tsx'
 import { inspirationDie } from '../../../shared/classFeatures.ts'
 import { ClassFeatures } from './ClassFeatures.tsx'
 import { canOffHand, weaponTraits } from '../../../shared/combatRiders.ts'
-import { isHuntersMark } from '../../../shared/combatActions.ts'
+import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { bonusUsed, bonusWarning } from '../combat/turnUse.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
 import type { DrawArea } from '../spells/Spellbook.tsx'
@@ -112,6 +112,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
   const attacks = actor.attacks ?? []
   const targetIsFriend = targets.some(item => item.id === targetId && !item.foe)
   const marking = Boolean(actor.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? '')))
+    && !room.publicActors.some(item => markedBy(actor.id, item) && item.hp > 0)
   const offHandReady = canOffHand(actor)
   const bonusSpent = bonusUsed(scene, actor.id) > 0
 

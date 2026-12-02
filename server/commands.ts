@@ -40,7 +40,7 @@ import { encounterCommand, monsterName, startCombat } from './commands/encounter
 import { worldCommand } from './commands/world.ts'
 import { musicCommand } from './commands/music.ts'
 import { actionCommand } from './commands/actions.ts'
-import { helpCondition } from '../shared/combatActions.ts'
+import { dodgeCondition, helpCondition } from '../shared/combatActions.ts'
 
 // Kept for older importers (app, account, tests).
 export { Forbidden, Conflict, text, addLog, breakConcentration } from './commandKit.ts'
@@ -540,6 +540,7 @@ export function applyCommand(room: Room, member: Member, command: Command, clipb
   const before = isUndoable(type) ? beforeCommand(room) : undefined
   delete (room as { undo?: unknown }).undo // 0.11's DM-only list; 0.12 keeps steps per member
   const output = runCommand(room, member, command, clipboard) as { healed?: string[] }
+  endLostDodges(room)
   // A healing spell's player may take back the HP it gave, not only their own creature's slot (Q5).
   if (before) afterCommand(room, member, type, before, output.healed)
   delete output.healed
@@ -548,6 +549,15 @@ export function applyCommand(room: Room, member: Member, command: Command, clipb
 }
 
 export { gridFeet }
+
+/** SRD 5.2.1 Dodge: you lose its benefits once you are Incapacitated, so the effect ends then (it does not come back). */
+function endLostDodges(room: Room) {
+  for (const creature of room.actors) {
+    if (!creature.effects?.some(effect => effect.condition === dodgeCondition) || !incapacitating.some(name => hasCondition(creature, name))) continue
+    creature.effects = creature.effects.filter(effect => effect.condition !== dodgeCondition)
+    addLog(room, { kind: 'combat', sceneId: sceneOf(room, creature.id), text: creature.name + ' เสีย Dodge เพราะ Incapacitated' })
+  }
+}
 
 /** Count a move against the Speed of the creature whose turn it is (moves by anyone else are not counted). */
 function countMove(scene: Scene, actorId: string, feet: number) {

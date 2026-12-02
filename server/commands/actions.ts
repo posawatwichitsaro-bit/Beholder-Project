@@ -74,6 +74,9 @@ export function actionCommand(ctx: CommandContext): unknown {
       if (victim.id === creature.id) throw new Invalid('เลือกเป้าหมายอื่น')
       if (!creature.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? ''))) throw new Invalid(creature.name + ' ไม่ได้ตั้งสมาธิกับ Hunter’s Mark')
       if (markedBy(creature.id, victim)) throw new Invalid(victim.name + ' ถูก mark อยู่แล้ว')
+      // The plan (0.30): the mark moves only once its creature has dropped to 0 HP (or left the table).
+      const living = room.actors.find(marked => markedBy(creature.id, marked) && marked.hp > 0 && marked.life !== 'dead')
+      if (living) throw new Invalid('ย้าย Hunter’s Mark ได้เมื่อ ' + living.name + ' ลดเหลือ 0 HP')
       for (const marked of room.actors) if (markedBy(creature.id, marked)) marked.effects = marked.effects!.filter(effect => !(effect.condition === markCondition && effect.sourceId === creature.id))
       spend(creature, 'bonus')
       putOn(victim, { condition: markCondition, sourceId: creature.id, sourceLabel: 'Hunter’s Mark', concentration: true })

@@ -68,7 +68,9 @@ test("0.30: Hunter's Mark marks one target with Concentration, adds 1d6 Force on
   // No mark on the Wolf: nothing offered.
   const other = hit(mira, { actorId: 'rin', weaponIndex: 0, targetId: 'wolf' })
   assert.ok(!riderOptions(other, rin, combat, undefined, wolf).includes('huntersMark'))
-  // The mark moves (a Bonus Action) and the old target is clear.
+  // The mark moves only once its creature is down (QA 0.30), with a Bonus Action, and the old target is clear.
+  assert.throws(() => run(mira, { type: 'moveMark', actorId: 'rin', targetId: 'wolf' }), /0 HP/)
+  orc.hp = 0
   run(mira, { type: 'moveMark', actorId: 'rin', targetId: 'wolf' })
   assert.ok(!orc.effects?.some(effect => effect.condition === 'Marked'))
   assert.ok(wolf.effects?.some(effect => effect.condition === 'Marked' && effect.sourceId === 'rin'))
@@ -135,6 +137,7 @@ test('0.30: undo takes back Dodge and a moved mark', () => {
   const { mira, room, run, fight } = table()
   fight()
   run(mira, { type: 'cast', actorId: 'rin', spellId: markId, slotLevel: 1, targetIds: ['orc'] })
+  room.actors[2].hp = 0
   run(mira, { type: 'moveMark', actorId: 'rin', targetId: 'wolf' })
   run(mira, { type: 'undo' })
   assert.ok(room.actors[2].effects?.some(effect => effect.condition === 'Marked'))
@@ -142,4 +145,18 @@ test('0.30: undo takes back Dodge and a moved mark', () => {
   run(mira, { type: 'dodge', actorId: 'rin' })
   run(mira, { type: 'undo' })
   assert.ok(!hasCondition(room.actors[0], 'Dodging'))
+})
+
+test('0.30 QA: Dodge ends when its creature becomes Incapacitated and does not come back when that ends', () => {
+  const { dm, mira, room, run, fight } = table()
+  fight()
+  const rin = room.actors[0]
+  run(mira, { type: 'dodge', actorId: 'rin' })
+  run(dm, { type: 'addEffect', targetIds: ['rin'], condition: 'Stunned' })
+  assert.ok(!hasCondition(rin, 'Dodging'), 'lost on Incapacitated')
+  run(dm, { type: 'removeEffect', actorId: 'rin', effectId: rin.effects!.find(effect => effect.condition === 'Stunned')!.id })
+  assert.ok(!rollOdds(rin, 'save', 'DEX').advantage.includes('Dodge'), 'no DEX save Advantage after the stun ends')
+  // A Dodge with nothing in the way still lasts until the start of Rin's next turn.
+  run(mira, { type: 'dodge', actorId: 'rin' })
+  assert.ok(hasCondition(rin, 'Dodging'))
 })

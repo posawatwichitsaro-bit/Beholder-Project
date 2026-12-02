@@ -768,6 +768,7 @@ export function Table({ account, changeAccount }: AccountProps) {
           // 0.30: Grapple / Shove on a foe, Help a friend, Dodge on your own token, move Hunter's Mark.
           const friend = !dm && attacker && combat ? room.publicActors.find(item => item.id === token.actorId && item.kind !== 'monster' && item.id !== attacker.id && item.hp > 0) : undefined
           const marking = attacker?.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? ''))
+            && !room.publicActors.some(item => markedBy(attacker.id, item) && item.hp > 0)
           const combatMoves = !dm && attacker ? [
             ...(foe ? [
               { label: 'Grapple ' + foe.name + ' (แทนการโจมตี 1 ครั้ง)', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'grapple' }) },
