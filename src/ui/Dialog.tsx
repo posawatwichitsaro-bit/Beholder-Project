@@ -21,11 +21,12 @@ export function Dialog({ title, onClose, footer, size = 'md', children }: {
     const first = box.current?.querySelector<HTMLElement>('input, select, textarea, button:not([data-dialog-close]), [href], [tabindex]:not([tabindex="-1"])')
     ;(first ?? box.current)?.focus()
     function key(event: KeyboardEvent) {
+      // Only the top dialog answers when one opens over another.
+      const scrims = document.querySelectorAll('.bh-scrim')
+      if (!box.current || !scrims[scrims.length - 1]?.contains(box.current)) return
       if (event.key === 'Escape') { event.preventDefault(); close.current() }
       // Keep Tab inside the dialog so focus never lands on the board behind it.
-      // Only the top dialog traps Tab when one opens over another.
-      const scrims = document.querySelectorAll('.bh-scrim')
-      if (event.key === 'Tab' && box.current && scrims[scrims.length - 1]?.contains(box.current)) {
+      if (event.key === 'Tab') {
         const items = [...box.current.querySelectorAll<HTMLElement>('input, select, textarea, button, [href], [tabindex]:not([tabindex="-1"])')]
           .filter(item => !item.hasAttribute('disabled') && item.offsetParent !== null)
         if (!items.length) return

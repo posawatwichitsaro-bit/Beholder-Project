@@ -77,7 +77,7 @@
 .queue-item { display: grid; gap: 6px; padding: 9px 10px; border-radius: var(--bh-radius-md); background: var(--bh-parchment-2); border: 1px solid var(--bh-parchment-line); }
 .queue-line { margin: 0; font-size: var(--bh-text-sm); line-height: 1.45; }
 .queue-line b { font: 700 1.05rem var(--bh-font-display); }
-.queue-line small { display: block; color: var(--bh-ink-muted); font-size: 11px; }
+.queue-line small { display: block; color: var(--bh-ink-muted); font-size: var(--bh-text-xs); }
 .queue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .queue-actions select, .queue-actions input { flex: 1 1 90px; background: #f8efdc; border-color: var(--bh-parchment-line); color: var(--bh-ink); min-height: 32px; }
 .table .damage-queue button:not(.primary) { background: transparent; border-color: var(--bh-parchment-line); color: var(--bh-ink); }
@@ -96,7 +96,7 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
 .condition-rounds { max-width: 140px; }
 .condition-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
 .table .sheet-view .condition-options button { display: flex; flex-direction: column; align-items: flex-start; padding: 5px 8px; font-size: var(--bh-text-xs); text-align: start; }
-.condition-options small { font-size: 10px; opacity: .75; }
+.condition-options small { font-size: var(--bh-text-xs); opacity: .75; }
 .table .sheet-view .condition-options button[aria-pressed=true] { background: #4a2f55; border-color: #4a2f55; color: #f5e6ff; }
 .selection-bar-conditions { display: inline-flex; }
 
@@ -110,7 +110,7 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
 .table .sheet-view .slot-pip:hover { background: #9e3b3b66; border-color: var(--bh-crimson); }
 .slot-count { font: 700 1rem var(--bh-font-display); }
 .table .sheet-view .slot-rest { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
-.slot-text small { flex-basis: 100%; color: var(--bh-ink-muted); font-size: 11px; }
+.slot-text small { flex-basis: 100%; color: var(--bh-ink-muted); font-size: var(--bh-text-xs); }
 .pending-note { display: block; color: var(--bh-brass-bright); }
 
 /* During combat the initiative bar owns the top edge: board tools, scale and the DM queue step down beneath it. */
@@ -136,7 +136,7 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
 .table .sheet-view .rest-die button, .table .sheet-view .rest-actions button { display: inline-flex; align-items: center; gap: 6px; justify-self: start; }
 .rest-resource { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
 .rest-resource-name { display: grid; }
-.rest-resource-name small { color: var(--bh-ink-muted); font-size: 11px; }
+.rest-resource-name small { color: var(--bh-ink-muted); font-size: var(--bh-text-xs); }
 .rest-stepper { display: inline-flex; gap: 4px; }
 .rest-actions { display: flex; flex-wrap: wrap; gap: var(--bh-space-2); }
 .table .sheet-view .rest-sync { justify-self: start; font-size: var(--bh-text-xs); }

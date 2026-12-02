@@ -81,8 +81,8 @@
 .log-outcome, .log-formula { color: var(--bh-ink-muted); }
 .log-formula { font-size: var(--bh-text-xs); }
 .log-total { font: 700 1.15rem var(--bh-font-display); color: var(--bh-ink-strong); }
-.log-time { font-size: 11px; color: var(--bh-ink-muted); }
-.log-badge { margin-left: 6px; padding: 1px 7px; border-radius: var(--bh-radius-pill); font-size: 11px; font-weight: 700; }
+.log-time { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
+.log-badge { margin-left: 6px; padding: 1px 7px; border-radius: var(--bh-radius-pill); font-size: var(--bh-text-xs); font-weight: 700; }
 .log-roll[data-outcome=critical] .log-badge { background: #6b4a10; color: #ffe2a0; }
 .log-roll[data-outcome=fumble] .log-badge { background: #7a2018; color: #ffd9cf; }
 .log-roll[data-outcome=critical] .log-total { color: #8a5a10; }

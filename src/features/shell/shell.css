@@ -198,3 +198,12 @@
 .hud-version { margin-left: 2px; padding: 1px 6px; border-radius: var(--bh-radius-pill, 999px); border: 1px solid #c79a5b66; font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: all; }
 .table-status p { margin: 0 0 4px; font-size: var(--bh-text-sm); }
 .table-status legend { display: inline-flex; align-items: center; gap: 4px; }
+/* The input hides its own outline; the search row shows keyboard focus instead. */
+.hud-palette-search:focus-within { box-shadow: inset 0 -2px 0 var(--bh-brass, #8a6d3b); }
+
+/* Safe area (phones with a notch or a home bar): the whole table sits inside
+   it, so every HUD piece anchored to an edge stays reachable. 0 on desktop. */
+.table {
+  margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
