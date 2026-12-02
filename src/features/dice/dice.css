@@ -319,4 +319,9 @@
 @media (max-width: 640px) {
   .dice-bar:not(.open) { max-width: calc(100% - 16px); }
   .dice-bar:not(.open) .dice-tools, .dice-bar:not(.open) .dice-secret { display: none; }
+  /* Opened: full width between the gutters (beats the edge-bottom centring rule above). */
+  .table .dice-bar.edge-bottom.open { left: 8px; right: 8px; transform: none; max-width: none; }
+  .dice-bar.open .dice-row { flex-wrap: wrap; justify-content: center; }
+  /* The menu fills the bar, not the viewport, so safe-area insets don't push it past the edge. */
+  .dice-bar.open .dice-menu, .dice-bar.open .dice-row { width: 100%; box-sizing: border-box; }
 }

@@ -19,12 +19,18 @@ export function CommandPalette({ commands, close }: { commands: PaletteCommand[]
   const results = useMemo(() => filterCommands(commands, query), [commands, query])
   const current = results[Math.min(active, results.length - 1)]
   useEffect(() => {
+    // Give focus back to what had it (the note editor under the palette) when the palette closes.
+    const opener = document.activeElement as HTMLElement | null
     input.current?.focus()
     const pop = box.current ? pushLayer(box.current) : () => {}
     // The palette is the top layer while open: Tab stays in it (dialogs under it ignore keys).
     function key(event: KeyboardEvent) { if (isTopLayer(box.current)) trapTab(event, box.current!) }
     window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('keydown', key); pop() }
+    return () => {
+      window.removeEventListener('keydown', key); pop()
+      // A palette command may move focus on purpose (it opens a panel); only restore when focus was dropped.
+      queueMicrotask(() => { if ((!document.activeElement || document.activeElement === document.body) && opener?.isConnected) opener.focus() })
+    }
   }, [])
   useEffect(() => { setActive(0) }, [query])
   useEffect(() => {
