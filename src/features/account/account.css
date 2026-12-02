@@ -44,7 +44,7 @@
 .music-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; padding: 4px 8px; border-radius: var(--bh-radius-sm); border: 1px solid var(--bh-line); }
 .music-list li[data-playing] { border-color: var(--bh-brass); }
 .music-chip {
-  position: fixed; left: 12px; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 6px; max-width: min(360px, calc(100vw - 24px));
+  position: fixed; left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 6; display: flex; align-items: center; gap: 6px; max-width: min(360px, calc(100vw - 24px));
   padding: 5px 10px; border-radius: var(--bh-radius-pill); background: var(--bh-surface); color: var(--bh-text); border: 1px solid var(--bh-line-strong); font-size: var(--bh-text-sm);
 }
 .music-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

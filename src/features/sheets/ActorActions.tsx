@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { canOffHand, weaponTraits } from '../../../shared/combatRiders.ts'
+import { bonusUsed, bonusWarning } from '../combat/turnUse.ts'
 import { abilities } from '../../../shared/model.ts'
 import type { Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
@@ -74,8 +75,8 @@ export function ActorActions({ actor, scene, room, send, combatTarget }: { actor
       {actor.attacks.map((item, index) => <option value={index} key={index}>{item.name}</option>)}
     </select>}
     {!compact && <div className="inline"><button disabled={!targetId || !scene?.tokens.some(token => token.actorId === actor.id)} onClick={() => roll('attack')}>Attack</button>
-      {offHand && <button disabled={!targetId || !scene?.tokens.some(token => token.actorId === actor.id)} title="Bonus Action · ไม่บวกค่า modifier ในความเสียหาย เว้นแต่มี Two-Weapon Fighting"
-        onClick={() => roll('attack', true)}>มือรอง</button>}
+      {offHand && <button disabled={!targetId || !scene?.tokens.some(token => token.actorId === actor.id)} title={(bonusUsed(scene, actor.id) ? '⚠ ' + bonusWarning + ' · ' : '') + 'Bonus Action · ไม่บวกค่า modifier ในความเสียหาย เว้นแต่มี Two-Weapon Fighting'}
+        className={bonusUsed(scene, actor.id) ? 'bh-warn' : undefined} onClick={() => roll('attack', true)}>{bonusUsed(scene, actor.id) ? '⚠ มือรอง' : 'มือรอง'}</button>}
       <button onClick={() => roll('damage')} title={scene?.combat && targetId ? 'ระหว่างต่อสู้ ความเสียหายจะรอ DM ยืนยันกับเป้าหมาย' : undefined}>Damage</button></div>}
     <div className="inline"><input aria-label="สูตร Spell Damage" value={spellDamage} onChange={e => setSpellDamage(e.target.value)} />
       <button disabled={!targetId} onClick={() => roll('spellAttack')}>Spell Attack</button></div>

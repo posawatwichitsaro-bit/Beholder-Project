@@ -32,7 +32,7 @@
 }
 .sheet-stat svg { color: var(--bh-ink-muted); }
 .sheet-stat b { font: 700 1.35rem/1.1 var(--bh-font-display); font-variant-numeric: tabular-nums; }
-.sheet-stat span { font-size: 11px; color: var(--bh-ink-muted); }
+.sheet-stat span { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
 .table .sheet-rollable { cursor: pointer; font: inherit; background: var(--bh-parchment-3); }
 .table .sheet-rollable:hover { border-color: var(--bh-crimson); background: var(--bh-parchment-2); }
 .sheet-conditions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -52,10 +52,10 @@
   display: flex; flex-direction: column; align-items: center; gap: 0; padding: 8px 4px 6px;
   border: 0; border-radius: 0; background: transparent; color: var(--bh-ink); font: inherit; cursor: pointer;
 }
-.sheet-ability-key { font-size: 11px; letter-spacing: .12em; color: var(--bh-ink-muted); }
+.sheet-ability-key { font-size: var(--bh-text-xs); letter-spacing: .12em; color: var(--bh-ink-muted); }
 .sheet-ability-check b { font: 700 1.6rem/1.1 var(--bh-font-display); }
-.sheet-ability-score { font-size: 11px; color: var(--bh-ink-muted); }
-.table .sheet-ability-save { border: 0; border-top: 1px solid var(--bh-parchment-line); border-radius: 0; background: var(--bh-parchment-3); color: var(--bh-ink); padding: 4px; font-size: 11px; }
+.sheet-ability-score { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
+.table .sheet-ability-save { border: 0; border-top: 1px solid var(--bh-parchment-line); border-radius: 0; background: var(--bh-parchment-3); color: var(--bh-ink); padding: 4px; font-size: var(--bh-text-xs); }
 .table .sheet-ability-check:hover, .table .sheet-ability-save:hover { background: var(--bh-ink); color: var(--bh-text-strong); }
 .table .sheet-ability-check:hover .sheet-ability-key, .table .sheet-ability-check:hover .sheet-ability-score { color: var(--bh-brass-bright); }
 .sheet-skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
@@ -107,7 +107,7 @@
 .wizard-classes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .wizard-page .wizard-class { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--bh-parchment-line); border-radius: var(--bh-radius-md); background: var(--bh-parchment-2); color: var(--bh-ink); text-align: start; }
 .wizard-class b { font: 700 1.1rem var(--bh-font-display); }
-.wizard-class small { color: var(--bh-ink-muted); font-size: 11px; }
+.wizard-class small { color: var(--bh-ink-muted); font-size: var(--bh-text-xs); }
 .wizard-page .wizard-class[aria-checked=true] { background: var(--bh-ink); border-color: var(--bh-ink); color: var(--bh-text-strong); }
 .wizard-page .wizard-class[aria-checked=true] small { color: var(--bh-brass-bright); }
 .wizard-level { max-width: 160px; }
@@ -129,7 +129,7 @@
 .wizard-review > p { margin: -10px 0 0; color: var(--bh-ink-muted); }
 .wizard-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; margin: 0; }
 .wizard-summary div { padding: 8px; border-radius: var(--bh-radius-md); background: var(--bh-parchment-3); text-align: center; }
-.wizard-summary dt { font-size: 11px; color: var(--bh-ink-muted); }
+.wizard-summary dt { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
 .wizard-summary dd { margin: 0; font: 700 1.5rem var(--bh-font-display); color: var(--bh-ink); }
 .wizard-attacks { margin: 0; padding-left: 18px; color: var(--bh-ink); }
 
@@ -183,7 +183,7 @@
 
 /* All 18 skills: trained ones in ink, the rest muted; the ability sits under the name. */
 .table .sheet-skills button span { display: grid; text-align: start; }
-.table .sheet-skills button small { font-size: 10px; color: var(--bh-ink-muted); }
+.table .sheet-skills button small { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
 .table .sheet-skills button:not([data-trained]) { color: var(--bh-ink-muted); border-style: dashed; }
 .table .sheet-skills button[data-trained] { font-weight: 700; border-color: var(--bh-ink-muted); }
 .table .sheet-skills button:hover small { color: inherit; }
@@ -197,7 +197,7 @@
 .slot-pact-title { margin: 8px 0 2px; font-size: .85rem; }
 .level-up-choice { display: grid; gap: 6px; }
 .level-up-choice small { color: var(--bh-ink-muted); }
-.xp-award { position: fixed; right: 72px; bottom: 120px; z-index: 40; width: min(320px, calc(100vw - 32px)); }
+.xp-award { position: fixed; right: 72px; bottom: calc(120px + env(safe-area-inset-bottom, 0px)); z-index: 40; width: min(320px, calc(100vw - 32px)); }
 .sheet-vision { display: grid; gap: 6px; margin-top: 10px; }
 .sheet-vision h3 { display: flex; gap: 6px; align-items: center; margin: 0; font-size: .95rem; }
 .sheet-vision-form { display: grid; gap: 6px; }

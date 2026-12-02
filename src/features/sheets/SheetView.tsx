@@ -23,6 +23,7 @@ import { Spellbook } from '../spells/Spellbook.tsx'
 import { inspirationDie } from '../../../shared/classFeatures.ts'
 import { ClassFeatures } from './ClassFeatures.tsx'
 import { canOffHand, weaponTraits } from '../../../shared/combatRiders.ts'
+import { bonusUsed, bonusWarning } from '../combat/turnUse.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
 import type { DrawArea } from '../spells/Spellbook.tsx'
 
@@ -109,6 +110,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
   }
   const attacks = actor.attacks ?? []
   const offHandReady = canOffHand(actor)
+  const bonusSpent = bonusUsed(scene, actor.id) > 0
 
   const rollOptions = <div className="sheet-roll-options" role="group" aria-label="ตัวเลือกการทอย">
     <div className="sheet-segment" role="group" aria-label="ได้เปรียบหรือเสียเปรียบ">
@@ -226,7 +228,8 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
             <button type="button" disabled={!targetId || !onBoard} {...menu('attack', { weaponIndex: index })} onClick={() => roll('attack', { weaponIndex: index })} aria-label={'Attack ' + attack.name}>{signed(attack.bonus)} โจมตี</button>
             <button type="button" onClick={() => roll('damage', { weaponIndex: index })} aria-label={'Damage ' + attack.name}>{attack.damage}</button>
             {offHandReady && weaponTraits(attack).light && <button type="button" disabled={!targetId || !onBoard} onClick={() => roll('attack', { weaponIndex: index, offHand: true })}
-              aria-label={'มือรอง ' + attack.name} title="Off-hand Attack · Bonus Action · ไม่บวกค่า modifier ในความเสียหาย เว้นแต่มี Two-Weapon Fighting">มือรอง</button>}
+              className={bonusSpent ? 'bh-warn' : undefined} aria-label={'มือรอง ' + attack.name} aria-description={bonusSpent ? bonusWarning : undefined}
+              title={(bonusSpent ? '⚠ ' + bonusWarning + ' · ' : '') + 'Off-hand Attack · Bonus Action · ไม่บวกค่า modifier ในความเสียหาย เว้นแต่มี Two-Weapon Fighting'}>{bonusSpent ? '⚠ มือรอง' : 'มือรอง'}</button>}
           </div>)}
         </div>
         {!onBoard && <p className="sheet-note">วาง Token ของตัวละครนี้ในฉากก่อนจึงจะโจมตีได้</p>}
