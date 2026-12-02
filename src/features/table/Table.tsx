@@ -22,6 +22,7 @@ import { InitiativeBar, TurnBanner } from '../combat/InitiativeBar.tsx'
 import { DamageQueue } from '../combat/DamageQueue.tsx'
 import { RiderOffers } from '../combat/RiderOffers.tsx'
 import { canOffHand, lightWeapons } from '../../../shared/combatRiders.ts'
+import { bonusUsed } from '../combat/turnUse.ts'
 import { EffectsPanel, PendingSaves } from '../combat/EffectsPanel.tsx'
 import { EncounterEnd } from '../combat/EncounterEnd.tsx'
 import { SheetEditor } from '../sheets/SheetEditor.tsx'
@@ -759,7 +760,7 @@ export function Table({ account, changeAccount }: AccountProps) {
             })),
             // 0.29: the Off-hand Attack (Bonus Action) with a Light weapon, when the sheet has two.
             ...(canOffHand(attacker) ? lightWeapons(attacker).slice(0, 2).map(({ weapon, index }) => ({
-              label: 'มือรอง: ' + weapon.name + ' (Bonus Action)', run: () => attackWith(foe.id, index, undefined, true),
+              label: 'มือรอง: ' + weapon.name + (bonusUsed(scene, attacker.id) ? ' (⚠ Bonus Action ใช้แล้ว)' : ' (Bonus Action)'), run: () => attackWith(foe.id, index, undefined, true),
               roll: (mode: RollMode) => attackWith(foe.id, index, mode, true), odds: () => attackOddsAgainst(foe.id)
             })) : [])
           ] : []

@@ -214,6 +214,8 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
 .turn-chip { padding: 1px 8px; border-radius: 999px; font-size: .74rem; border: 1px solid #685445; background: transparent; color: inherit; }
 .turn-chip.used { background: #3a2b20; color: var(--bh-text-muted); }
 .turn-chip.over { border-color: #e0644f; color: #ff8a6a; }
+/* Not colour alone: over the limit also shows a warning mark. */
+.turn-chip.over::before { content: '⚠ '; }
 .turn-chip.surge { border-color: var(--bh-brass, #8a6d3b); color: var(--bh-brass-bright, #e2c27a); }
 .turn-chips.compact .turn-chip { font-size: .7rem; padding: 0 6px; }
 

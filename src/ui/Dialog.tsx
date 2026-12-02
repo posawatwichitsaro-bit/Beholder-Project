@@ -22,6 +22,18 @@ export function Dialog({ title, onClose, footer, size = 'md', children }: {
     ;(first ?? box.current)?.focus()
     function key(event: KeyboardEvent) {
       if (event.key === 'Escape') { event.preventDefault(); close.current() }
+      // Keep Tab inside the dialog so focus never lands on the board behind it.
+      // Only the top dialog traps Tab when one opens over another.
+      const scrims = document.querySelectorAll('.bh-scrim')
+      if (event.key === 'Tab' && box.current && scrims[scrims.length - 1]?.contains(box.current)) {
+        const items = [...box.current.querySelectorAll<HTMLElement>('input, select, textarea, button, [href], [tabindex]:not([tabindex="-1"])')]
+          .filter(item => !item.hasAttribute('disabled') && item.offsetParent !== null)
+        if (!items.length) return
+        const first = items[0], last = items[items.length - 1]
+        const inside = box.current.contains(document.activeElement)
+        if (event.shiftKey && (document.activeElement === first || !inside)) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first.focus() }
+      }
     }
     window.addEventListener('keydown', key)
     return () => { window.removeEventListener('keydown', key); opener?.focus?.() }
