@@ -40,7 +40,8 @@ export const undoLabels: Record<string, string> = {
   walls: 'การแก้ผนัง', doorSettings: 'การตั้งประตู', door: 'การเปิดปิดประตู', lights: 'การแก้แหล่งแสง', darkness: 'การระบายความมืด', terrain: 'การระบาย Difficult Terrain',
   visionSettings: 'การตั้งค่าการมองเห็น', actorVision: 'การตั้งค่าการมองเห็น', lightItem: 'การจุดแสง', settings: 'การตั้งค่าห้อง', scene: 'การแก้ฉาก',
   combat: 'การเริ่มต่อสู้', end: 'การจบการต่อสู้', next: 'การไปเทิร์นถัดไป', endTurn: 'การจบเทิร์น', previousTurn: 'การย้อนเทิร์น', tie: 'การสลับลำดับ',
-  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack',
+  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack', rider: 'ผลเสริม', weaponMastery: 'Weapon Mastery',
+  unarmed: 'Grapple หรือ Shove', dodge: 'Dodge', help: 'Help', moveMark: 'การย้าย Hunter’s Mark',
   encounter: 'การแก้ Encounter', placeEncounter: 'การวาง Encounter', shop: 'การแก้ร้านค้า', buy: 'การซื้อของ', coins: 'การแก้ถุงเงิน',
   worldMap: 'การแก้แผนที่โลก', pin: 'การแก้หมุด', partyMarker: 'การย้ายตำแหน่งปาร์ตี้'
 }

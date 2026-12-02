@@ -39,6 +39,8 @@ import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
 import { musicCommand } from './commands/music.ts'
+import { actionCommand } from './commands/actions.ts'
+import { helpCondition } from '../shared/combatActions.ts'
 
 // Kept for older importers (app, account, tests).
 export { Forbidden, Conflict, text, addLog, breakConcentration } from './commandKit.ts'
@@ -698,6 +700,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     // Archery: +2 with weapons that fire ammunition.
     const archery = !how.spell && creature.feats?.includes('Archery') && /Ammunition/.test(how.weapon?.notes ?? '') ? 2 : 0
     const hitRoll = inspired(creature, d20((how.spell ? creature.spellAttack : how.weapon?.bonus ?? creature.attack) + archery + d20Penalty(creature), odds.advantage, odds.disadvantage))
+    spendHelp(creature)
     const critical = hitRoll.natural >= (how.spell ? 20 : criticalFrom(creature))
     // 0.20: AC effects (Shield, Shield of Faith…) count.
     const hit = critical || (hitRoll.natural !== 1 && hitRoll.total >= acOf(victim) + cover)
@@ -742,6 +745,10 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     const victim = room.actors.find(item => item.id === command.targetId)
     if (!victim || !where.tokens.some(token => token.actorId === victim.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
     return { where, victim }
+  }
+  /** 0.30: Help lasts for one attack roll or ability check. */
+  function spendHelp(creature: Actor) {
+    if (creature.effects?.some(effect => effect.condition === helpCondition)) creature.effects = creature.effects.filter(effect => effect.condition !== helpCondition)
   }
   /** Start `caster`'s Concentration on `label`; a different spell ends the old one first. */
   function concentrate(caster: Actor, label: string | undefined, hidden = false) {
@@ -807,7 +814,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
-const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand]
+const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand, actionCommand]
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
   const ctx = makeContext(room, member, command, clipboard)
@@ -1516,6 +1523,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const bonus = trained ? bonusForCheck(creature, trained) : modifier(creature.abilities[score]) + (command.proficient === true ? creature.proficiency : 0)
       const checkOdds = rollOdds(creature, rollType, ability)
       const odds = decide(checkOdds)
+      if (rollType === 'check' && creature.effects?.some(effect => effect.condition === helpCondition)) creature.effects = creature.effects.filter(effect => effect.condition !== helpCondition)
       return saveRoll((rollType === 'check' && skill ? skill : ability) + ' ' + rollType + ' · ' + creature.name + odds.note,
         inspired(creature, d20(bonus + d20Penalty(creature), odds.advantage, odds.disadvantage)), checkOdds.autoFail ? { outcome: 'ล้มเหลวอัตโนมัติ (' + checkOdds.autoFail + ')' } : {})
     }
@@ -1556,13 +1564,16 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       if (!combat || roll.sceneId !== target.id) throw new Invalid('ผลเสริมใช้ได้ระหว่างการต่อสู้ในฉากนี้')
       const kind = command.kind as RiderKind
       if (!Object.hasOwn(riderLabels, kind)) throw new Invalid('ไม่มีผลเสริมนี้')
-      if (!riderOptions(roll, creature, combat, combat.uses?.[creature.id]?.sneakTurn).includes(kind)) throw new Invalid(riderLabels[kind] + ' ใช้กับการโจมตีนี้ไม่ได้แล้ว')
+      if (!riderOptions(roll, creature, combat, combat.uses?.[creature.id]?.sneakTurn, victim).includes(kind)) throw new Invalid(riderLabels[kind] + ' ใช้กับการโจมตีนี้ไม่ได้แล้ว')
       const weapon = roll.attack!.weaponIndex === undefined ? undefined : creature.attacks?.[roll.attack!.weaponIndex]
       const use = { ...freshUse(), ...combat.uses?.[creature.id] }
       let dice: number
       if (kind === 'sneakAttack') {
         dice = sneakDice(creature)
         use.sneakTurn = roll.attack!.turnKey
+      } else if (kind === 'huntersMark') {
+        // 0.30: 1d6 Force on every hit against the marked creature; nothing spent.
+        dice = 1
       } else {
         const level = number(command.slotLevel, 1, 9)
         spendSlot(creature, level, command.pact === true)
@@ -1571,11 +1582,11 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       }
       combat.uses = { ...combat.uses, [creature.id]: use }
       roll.attack = { ...roll.attack!, riders: [...(roll.attack!.riders ?? []), kind] }
-      const sides = kind === 'sneakAttack' ? 6 : 8
+      const sides = kind === 'divineSmite' ? 8 : 6
       // A critical hit doubles the rider's dice too.
       return pendingDamage(target, victim, riderLabels[kind] + ' · ' + victim.name, rollDice(dice + 'd' + sides, die, roll.outcome === 'คริติคัล'), {
         sourceId: creature.id, critical: roll.outcome === 'คริติคัล',
-        damageKind: kind === 'divineSmite' ? 'radiant' : weapon?.damageKind
+        damageKind: kind === 'divineSmite' ? 'radiant' : kind === 'huntersMark' ? 'force' : weapon?.damageKind
       })
     }
     case 'combat': {

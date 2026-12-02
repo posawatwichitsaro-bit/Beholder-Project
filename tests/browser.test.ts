@@ -2429,6 +2429,58 @@ async function openPanel(page: Page, name: string) {
   if (await tab.getAttribute('aria-pressed') === 'false') await tab.click()
 }
 
+test('0.30: a Ranger adds Hunter’s Mark after a hit, and Grapple and Dodge are on the token menu', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.30 actions', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Wood', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  const mira = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  const bow = { name: 'Longbow', bonus: 5, damage: '1d8+3', damageKind: 'piercing', notes: 'DEX · Ammunition (Range 150/600)', ranged: true }
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Rin', classLevel: 'Ranger 3', slots: 'L1 3/3', attacks: [bow],
+    spellbook: [{ id: 'srd-5.2.1:spell:hunters-mark', prepared: true }] } })
+  const rin = (await state()).actors.find(actor => actor.name === 'Rin')!
+  await command(mira, { type: 'place', sceneId, actorId: rin.id, role: 'character', x: 4, y: 4 })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Boar', hp: 200, maxHp: 200, ac: 1 }, x: 5, y: 4 })
+  const boar = (await state()).actors.find(actor => actor.name === 'Boar')!
+  await command(dm, { type: 'combat', sceneId, participants: [rin.id, boar.id] })
+  for (let i = 0; i < 3 && (await state()).scenes[0].combat!.order[(await state()).scenes[0].combat!.turn].actorId !== rin.id; i++) await command(dm, { type: 'next', sceneId })
+  await command(mira, { type: 'cast', sceneId, actorId: rin.id, spellId: 'srd-5.2.1:spell:hunters-mark', slotLevel: 1, targetIds: [boar.id] })
+  await mira.goto(base + '/room/' + room.id)
+  await dm.goto(base + '/room/' + room.id)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  for (let tries = 0; tries < 20; tries++) {
+    await command(mira, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: rin.id, targetId: boar.id, weaponIndex: 0 })
+    if ((await state()).rolls.filter(roll => roll.attack).at(-1)!.outcome !== 'พลาด') break
+  }
+  const offer = mira.getByRole('region', exact('ผลเสริมหลังโจมตีโดน'))
+  await offer.getByRole('button', exact('+ Hunter’s Mark 1d6')).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string; damageKind?: string }) => roll.label.startsWith('Hunter’s Mark · Boar') && roll.damageKind === 'force'), path)
+  await dm.getByRole('region', exact('ผลรอจัดการ')).locator('.queue-item').filter({ hasText: 'Hunter’s Mark · Boar' }).waitFor()
+  // Grapple from the Boar's token menu: the DM's card asks for the Boar's save.
+  const canvas = mira.locator(boardCanvas)
+  const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
+  const zoom = Number(await canvas.getAttribute('data-zoom'))
+  await canvas.click({ position: { x: cx + 5.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', exact('Shove Boar · ให้ล้ม Prone')).waitFor()
+  await mira.locator('.context-popover').getByRole('button', exact('Grapple Boar (แทนการโจมตี 1 ครั้ง)')).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => roll.label.startsWith('Grapple · Boar')), path)
+  await dm.getByRole('region', exact('ผลรอจัดการ')).locator('.queue-item').filter({ hasText: 'Grapple · Boar' }).waitFor()
+  // Dodge from Rin's own token.
+  await canvas.click({ position: { x: cx + 4.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', exact('Dodge (Action)')).click()
+  await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.some((actor: { name: string; effects?: { condition: string }[] }) =>
+    actor.name === 'Rin' && actor.effects?.some(effect => effect.condition === 'Dodging')), path)
+})
+
 test('a player places an owned main and a library companion, then drives the main with arrow keys', { timeout: 45000 }, async t => {
   const browser = await chromium.launch(process.env.BEHOLDER_BROWSER
     ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })

@@ -1,5 +1,5 @@
 import { abilities, damageKinds } from '../../shared/model.ts'
-import type { Actor, DamageKind, KnownSpell, Token } from '../../shared/model.ts'
+import type { Ability, Actor, DamageKind, KnownSpell, Token } from '../../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../../shared/area.ts'
 import type { Area } from '../../shared/area.ts'
 import { d20, die, heal, Invalid, parseDice, rollDice } from '../rules.ts'
@@ -10,6 +10,7 @@ import { d20Penalty } from '../../shared/effects.ts'
 import { chooseMode, chosenMode, rollOdds } from '../../shared/advantage.ts'
 import { characterLevel } from '../../shared/progression.ts'
 import { key } from '../../shared/vision.ts'
+import { isHuntersMark, markCondition, markedBy } from '../../shared/combatActions.ts'
 
 /** SRD spells that change AC while they last (0.20). */
 const acSpells: Record<string, number> = { 'Shield': 5, 'Shield of Faith': 2, 'Haste': 2 }
@@ -111,6 +112,9 @@ export function spellCommand(ctx: CommandContext): unknown {
         targets = [...new Set(ids)].map(key => get(room.actors, key))
       }
       if (spell.healing && !targets.length && !area) targets = [caster]
+      const marking = isHuntersMark(spell.name)
+      if (marking && targets.length > 1) throw new Invalid('Hunter’s Mark ใส่ได้ทีละตัว')
+      if (marking && targets.some(creature => creature.id === caster.id)) throw new Invalid('เลือกเป้าหมายอื่น')
       const needsTarget = Boolean(spell.attack || spell.save)
       if (needsTarget && !area && !targets.length) throw new Invalid('เลือกเป้าหมายของ ' + spell.name)
       if ((needsTarget || spell.damage) && targets.length) {
@@ -131,6 +135,11 @@ export function spellCommand(ctx: CommandContext): unknown {
         } else if (/Action/i.test(spell.castingTime)) noteUse(fight, caster.id, 'spell')
       }
       if (spell.concentration) concentrate(caster, spell.name)
+      // 0.30: Hunter's Mark marks its target (tied to Concentration); a new cast moves the caster's mark.
+      if (marking) {
+        for (const creature of room.actors) if (markedBy(caster.id, creature)) creature.effects = creature.effects!.filter(effect => !(effect.condition === markCondition && effect.sourceId === caster.id))
+        for (const creature of targets) creature.effects = [...(creature.effects ?? []), { id: id(), condition: markCondition, sourceId: caster.id, sourceLabel: spell.name, concentration: true }]
+      }
       // 0.20: spells that change AC put it on for you (Shield on the caster; the others on the creature touched, else the caster).
       const acBonus = acSpells[spell.name]
       if (acBonus) {
@@ -180,7 +189,7 @@ export function spellCommand(ctx: CommandContext): unknown {
         }
         return { ...receipt, healed: targets.map(creature => creature.id) }
       }
-      if (damage && targets.length) {
+      if (damage && targets.length && !marking) {
         // Damage without an attack or save (Magic Missile): rolled for the DM to apply.
         return saveRoll('Damage · ' + spell.name + ' · ' + targets[0].name, rollDice(damage), { sceneId, sourceId: caster.id, targetId: targets[0].id, applied: false, damageKind })
       }
@@ -194,9 +203,14 @@ export function spellCommand(ctx: CommandContext): unknown {
       owns(member, victim)
       if (!target.tokens.some(token => token.actorId === victim.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
       const proficient = command.proficient === true ? victim.proficiency : 0
-      const saved = victim.savingThrows?.[roll.cast.ability]
-      const bonus = saved ? bonusForCheck(victim, saved) : modifier(victim.abilities[roll.cast.ability]) + proficient
-      const saveOdds = rollOdds(victim, 'save', roll.cast.ability)
+      const bonusFor = (ability: Ability) => {
+        const saved = victim.savingThrows?.[ability]
+        return saved ? bonusForCheck(victim, saved) : modifier(victim.abilities[ability]) + proficient
+      }
+      // 0.30: Grapple and Shove let the target use its better save (STR or DEX).
+      const ability = roll.cast.bestOf?.length ? roll.cast.bestOf.reduce((best, item) => bonusFor(item) > bonusFor(best) ? item : best) : roll.cast.ability
+      const bonus = bonusFor(ability)
+      const saveOdds = rollOdds(victim, 'save', ability)
       const decided = chooseMode(saveOdds, chosenMode(command))
       const result = inspired(victim, d20(bonus + d20Penalty(victim), decided.mode === 'advantage', decided.mode === 'disadvantage'))
       const passed = !saveOdds.autoFail && result.total >= roll.cast.dc
@@ -206,8 +220,9 @@ export function spellCommand(ctx: CommandContext): unknown {
       const offer = !passed && roll.cast.condition && roll.sourceId
         ? { condition: roll.cast.condition, targetId: victim.id, sourceId: roll.sourceId, label: roll.cast.spell ?? roll.cast.condition, ...(roll.cast.concentration ? { concentration: true } : {}) }
         : undefined
-      const saveLabel = roll.cast.spell === 'Topple' ? 'Topple Save' : 'Spell Save'
-      const saveReceipt = saveRoll(saveLabel + ' · ' + victim.name + (decided.note ? ' · ' + decided.note : ''), result,
+      const saveLabel = ['Topple', 'Grapple', 'Shove'].includes(roll.cast.spell ?? '') ? roll.cast.spell + ' Save' : 'Spell Save'
+      if (!passed && roll.cast.spell === 'Shove' && !roll.cast.condition) addLog(room, { kind: 'combat', sceneId: target.id, text: victim.name + ' ถูกผลัก 5 ft · ลาก Token ได้เลย' })
+      const saveReceipt = saveRoll(saveLabel + ' ' + ability + ' · ' + victim.name + (decided.note ? ' · ' + decided.note : ''), result,
         { ...context, outcome: saveOdds.autoFail ? 'พลาดอัตโนมัติ (' + saveOdds.autoFail + ')' : passed ? 'ผ่าน' : 'พลาด', ...(offer ? { offer } : {}) })
       if (roll.cast.damage && (!passed || roll.cast.half)) {
         const damage = rollDice(roll.cast.damage)

@@ -21,7 +21,7 @@ export function RiderOffers({ room, send }: { room: Snapshot; send: Send }) {
     const attacker = room.actors.find(actor => actor.id === roll.sourceId)
     // Whoever runs the attacker (a player's own creature, or the DM's own NPC): the DM is not offered players' choices.
     if (!attacker || !controlsActor(attacker, room.me.id)) return []
-    const options = riderOptions(roll, attacker, combat, combat.uses?.[attacker.id]?.sneakTurn)
+    const options = riderOptions(roll, attacker, combat, combat.uses?.[attacker.id]?.sneakTurn, room.publicActors.find(actor => actor.id === roll.targetId))
     const mastery = masteryOffer(roll, combat)
     return options.length || mastery ? [{ roll, attacker, options, mastery }] : []
   })
@@ -45,6 +45,7 @@ export function RiderOffers({ room, send }: { room: Snapshot; send: Send }) {
             </select>
             <button type="button" className="primary" onClick={() => use('divineSmite')}>+ {riderLabels.divineSmite}</button>
           </span>}
+          {options.includes('huntersMark') && <button type="button" className="primary" onClick={() => use('huntersMark')}>+ {riderLabels.huntersMark} 1d6</button>}
           {mastery && <button type="button" className="primary"
             onClick={() => void send({ type: 'weaponMastery', rollId: roll.id, sceneId: scene.id })}>+ {mastery.kind}</button>}
           <button type="button" className="rider-skip" onClick={() => setHidden([...hidden, roll.id])}>ไม่ใช้</button>

@@ -1,4 +1,5 @@
 import { appVersion } from '../../../shared/version.ts'
+import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
 import type { LibrarySection } from '../library/PersonalLibrary.tsx'
@@ -764,8 +765,23 @@ export function Table({ account, changeAccount }: AccountProps) {
               roll: (mode: RollMode) => attackWith(foe.id, index, mode, true), odds: () => attackOddsAgainst(foe.id)
             })) : [])
           ] : []
+          // 0.30: Grapple / Shove on a foe, Help a friend, Dodge on your own token, move Hunter's Mark.
+          const friend = !dm && attacker && combat ? room.publicActors.find(item => item.id === token.actorId && item.kind !== 'monster' && item.id !== attacker.id && item.hp > 0) : undefined
+          const marking = attacker?.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? ''))
+          const combatMoves = !dm && attacker ? [
+            ...(foe ? [
+              { label: 'Grapple ' + foe.name + ' (แทนการโจมตี 1 ครั้ง)', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'grapple' }) },
+              { label: 'Shove ' + foe.name + ' · ให้ล้ม Prone', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'shove', shove: 'prone' }) },
+              { label: 'Shove ' + foe.name + ' · ผลัก 5 ft', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'shove', shove: 'push' }) },
+              ...(marking && !markedBy(attacker.id, foe) ? [{ label: 'ย้าย Hunter’s Mark มาที่ ' + foe.name + ' (Bonus Action)',
+                run: () => void commandHere({ type: 'moveMark', actorId: attacker.id, targetId: foe.id }) }] : [])
+            ] : []),
+            ...(friend ? [{ label: 'Help ' + friend.name + ' (Action)', run: () => void commandHere({ type: 'help', actorId: attacker.id, targetId: friend.id }) }] : []),
+            ...(combat && token.actorId === attacker.id ? [{ label: 'Dodge (Action)', run: () => void commandHere({ type: 'dodge', actorId: attacker.id }) }] : [])
+          ] : []
           return [
             ...attackActions,
+            ...combatMoves,
             ...(lootable ? [{ label: lootable.lootResult ? 'ดูผลค้นศพ' : 'ค้นศพ / Loot', run: () => setLootTarget(token.actorId) }] : []),
             ...(accessible ? [{ label: 'เปิดชีต', run: () => showActor(accessible.id) }] : []),
             { label: 'Condition', run: () => setConditionTarget(token.actorId) },

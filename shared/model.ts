@@ -240,12 +240,14 @@ export type Roll = {
   total: number; modifier: number; outcome?: string; targetId?: string; applied?: boolean
   cast?: { ability: Ability; dc: number; targetId: string; damage?: string; half: boolean; resolved?: boolean
     /** The condition a failed save gives (0.13): the save result offers a button to apply it. */
-    condition?: string; spell?: string; concentration?: boolean; damageKind?: DamageKind }
+    condition?: string; spell?: string; concentration?: boolean; damageKind?: DamageKind
+    /** 0.30: the target saves with whichever of these is better for it (Grapple, Shove: STR or DEX). */
+    bestOf?: Ability[] }
   /** On a failed spell save: the condition its caster's side may apply with one click. */
   offer?: { condition: string; targetId: string; sourceId: string; label: string; concentration?: boolean; dismissed?: boolean }
   critical?: boolean; privateTo?: string; sceneId?: string; sourceId?: string; damageKind?: DamageKind
   /** 0.29: a weapon attack roll in a fight: what an On-hit Rider needs (shared/combatRiders.ts), and the riders taken on it. */
-  attack?: { mastery?: { kind: WeaponMastery; modifier: number; dc: number; damageKind?: DamageKind; used?: boolean }; weaponIndex?: number; melee: boolean; sneakable: boolean; turnKey: string; riders?: ('sneakAttack' | 'divineSmite')[]; offHand?: boolean }
+  attack?: { mastery?: { kind: WeaponMastery; modifier: number; dc: number; damageKind?: DamageKind; used?: boolean }; weaponIndex?: number; melee: boolean; sneakable: boolean; turnKey: string; riders?: ('sneakAttack' | 'divineSmite' | 'huntersMark')[]; offHand?: boolean }
   /** 0.29: Pending Damage the DM rejected ("ไม่เกิดผล"): no HP lost, kept in the log. */
   rejected?: boolean
   /** When the roll happened (ms). Older rolls have none. */

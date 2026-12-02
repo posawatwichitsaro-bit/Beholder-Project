@@ -231,3 +231,7 @@
 .pregen-detail { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--bh-brass); border-radius: var(--bh-radius-md); }
 .pregen-detail p { margin: 0; }
 .pregen-detail .primary { justify-self: start; }
+
+/* 0.30: Grapple, Shove, Dodge, Help */
+.sheet-combat-moves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sheet-combat-moves button { min-height: 34px; }

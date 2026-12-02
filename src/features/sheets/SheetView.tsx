@@ -23,6 +23,7 @@ import { Spellbook } from '../spells/Spellbook.tsx'
 import { inspirationDie } from '../../../shared/classFeatures.ts'
 import { ClassFeatures } from './ClassFeatures.tsx'
 import { canOffHand, weaponTraits } from '../../../shared/combatRiders.ts'
+import { isHuntersMark } from '../../../shared/combatActions.ts'
 import { bonusUsed, bonusWarning } from '../combat/turnUse.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
 import type { DrawArea } from '../spells/Spellbook.tsx'
@@ -109,6 +110,8 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
     return trained ? bonusForCheck(actor, trained) : abilityModifier(actor.abilities[commonSkills[key]])
   }
   const attacks = actor.attacks ?? []
+  const targetIsFriend = targets.some(item => item.id === targetId && !item.foe)
+  const marking = Boolean(actor.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? '')))
   const offHandReady = canOffHand(actor)
   const bonusSpent = bonusUsed(scene, actor.id) > 0
 
@@ -233,6 +236,15 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
           </div>)}
         </div>
         {!onBoard && <p className="sheet-note">วาง Token ของตัวละครนี้ในฉากก่อนจึงจะโจมตีได้</p>}
+        {/* 0.30: Grapple / Shove (in place of one attack) at the picked target, Help a friend, Dodge, move Hunter's Mark. */}
+        <div className="sheet-combat-moves" role="group" aria-label="การกระทำในการต่อสู้">
+          <button type="button" disabled={!targetId || !onBoard || targetIsFriend} onClick={() => void send({ type: 'unarmed', actorId: actor.id, sceneId: scene?.id, targetId, option: 'grapple' })}>Grapple</button>
+          <button type="button" disabled={!targetId || !onBoard || targetIsFriend} onClick={() => void send({ type: 'unarmed', actorId: actor.id, sceneId: scene?.id, targetId, option: 'shove', shove: 'prone' })}>Shove · Prone</button>
+          <button type="button" disabled={!targetId || !onBoard || targetIsFriend} onClick={() => void send({ type: 'unarmed', actorId: actor.id, sceneId: scene?.id, targetId, option: 'shove', shove: 'push' })}>Shove · ผลัก 5 ft</button>
+          <button type="button" onClick={() => void send({ type: 'dodge', actorId: actor.id })}>Dodge</button>
+          <button type="button" disabled={!targetIsFriend} title="เลือกเป้าหมายเป็นพวกเดียวกัน" onClick={() => void send({ type: 'help', actorId: actor.id, targetId })}>Help</button>
+          {marking && <button type="button" disabled={!targetId || targetIsFriend} onClick={() => void send({ type: 'moveMark', actorId: actor.id, targetId })}>ย้าย Hunter’s Mark</button>}
+        </div>
         <ClassFeatures actor={actor} send={send} friends={targets.filter(item => !item.foe)} />
         <button type="button" className="sheet-wide" {...menu('initiative')} onClick={() => roll('initiative')}>ทอย Initiative {signed(actor.initiative)}</button>
       </>}
