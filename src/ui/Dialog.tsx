@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { isTopLayer, pushLayer, trapTab } from './modalStack.ts'
 
 /**
  * Modal dialog on parchment.
@@ -20,24 +21,16 @@ export function Dialog({ title, onClose, footer, size = 'md', children }: {
     const opener = document.activeElement as HTMLElement | null
     const first = box.current?.querySelector<HTMLElement>('input, select, textarea, button:not([data-dialog-close]), [href], [tabindex]:not([tabindex="-1"])')
     ;(first ?? box.current)?.focus()
+    const pop = box.current ? pushLayer(box.current) : () => {}
     function key(event: KeyboardEvent) {
-      // Only the top dialog answers when one opens over another.
-      const scrims = document.querySelectorAll('.bh-scrim')
-      if (!box.current || !scrims[scrims.length - 1]?.contains(box.current)) return
+      // Only the top layer answers when a dialog or the palette opens over another.
+      if (!isTopLayer(box.current)) return
       if (event.key === 'Escape') { event.preventDefault(); close.current() }
       // Keep Tab inside the dialog so focus never lands on the board behind it.
-      if (event.key === 'Tab') {
-        const items = [...box.current.querySelectorAll<HTMLElement>('input, select, textarea, button, [href], [tabindex]:not([tabindex="-1"])')]
-          .filter(item => !item.hasAttribute('disabled') && item.offsetParent !== null)
-        if (!items.length) return
-        const first = items[0], last = items[items.length - 1]
-        const inside = box.current.contains(document.activeElement)
-        if (event.shiftKey && (document.activeElement === first || !inside)) { event.preventDefault(); last.focus() }
-        else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first.focus() }
-      }
+      trapTab(event, box.current!)
     }
     window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('keydown', key); opener?.focus?.() }
+    return () => { window.removeEventListener('keydown', key); pop(); opener?.focus?.() }
   }, [])
   return <div className="bh-scrim scrim" onMouseDown={event => { if (event.target === event.currentTarget) close.current() }}>
     <div ref={box} className="bh-dialog bh-on-parchment" role="dialog" aria-modal="true" aria-labelledby={titleId} data-size={size} tabIndex={-1}>

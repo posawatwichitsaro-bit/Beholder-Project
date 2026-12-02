@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { CornerDownLeft, Search } from 'lucide-react'
 import { filterCommands } from './commands.ts'
 import type { PaletteCommand } from './commands.ts'
+import { isTopLayer, pushLayer, trapTab } from '../../ui/modalStack.ts'
 
 /**
  * Ctrl/⌘+K: type to find any panel or action. Arrow keys move, Enter runs,
@@ -13,10 +14,18 @@ export function CommandPalette({ commands, close }: { commands: PaletteCommand[]
   const [active, setActive] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const listId = useId()
   const results = useMemo(() => filterCommands(commands, query), [commands, query])
   const current = results[Math.min(active, results.length - 1)]
-  useEffect(() => { input.current?.focus() }, [])
+  useEffect(() => {
+    input.current?.focus()
+    const pop = box.current ? pushLayer(box.current) : () => {}
+    // The palette is the top layer while open: Tab stays in it (dialogs under it ignore keys).
+    function key(event: KeyboardEvent) { if (isTopLayer(box.current)) trapTab(event, box.current!) }
+    window.addEventListener('keydown', key)
+    return () => { window.removeEventListener('keydown', key); pop() }
+  }, [])
   useEffect(() => { setActive(0) }, [query])
   useEffect(() => {
     list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
@@ -28,7 +37,7 @@ export function CommandPalette({ commands, close }: { commands: PaletteCommand[]
   }
   let lastGroup = ''
   return <div className="bh-scrim scrim hud-palette-scrim" onMouseDown={event => { if (event.target === event.currentTarget) close() }}>
-    <div className="hud-palette" role="dialog" aria-modal="true" aria-label="ค้นหาคำสั่ง">
+    <div ref={box} className="hud-palette" tabIndex={-1} role="dialog" aria-modal="true" aria-label="ค้นหาคำสั่ง">
       <label className="hud-palette-search">
         <Search size={18} aria-hidden="true" />
         <input ref={input} value={query} placeholder="พิมพ์ชื่อแผงหรือคำสั่ง เช่น ทอย, ฉาก, ต่อสู้"
@@ -39,7 +48,7 @@ export function CommandPalette({ commands, close }: { commands: PaletteCommand[]
             if (event.key === 'ArrowDown') { event.preventDefault(); setActive(index => Math.min(results.length - 1, index + 1)) }
             else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(0, index - 1)) }
             else if (event.key === 'Enter') { event.preventDefault(); run(current) }
-            else if (event.key === 'Escape') { event.preventDefault(); close() }
+            else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() }
           }} />
       </label>
       <ul ref={list} id={listId} role="listbox" aria-label="ผลการค้นหา" className="hud-palette-list">
