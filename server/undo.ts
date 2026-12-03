@@ -1,4 +1,4 @@
-import type { Actor, Member, Room, Scene, Token, UndoStep } from '../shared/model.ts'
+import type { Actor, Member, Roll, Room, Scene, Token, UndoStep } from '../shared/model.ts'
 import { controlsActor } from '../shared/model.ts'
 
 /**
@@ -23,6 +23,8 @@ import { controlsActor } from '../shared/model.ts'
  */
 type UndoUnit = UndoStep['units'][number]
 export const undoDepth = 20
+/** Rolls whose state undo follows (plus any Pending Damage, however old). */
+const recentRolls = 100
 
 /** Commands that are never undone: undo itself, chat, and moving between scenes is a reset. */
 const skip = new Set(['undo', 'redo', 'chat'])
@@ -38,7 +40,8 @@ export const undoLabels: Record<string, string> = {
   walls: 'การแก้ผนัง', doorSettings: 'การตั้งประตู', door: 'การเปิดปิดประตู', lights: 'การแก้แหล่งแสง', darkness: 'การระบายความมืด', terrain: 'การระบาย Difficult Terrain',
   visionSettings: 'การตั้งค่าการมองเห็น', actorVision: 'การตั้งค่าการมองเห็น', lightItem: 'การจุดแสง', settings: 'การตั้งค่าห้อง', scene: 'การแก้ฉาก',
   combat: 'การเริ่มต่อสู้', end: 'การจบการต่อสู้', next: 'การไปเทิร์นถัดไป', endTurn: 'การจบเทิร์น', previousTurn: 'การย้อนเทิร์น', tie: 'การสลับลำดับ',
-  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack',
+  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack', rider: 'ผลเสริม', weaponMastery: 'Weapon Mastery',
+  unarmed: 'Grapple หรือ Shove', dodge: 'Dodge', help: 'Help', moveMark: 'การย้าย Hunter’s Mark',
   encounter: 'การแก้ Encounter', placeEncounter: 'การวาง Encounter', shop: 'การแก้ร้านค้า', buy: 'การซื้อของ', coins: 'การแก้ถุงเงิน',
   worldMap: 'การแก้แผนที่โลก', pin: 'การแก้หมุด', partyMarker: 'การย้ายตำแหน่งปาร์ตี้'
 }
@@ -83,6 +86,12 @@ function units(room: Room) {
   for (const handout of room.handouts ?? []) map.set('handout:' + handout.id, handout)
   for (const encounter of room.encounters ?? []) map.set('encounter:' + encounter.id, encounter)
   for (const world of room.worldMaps ?? []) map.set('world:' + world.id, world)
+  // 0.30: what can still happen to a roll (Pending Damage applied or rejected, a rider taken on a hit, struck through),
+  // for the recent rolls and every one still waiting, so a rider or an Apply is undone together with its roll.
+  room.rolls.forEach((roll, index) => {
+    if (index < room.rolls.length - recentRolls && roll.applied !== false) return
+    map.set('roll:' + roll.id, { applied: roll.applied, rejected: roll.rejected, undone: roll.undone, riders: roll.attack?.riders })
+  })
   for (const scene of room.scenes) {
     const { tokens, objects, vision, combat, damageEvents: _damage, areaEffect: _area, view: _view, ...meta } = scene
     map.set('scene:' + scene.id, meta)
@@ -151,7 +160,9 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
   if (member.role !== 'dm' && rollIds.length) {
     const own = new Set([...room.actors.filter(actor => controlsActor(actor, member.id)).map(actor => actor.id), ...alsoOwn].map(id => 'actor:' + id))
     // …and that creature's Action use in a fight (scene:<id>:use:<actor>).
-    changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')))
+    // 0.30: an On-hit Rider is one piece: its roll, the mark on the hit and the use or slot it spent go back together.
+    changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')) ||
+      (type === 'rider' && unit.key.startsWith('roll:')))
   }
   if (!changed.length && !(member.role === 'dm' && rollIds.length)) return
   // 0.27: a turn change remembers whose turn it ended; replaying it (either way) is about that creature only.
@@ -222,6 +233,18 @@ function restore(room: Room, key: string, value: unknown) {
   else if (parts[0] === 'handout') replace(room.handouts ??= [], parts[1])
   else if (parts[0] === 'encounter') replace(room.encounters ??= [], parts[1])
   else if (parts[0] === 'world') replace(room.worldMaps ??= [], parts[1])
+  else if (parts[0] === 'roll') {
+    const roll = room.rolls.find(item => item.id === parts[1])
+    if (!roll) return
+    // A roll is never taken out of the log: one that did not exist yet is struck through.
+    const state = (value ?? { undone: true }) as { applied?: boolean; rejected?: boolean; undone?: boolean; riders?: NonNullable<Roll['attack']>['riders'] }
+    const set = <K extends 'applied' | 'rejected' | 'undone'>(field: K) => { if (state[field] === undefined) delete roll[field]; else roll[field] = state[field] }
+    set('applied'); set('rejected'); set('undone')
+    if (roll.attack) {
+      if (state.riders === undefined) delete roll.attack.riders
+      else roll.attack.riders = [...state.riders]
+    }
+  }
   else if (parts[0] === 'scene') {
     const sceneId = parts[1]
     let scene = room.scenes.find(item => item.id === sceneId)

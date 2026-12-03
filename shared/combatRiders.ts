@@ -1,4 +1,5 @@
-import type { Ability, Actor, Roll, Scene, Sheet } from './model.ts'
+import type { Ability, Actor, Effect, Roll, Scene, Sheet } from './model.ts'
+import { markedBy } from './combatActions.ts'
 import { abilityModifier } from './characterStats.ts'
 import { levelIn } from './classFeatures.ts'
 import { parseSlots } from './conditions.ts'
@@ -8,8 +9,8 @@ import { parseSlots } from './conditions.ts'
  * Words as in Context/GLOSSARY.md. The table decides the fine print: these only check what a sheet can say.
  */
 export type Weapon = NonNullable<Sheet['attacks']>[number]
-export type RiderKind = 'sneakAttack' | 'divineSmite'
-export const riderLabels: Record<RiderKind, string> = { sneakAttack: 'Sneak Attack', divineSmite: 'Divine Smite' }
+export type RiderKind = 'sneakAttack' | 'divineSmite' | 'huntersMark'
+export const riderLabels: Record<RiderKind, string> = { sneakAttack: 'Sneak Attack', divineSmite: 'Divine Smite', huntersMark: 'Hunter’s Mark' }
 
 const has = (weapon: Weapon | undefined, word: string) => new RegExp('\\b' + word + '\\b', 'i').test(weapon?.notes ?? '')
 /** What a sheet attack is: explicit fields first, then the properties a catalog weapon wrote into its notes. */
@@ -64,13 +65,16 @@ export function slotsLeft(sheet: Pick<Sheet, 'slots' | 'pactSlots'>) {
  * with nothing of that kind taken on it yet.
  * - Sneak Attack: a Rogue, a Finesse or Ranged weapon, once per turn (any creature's turn).
  * - Divine Smite: Paladin 2+, a melee weapon, a spell slot left.
+ * - Hunter's Mark (0.30): the target carries the attacker's mark; every hit.
  */
-export function riderOptions(roll: Roll, attacker: Pick<Sheet, 'classLevel' | 'slots' | 'pactSlots'> | undefined, combat: Scene['combat'], sneakTurn?: string) {
+export function riderOptions(roll: Roll, attacker: Pick<Sheet, 'classLevel' | 'slots' | 'pactSlots'> | undefined, combat: Scene['combat'], sneakTurn?: string,
+  victim?: { effects?: Effect[] }) {
   const attack = roll.attack
   if (!attack || !attacker || !combat || roll.undone || !/^(โดน|คริติคัล)$/.test(roll.outcome ?? '')) return []
   if (attack.turnKey !== turnKeyOf(combat)) return []
   const options: RiderKind[] = []
   if (attack.sneakable && sneakDice(attacker) > 0 && sneakTurn !== attack.turnKey && !attack.riders?.includes('sneakAttack')) options.push('sneakAttack')
   if (attack.melee && levelIn(attacker, 'Paladin') >= 2 && slotsLeft(attacker).length && !attack.riders?.includes('divineSmite')) options.push('divineSmite')
+  if (markedBy(roll.sourceId, victim) && !attack.riders?.includes('huntersMark')) options.push('huntersMark')
   return options
 }

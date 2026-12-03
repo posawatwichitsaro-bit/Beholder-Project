@@ -79,3 +79,5 @@
   .manage-title span { display: none; }
   .manage-main { padding: var(--bh-space-2); }
 }
+/* The input hides its own outline; the pill shows keyboard focus instead. */
+.manage-search:focus-within { border-color: var(--bh-brass-bright, #c79a5b); box-shadow: 0 0 0 2px #c79a5b55; }

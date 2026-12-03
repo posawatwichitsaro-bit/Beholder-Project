@@ -1,4 +1,5 @@
 import { appVersion } from '../../../shared/version.ts'
+import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
 import type { LibrarySection } from '../library/PersonalLibrary.tsx'
@@ -22,6 +23,7 @@ import { InitiativeBar, TurnBanner } from '../combat/InitiativeBar.tsx'
 import { DamageQueue } from '../combat/DamageQueue.tsx'
 import { RiderOffers } from '../combat/RiderOffers.tsx'
 import { canOffHand, lightWeapons } from '../../../shared/combatRiders.ts'
+import { bonusUsed } from '../combat/turnUse.ts'
 import { EffectsPanel, PendingSaves } from '../combat/EffectsPanel.tsx'
 import { EncounterEnd } from '../combat/EncounterEnd.tsx'
 import { SheetEditor } from '../sheets/SheetEditor.tsx'
@@ -759,12 +761,28 @@ export function Table({ account, changeAccount }: AccountProps) {
             })),
             // 0.29: the Off-hand Attack (Bonus Action) with a Light weapon, when the sheet has two.
             ...(canOffHand(attacker) ? lightWeapons(attacker).slice(0, 2).map(({ weapon, index }) => ({
-              label: 'มือรอง: ' + weapon.name + ' (Bonus Action)', run: () => attackWith(foe.id, index, undefined, true),
+              label: 'มือรอง: ' + weapon.name + (bonusUsed(scene, attacker.id) ? ' (⚠ Bonus Action ใช้แล้ว)' : ' (Bonus Action)'), run: () => attackWith(foe.id, index, undefined, true),
               roll: (mode: RollMode) => attackWith(foe.id, index, mode, true), odds: () => attackOddsAgainst(foe.id)
             })) : [])
           ] : []
+          // 0.30: Grapple / Shove on a foe, Help a friend, Dodge on your own token, move Hunter's Mark.
+          const friend = !dm && attacker && combat ? room.publicActors.find(item => item.id === token.actorId && item.kind !== 'monster' && item.id !== attacker.id && item.hp > 0) : undefined
+          const marking = attacker?.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? ''))
+            && !room.publicActors.some(item => markedBy(attacker.id, item) && item.hp > 0)
+          const combatMoves = !dm && attacker ? [
+            ...(foe ? [
+              { label: 'Grapple ' + foe.name + ' (แทนการโจมตี 1 ครั้ง)', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'grapple' }) },
+              { label: 'Shove ' + foe.name + ' · ให้ล้ม Prone', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'shove', shove: 'prone' }) },
+              { label: 'Shove ' + foe.name + ' · ผลัก 5 ft', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'shove', shove: 'push' }) },
+              ...(marking && !markedBy(attacker.id, foe) ? [{ label: 'ย้าย Hunter’s Mark มาที่ ' + foe.name + ' (Bonus Action)',
+                run: () => void commandHere({ type: 'moveMark', actorId: attacker.id, targetId: foe.id }) }] : [])
+            ] : []),
+            ...(friend ? [{ label: 'Help ' + friend.name + ' (Action)', run: () => void commandHere({ type: 'help', actorId: attacker.id, targetId: friend.id }) }] : []),
+            ...(combat && token.actorId === attacker.id ? [{ label: 'Dodge (Action)', run: () => void commandHere({ type: 'dodge', actorId: attacker.id }) }] : [])
+          ] : []
           return [
             ...attackActions,
+            ...combatMoves,
             ...(lootable ? [{ label: lootable.lootResult ? 'ดูผลค้นศพ' : 'ค้นศพ / Loot', run: () => setLootTarget(token.actorId) }] : []),
             ...(accessible ? [{ label: 'เปิดชีต', run: () => showActor(accessible.id) }] : []),
             { label: 'Condition', run: () => setConditionTarget(token.actorId) },

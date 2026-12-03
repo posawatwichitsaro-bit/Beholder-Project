@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Roll } from '../shared/model.ts'
 import { applyCommand, snapshot } from './commands.ts'
+import { masteryOffer, weaponMasteries } from '../shared/weaponMastery.ts'
 import { offHandDamage, riderOptions, sneakDice, smiteDice, weaponTraits } from '../shared/combatRiders.ts'
 
 const dagger = { name: 'Dagger', bonus: 5, damage: '1d4+3', damageKind: 'piercing' as const, notes: 'DEX · Finesse · Light', ability: 'DEX' as const, light: true, finesse: true, ranged: false }
@@ -33,6 +34,51 @@ function table() {
   }
   return { dm, mira, vex, sol, ghoul, room, run, hit }
 }
+test('Weapon Mastery offers follow attack results and stay with the controller', () => {
+  for (const kind of weaponMasteries) {
+    const { dm, mira, vex, ghoul, room, run, hit } = table()
+    vex.attacks![0] = { ...dagger, mastery: kind }
+    run(dm, { type: 'combat', participants: [vex.id, ghoul.id] })
+    const rolled = hit(mira, { actorId: vex.id, weaponIndex: 0 })
+    // Restore the room as JSONB can return it, with object keys in a different order.
+    const restored: Room = JSON.parse(JSON.stringify(room, (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).reverse()) : value))
+    Object.assign(room, restored)
+    const attack = room.rolls.find(roll => roll.id === rolled.id)!
+    const victim = room.actors.find(actor => actor.id === ghoul.id)!
+    assert.equal(attack.attack?.mastery?.kind, kind)
+    assert.equal(snapshot(room, dm).rolls.find(roll => roll.id === attack.id)?.attack?.mastery, undefined)
+    assert.equal(snapshot(room, mira).publicActors.find(actor => actor.id === ghoul.id)?.ac, undefined)
+    const combat = room.scenes[0].combat
+    assert.equal(masteryOffer(attack, combat)?.kind, kind === 'Graze' ? undefined : kind)
+    assert.equal(masteryOffer({ ...attack, outcome: 'พลาด' }, combat)?.kind, kind === 'Graze' ? kind : undefined)
+
+    if (kind === 'Graze') attack.outcome = 'พลาด'
+    const command = { type: 'weaponMastery', rollId: attack.id }
+    assert.throws(() => run(dm, command))
+    run(mira, command)
+    assert.throws(() => run(mira, command))
+    assert.equal(victim.hp, 200)
+    if (kind === 'Graze') {
+      assert.equal(room.rolls.at(-1)?.total, 3)
+      assert.equal(room.rolls.at(-1)?.applied, false)
+      assert.equal(room.rolls.at(-1)?.damageKind, 'piercing')
+    } else {
+      if (kind === 'Topple') {
+        const save = room.rolls.at(-1)!
+        assert.equal(save.cast?.ability, 'CON')
+        assert.equal(save.cast?.dc, 13)
+        victim.abilities.CON = 1
+        save.cast!.dc = 31
+        run(dm, { type: 'spellSave', rollId: save.id })
+        assert.equal(room.rolls.at(-1)?.offer?.condition, 'Prone')
+      }
+      assert.equal(victim.effects?.length ?? 0, 0)
+    }
+  }
+})
+
 const last = (room: Room) => room.rolls.at(-1) as Roll
 
 test('0.29 helpers: weapon traits from fields or notes, Off-hand damage, Sneak Attack and Smite dice', () => {
@@ -173,4 +219,63 @@ test('0.29 QA: an Opportunity Attack from the card strikes with a melee weapon, 
     return
   }
   throw new Error('never hit')
+})
+
+test('0.30: undoing Sneak Attack takes back the rider as one piece: the once-per-turn use and its Pending Damage together', () => {
+  const { dm, mira, room, run, hit } = table()
+  run(dm, { type: 'combat', participants: ['vex', 'ghoul'] })
+  const combat = room.scenes[0].combat!
+  while (combat.order[combat.turn].actorId !== 'vex') run(dm, { type: 'next' })
+  const stab = hit(mira, { actorId: 'vex', weaponIndex: 0 })
+  run(mira, { type: 'rider', rollId: stab.id, kind: 'sneakAttack' })
+  const sneak = last(room)
+  run(mira, { type: 'undo' })
+  const queue = () => snapshot(room, dm).combatQueue!.map(roll => roll.id)
+  assert.ok(sneak.undone, 'the rider roll is struck through')
+  assert.ok(!queue().includes(sneak.id), 'off the DM card')
+  assert.throws(() => run(dm, { type: 'damage', rollId: sneak.id, actorId: 'ghoul', amount: 5 }), /ใช้กับเป้าหมายไม่ได้/)
+  assert.deepEqual(stab.attack!.riders ?? [], [])
+  assert.deepEqual(riderOptions(stab, room.actors[0], combat, combat.uses?.vex?.sneakTurn), ['sneakAttack'], 'free to take again, once')
+  // Redo brings back the same roll (no re-rolling), the use and the mark.
+  run(mira, { type: 'redo' })
+  assert.ok(!sneak.undone && queue().includes(sneak.id))
+  assert.deepEqual(riderOptions(stab, room.actors[0], combat, combat.uses?.vex?.sneakTurn), [])
+  // Once the DM applied it, the player can no longer take it back.
+  run(dm, { type: 'damage', rollId: sneak.id, actorId: 'ghoul', amount: sneak.total })
+  assert.match((run(mira, { type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  assert.equal(sneak.undone, undefined)
+})
+
+test('0.30: undoing Divine Smite gives back the slot and the Bonus Action only with its damage', () => {
+  const { dm, mira, sol, room, run, hit } = table()
+  run(dm, { type: 'combat', participants: ['sol', 'ghoul'] })
+  const combat = room.scenes[0].combat!
+  while (combat.order[combat.turn].actorId !== 'sol') run(dm, { type: 'next' })
+  const blow = hit(mira, { actorId: 'sol', weaponIndex: 0 })
+  run(mira, { type: 'rider', rollId: blow.id, kind: 'divineSmite', slotLevel: 1 })
+  const smite = last(room)
+  assert.equal(sol.slots, 'L1 2/3')
+  run(mira, { type: 'undo' })
+  assert.deepEqual([room.actors[1].slots, combat.uses?.sol?.bonus ?? 0, smite.undone], ['L1 3/3', 0, true])
+  run(mira, { type: 'redo' })
+  assert.deepEqual([room.actors[1].slots, combat.uses?.sol?.bonus, smite.undone], ['L1 2/3', 1, undefined])
+})
+
+test('0.30: the DM undoing an Apply puts the HP back and the damage back on the card; redo applies it again', () => {
+  const { dm, mira, ghoul, room, run, hit } = table()
+  run(dm, { type: 'combat', participants: ['vex', 'ghoul'] })
+  const combat = room.scenes[0].combat!
+  while (combat.order[combat.turn].actorId !== 'vex') run(dm, { type: 'next' })
+  const stab = hit(mira, { actorId: 'vex', weaponIndex: 0 })
+  run(mira, { type: 'rider', rollId: stab.id, kind: 'sneakAttack' })
+  const sneak = last(room)
+  const hp = room.actors[2].hp
+  run(dm, { type: 'damage', rollId: sneak.id, actorId: 'ghoul', amount: 7 })
+  assert.equal(room.actors[2].hp, hp - 7)
+  run(dm, { type: 'undo' })
+  assert.deepEqual([room.actors[2].hp, sneak.applied], [hp, false])
+  assert.ok(snapshot(room, dm).combatQueue!.some(roll => roll.id === sneak.id), 'waiting on the card again')
+  run(dm, { type: 'redo' })
+  assert.deepEqual([room.actors[2].hp, sneak.applied], [hp - 7, true])
+  void ghoul
 })

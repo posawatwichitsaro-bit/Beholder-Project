@@ -23,7 +23,7 @@
 .handout-text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
 
 .handout-card {
-  position: fixed; z-index: 40; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  position: fixed; z-index: 40; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: var(--bh-radius-md);
   background: var(--bh-parchment); color: var(--bh-ink); box-shadow: var(--bh-shadow-3); border: 1px solid var(--bh-brass-bright);
 }

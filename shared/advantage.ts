@@ -1,5 +1,6 @@
 import type { Ability, Effect } from './model.ts'
-import { hasCondition } from './effects.ts'
+import { hasCondition, incapacitating } from './effects.ts'
+import { dodgeCondition, helpCondition } from './combatActions.ts'
 
 /**
  * Advantage and Disadvantage that conditions give a D20 Test (SRD 5.2.1
@@ -12,6 +13,7 @@ export type RollMode = 'normal' | 'advantage' | 'disadvantage'
 export type Odds = { advantage: string[]; disadvantage: string[]; autoFail?: string }
 
 const has = (creature: Creature | undefined, name: string) => Boolean(creature && hasCondition(creature, name))
+const dodging = (creature: Creature | undefined) => has(creature, dodgeCondition) && !incapacitating.some(name => has(creature, name))
 
 /** An attack roll: the attacker's own conditions, the target's, and whether the attacker stands within 5 feet. */
 export function attackOdds(attacker: Creature, target: Creature | undefined, adjacent: boolean): Odds {
@@ -21,6 +23,9 @@ export function attackOdds(attacker: Creature, target: Creature | undefined, adj
   if (has(attacker, 'Invisible')) advantage.push('ผู้โจมตี Invisible')
   for (const name of ['Blinded', 'Paralyzed', 'Petrified', 'Restrained', 'Stunned', 'Unconscious']) if (has(target, name)) advantage.push('เป้าหมาย ' + name)
   if (has(target, 'Invisible')) disadvantage.push('เป้าหมาย Invisible')
+  // 0.30: Dodge (lost while Incapacitated) and Help.
+  if (dodging(target)) disadvantage.push('เป้าหมาย Dodge')
+  if (has(attacker, helpCondition)) advantage.push('ได้รับ Help')
   // Prone (and Unconscious, which leaves you Prone): close attackers gain, distant ones lose.
   if (has(target, 'Prone')) (adjacent ? advantage : disadvantage).push('เป้าหมาย Prone' + (adjacent ? '' : ' (ระยะไกล)'))
   return { advantage, disadvantage }
@@ -33,6 +38,8 @@ export function rollOdds(creature: Creature, kind: 'check' | 'save' | 'initiativ
   if (kind !== 'save') for (const name of ['Poisoned', 'Frightened']) if (has(creature, name)) disadvantage.push(name)
   if (kind === 'initiative' && has(creature, 'Invisible')) advantage.push('Invisible')
   if (kind === 'save' && ability === 'DEX' && has(creature, 'Restrained')) disadvantage.push('Restrained')
+  if (kind === 'save' && ability === 'DEX' && dodging(creature)) advantage.push('Dodge')
+  if (kind === 'check' && has(creature, helpCondition)) advantage.push('ได้รับ Help')
   const autoFail = kind === 'save' && (ability === 'STR' || ability === 'DEX')
     ? ['Paralyzed', 'Petrified', 'Stunned', 'Unconscious'].find(name => has(creature, name)) : undefined
   return { advantage, disadvantage, ...(autoFail ? { autoFail } : {}) }

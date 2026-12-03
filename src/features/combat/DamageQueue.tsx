@@ -22,7 +22,7 @@ function QueueItem({ roll, name, send, sceneId }: { roll: Roll; name: string; se
     </article>
   }
   if (roll.cast) return <article className="queue-item">
-    <p className="queue-line"><b>{name}</b> ต้องทอย {roll.cast.ability} Save · DC {roll.cast.dc}<small>{roll.label}</small></p>
+    <p className="queue-line"><b>{name}</b> ต้องทอย {roll.cast.bestOf?.length ? roll.cast.bestOf.join(' หรือ ') : roll.cast.ability} Save · DC {roll.cast.dc}<small>{roll.label}</small></p>
     <div className="queue-actions">
       <label className="queue-check"><input type="checkbox" checked={proficient} onChange={event => setProficient(event.target.checked)} />มี Proficiency</label>
       <button className="primary" onClick={() => void send({ type: 'spellSave', rollId: roll.id, proficient, sceneId })}>ทอย Save ให้ {name}</button>

@@ -7,7 +7,8 @@ import type { Area } from '../shared/area.ts'
 import { d20, deathSave, die, harm, heal, Invalid, parseDice, rollDice, rollPool } from './rules.ts'
 import { center, isNear, structureCover } from './cover.ts'
 import { createRoadsideEncounter } from './encounter.ts'
-import { bonusForCheck, calculatedSheet, commonSkills } from '../shared/characterStats.ts'
+import { canUseMastery, isWeaponMastery, masteryInstructions, masteryOffer } from '../shared/weaponMastery.ts'
+import { abilityModifier, bonusForCheck, calculatedSheet, commonSkills } from '../shared/characterStats.ts'
 import { conditionBase, formatConditions, parseConditions, tickConditions } from '../shared/conditions.ts'
 import { advanceEffects, concentrationDc, d20Penalty, effectName, hasCondition, incapacitating, acOf } from '../shared/effects.ts'
 import { hitDiceLeft, hitDieHealing, restedSheet } from '../shared/rest.ts'
@@ -38,6 +39,8 @@ import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
 import { musicCommand } from './commands/music.ts'
+import { actionCommand } from './commands/actions.ts'
+import { dodgeCondition, helpCondition } from '../shared/combatActions.ts'
 
 // Kept for older importers (app, account, tests).
 export { Forbidden, Conflict, text, addLog, breakConcentration } from './commandKit.ts'
@@ -282,6 +285,7 @@ export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory
       parseDice(damage)
       return { name: text(attack.name), bonus: number(attack.bonus, -999, 999), damage,
         damageKind: attack.damageKind === undefined ? undefined : damageKind(attack.damageKind),
+        ...(isWeaponMastery(attack.mastery) ? { mastery: attack.mastery } : {}),
         notes: attack.notes ? text(attack.notes, 500) : undefined,
         // 0.29: what the combat add-ons read (unset = from the notes).
         ...(attack.ability === 'STR' || attack.ability === 'DEX' ? { ability: attack.ability as Ability } : {}),
@@ -411,7 +415,13 @@ export function snapshot(room: Room, me: Member): Snapshot {
     ...room.actors.filter(actor => layerHidden.has(actor.id)).map(actor => actor.name)])]
     .sort((a, b) => b.length - a.length) // longest first: "Goblin 10" before "Goblin 1"
   const mask = (text: string) => unseen.reduce((value, name) => name ? value.split(name).join('บางสิ่ง') : value, text)
-  const rolls = visibleRolls(room, me).map(roll => unseen.length ? { ...roll, label: mask(roll.label), outcome: roll.outcome && mask(roll.outcome) } : roll)
+  const controlled = new Set(room.actors.filter(actor => controlsActor(actor, me.id)).map(actor => actor.id))
+  const rolls = visibleRolls(room, me).map(roll => {
+    const view = unseen.length ? { ...roll, label: mask(roll.label), outcome: roll.outcome && mask(roll.outcome) } : roll
+    if (!view.attack?.mastery || (view.sourceId && controlled.has(view.sourceId))) return view
+    const { mastery: _mastery, ...attack } = view.attack
+    return { ...view, attack }
+  })
   return {
     id: room.id, name: room.name, revision: room.revision, me: publicMember(me), members: room.members.map(publicMember),
     activeSceneId: room.activeSceneId, scenes, invite: dm ? room.invite : undefined, dmInvite: dm ? room.dmInvite : undefined,
@@ -436,7 +446,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
     presentingMap: room.presentingMap && room.worldMaps?.some(map => map.id === room.presentingMap!.mapId && worldMapFor(map, me)) ? room.presentingMap : undefined,
     combatQueue: dm && active ? rolls.filter((roll, index) =>
       (roll.sceneId === active.id || (!roll.sceneId && active.tokens.some(token => token.actorId === roll.targetId))) &&
-      (roll.applied === false || (roll.cast && !roll.cast.resolved) || (index >= rolls.length - 40 && openOffer(room, roll)))) : undefined
+      !roll.undone && (roll.applied === false || (roll.cast && !roll.cast.resolved) || (index >= rolls.length - 40 && openOffer(room, roll)))) : undefined
   }
 }
 
@@ -530,6 +540,7 @@ export function applyCommand(room: Room, member: Member, command: Command, clipb
   const before = isUndoable(type) ? beforeCommand(room) : undefined
   delete (room as { undo?: unknown }).undo // 0.11's DM-only list; 0.12 keeps steps per member
   const output = runCommand(room, member, command, clipboard) as { healed?: string[] }
+  endLostDodges(room)
   // A healing spell's player may take back the HP it gave, not only their own creature's slot (Q5).
   if (before) afterCommand(room, member, type, before, output.healed)
   delete output.healed
@@ -538,6 +549,15 @@ export function applyCommand(room: Room, member: Member, command: Command, clipb
 }
 
 export { gridFeet }
+
+/** SRD 5.2.1 Dodge: you lose its benefits once you are Incapacitated, so the effect ends then (it does not come back). */
+function endLostDodges(room: Room) {
+  for (const creature of room.actors) {
+    if (!creature.effects?.some(effect => effect.condition === dodgeCondition) || !incapacitating.some(name => hasCondition(creature, name))) continue
+    creature.effects = creature.effects.filter(effect => effect.condition !== dodgeCondition)
+    addLog(room, { kind: 'combat', sceneId: sceneOf(room, creature.id), text: creature.name + ' เสีย Dodge เพราะ Incapacitated' })
+  }
+}
 
 /** Count a move against the Speed of the creature whose turn it is (moves by anyone else are not counted). */
 function countMove(scene: Scene, actorId: string, feet: number) {
@@ -690,15 +710,21 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     // Archery: +2 with weapons that fire ammunition.
     const archery = !how.spell && creature.feats?.includes('Archery') && /Ammunition/.test(how.weapon?.notes ?? '') ? 2 : 0
     const hitRoll = inspired(creature, d20((how.spell ? creature.spellAttack : how.weapon?.bonus ?? creature.attack) + archery + d20Penalty(creature), odds.advantage, odds.disadvantage))
+    spendHelp(creature)
     const critical = hitRoll.natural >= (how.spell ? 20 : criticalFrom(creature))
     // 0.20: AC effects (Shield, Shield of Faith…) count.
     const hit = critical || (hitRoll.natural !== 1 && hitRoll.total >= acOf(victim) + cover)
     const context = { sceneId: target.id, sourceId: creature.id, targetId: victim.id }
     // 0.29: a weapon attack in a fight remembers what an On-hit Rider needs (shared/combatRiders.ts).
     const traits = weaponTraits(how.weapon)
+    const kind = how.weapon?.mastery
+    const masteryMod = abilityModifier(creature.abilities[traits.ability ?? 'STR'])
+    const mastery = isWeaponMastery(kind) && canUseMastery(creature)
+      ? { kind, modifier: masteryMod, dc: 8 + masteryMod + creature.proficiency, damageKind: how.damageKind }
+      : undefined
     const attack = !how.spell && target.combat ? { attack: {
       ...(how.weaponIndex !== undefined ? { weaponIndex: how.weaponIndex } : {}), melee: !traits.ranged, sneakable: traits.finesse || traits.ranged,
-      turnKey: turnKeyOf(target.combat), ...(how.offHand ? { offHand: true } : {}) } } : {}
+      ...(mastery ? { mastery } : {}), turnKey: turnKeyOf(target.combat), ...(how.offHand ? { offHand: true } : {}) } } : {}
     saveRoll(how.label + ' · ' + creature.name + odds.note, hitRoll, { ...context, outcome: critical ? 'คริติคัล' : hit ? 'โดน' : 'พลาด', ...attack })
     if (!hit) return {}
     // Rage Damage on a Barbarian's weapon hits while Raging.
@@ -729,6 +755,10 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     const victim = room.actors.find(item => item.id === command.targetId)
     if (!victim || !where.tokens.some(token => token.actorId === victim.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
     return { where, victim }
+  }
+  /** 0.30: Help lasts for one attack roll or ability check. */
+  function spendHelp(creature: Actor) {
+    if (creature.effects?.some(effect => effect.condition === helpCondition)) creature.effects = creature.effects.filter(effect => effect.condition !== helpCondition)
   }
   /** Start `caster`'s Concentration on `label`; a different spell ends the old one first. */
   function concentrate(caster: Actor, label: string | undefined, hidden = false) {
@@ -794,7 +824,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
-const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand]
+const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand, actionCommand]
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
   const ctx = makeContext(room, member, command, clipboard)
@@ -1503,8 +1533,35 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const bonus = trained ? bonusForCheck(creature, trained) : modifier(creature.abilities[score]) + (command.proficient === true ? creature.proficiency : 0)
       const checkOdds = rollOdds(creature, rollType, ability)
       const odds = decide(checkOdds)
+      if (rollType === 'check' && creature.effects?.some(effect => effect.condition === helpCondition)) creature.effects = creature.effects.filter(effect => effect.condition !== helpCondition)
       return saveRoll((rollType === 'check' && skill ? skill : ability) + ' ' + rollType + ' · ' + creature.name + odds.note,
         inspired(creature, d20(bonus + d20Penalty(creature), odds.advantage, odds.disadvantage)), checkOdds.autoFail ? { outcome: 'ล้มเหลวอัตโนมัติ (' + checkOdds.autoFail + ')' } : {})
+    }
+    case 'weaponMastery': {
+      const roll = get(room.rolls, command.rollId)
+      const creature = get(room.actors, roll.sourceId)
+      if (!controlsActor(creature, member.id)) throw new Forbidden('คุณไม่ได้ควบคุมตัวนี้')
+      const target = active()
+      const mastery = masteryOffer(roll, target.combat)
+      if (!mastery || roll.sceneId !== target.id || ![creature.id, roll.targetId].every(id => target.tokens.some(token => token.actorId === id))) {
+        throw new Invalid('ใช้ Weapon Mastery กับการโจมตีนี้ไม่ได้แล้ว')
+      }
+      const victim = get(room.actors, roll.targetId)
+      mastery.used = true
+      const label = mastery.kind + ' · ' + victim.name + (mastery.kind === 'Topple' ? ' · DC ' + mastery.dc : '')
+      if (mastery.kind === 'Graze') {
+        return pendingDamage(target, victim, label, rollDice(String(mastery.modifier)), {
+          sourceId: creature.id, damageKind: mastery.damageKind
+        })
+      }
+      if (mastery.kind === 'Topple') {
+        return saveRoll(label, { total: mastery.dc, faces: [], formula: 'CON Save DC', modifier: 0 }, {
+          sceneId: target.id, sourceId: creature.id, targetId: victim.id,
+          cast: { ability: 'CON', dc: mastery.dc, targetId: victim.id, half: false, spell: mastery.kind, condition: 'Prone' }
+        })
+      }
+      addLog(room, { kind: 'combat', sceneId: target.id, text: creature.name + ' · ' + label + ' · ' + masteryInstructions[mastery.kind] })
+      return {}
     }
     case 'rider': {
       // 0.29: an On-hit Rider on a hit just rolled (Sneak Attack, Divine Smite): its own Pending Damage on the same target.
@@ -1517,13 +1574,16 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       if (!combat || roll.sceneId !== target.id) throw new Invalid('ผลเสริมใช้ได้ระหว่างการต่อสู้ในฉากนี้')
       const kind = command.kind as RiderKind
       if (!Object.hasOwn(riderLabels, kind)) throw new Invalid('ไม่มีผลเสริมนี้')
-      if (!riderOptions(roll, creature, combat, combat.uses?.[creature.id]?.sneakTurn).includes(kind)) throw new Invalid(riderLabels[kind] + ' ใช้กับการโจมตีนี้ไม่ได้แล้ว')
+      if (!riderOptions(roll, creature, combat, combat.uses?.[creature.id]?.sneakTurn, victim).includes(kind)) throw new Invalid(riderLabels[kind] + ' ใช้กับการโจมตีนี้ไม่ได้แล้ว')
       const weapon = roll.attack!.weaponIndex === undefined ? undefined : creature.attacks?.[roll.attack!.weaponIndex]
       const use = { ...freshUse(), ...combat.uses?.[creature.id] }
       let dice: number
       if (kind === 'sneakAttack') {
         dice = sneakDice(creature)
         use.sneakTurn = roll.attack!.turnKey
+      } else if (kind === 'huntersMark') {
+        // 0.30: 1d6 Force on every hit against the marked creature; nothing spent.
+        dice = 1
       } else {
         const level = number(command.slotLevel, 1, 9)
         spendSlot(creature, level, command.pact === true)
@@ -1532,11 +1592,11 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       }
       combat.uses = { ...combat.uses, [creature.id]: use }
       roll.attack = { ...roll.attack!, riders: [...(roll.attack!.riders ?? []), kind] }
-      const sides = kind === 'sneakAttack' ? 6 : 8
+      const sides = kind === 'divineSmite' ? 8 : 6
       // A critical hit doubles the rider's dice too.
       return pendingDamage(target, victim, riderLabels[kind] + ' · ' + victim.name, rollDice(dice + 'd' + sides, die, roll.outcome === 'คริติคัล'), {
         sourceId: creature.id, critical: roll.outcome === 'คริติคัล',
-        damageKind: kind === 'divineSmite' ? 'radiant' : weapon?.damageKind
+        damageKind: kind === 'divineSmite' ? 'radiant' : kind === 'huntersMark' ? 'force' : weapon?.damageKind
       })
     }
     case 'combat': {
@@ -1851,7 +1911,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const creature = actor()
       if (!target.tokens.some(token => token.actorId === creature.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
       const roll = get(room.rolls, command.rollId)
-      if (roll.targetId !== creature.id || roll.applied === undefined || (roll.sceneId && roll.sceneId !== target.id)) throw new Invalid('ผลทอยนี้ใช้กับเป้าหมายไม่ได้')
+      if (roll.undone || roll.targetId !== creature.id || roll.applied === undefined || (roll.sceneId && roll.sceneId !== target.id)) throw new Invalid('ผลทอยนี้ใช้กับเป้าหมายไม่ได้')
       // 0.29: "ไม่เกิดผล": the DM rejects Pending Damage; no HP lost, and the log says so for everyone.
       if (command.reject === true) {
         if (roll.applied) throw new Conflict('ผลนี้ถูกจัดการไปแล้ว')

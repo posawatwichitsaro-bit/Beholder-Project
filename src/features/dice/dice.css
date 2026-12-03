@@ -81,8 +81,8 @@
 .log-outcome, .log-formula { color: var(--bh-ink-muted); }
 .log-formula { font-size: var(--bh-text-xs); }
 .log-total { font: 700 1.15rem var(--bh-font-display); color: var(--bh-ink-strong); }
-.log-time { font-size: 11px; color: var(--bh-ink-muted); }
-.log-badge { margin-left: 6px; padding: 1px 7px; border-radius: var(--bh-radius-pill); font-size: 11px; font-weight: 700; }
+.log-time { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
+.log-badge { margin-left: 6px; padding: 1px 7px; border-radius: var(--bh-radius-pill); font-size: var(--bh-text-xs); font-weight: 700; }
 .log-roll[data-outcome=critical] .log-badge { background: #6b4a10; color: #ffe2a0; }
 .log-roll[data-outcome=fumble] .log-badge { background: #7a2018; color: #ffd9cf; }
 .log-roll[data-outcome=critical] .log-total { color: #8a5a10; }
@@ -313,3 +313,15 @@
 .dice-bar .dice-go small { color: inherit; opacity: .75; }
 .table .dice-bar.edge-right .dice-less { top: 50%; bottom: auto; left: -18px; transform: translateY(-50%); padding: 0 3px; }
 .dice-bar.edge-right .dice-d20 span { font-size: 10px; }
+
+/* Phones (0.30 QA): the folded bar keeps only the d20, Roll and the menu arrow so it
+   never runs past the screen edge; pin, edge and secret live in the opened menu. */
+@media (max-width: 640px) {
+  .dice-bar:not(.open) { max-width: calc(100% - 16px); }
+  .dice-bar:not(.open) .dice-tools, .dice-bar:not(.open) .dice-secret { display: none; }
+  /* Opened: full width between the gutters (beats the edge-bottom centring rule above). */
+  .table .dice-bar.edge-bottom.open { left: 8px; right: 8px; transform: none; max-width: none; }
+  .dice-bar.open .dice-row { flex-wrap: wrap; justify-content: center; }
+  /* The menu fills the bar, not the viewport, so safe-area insets don't push it past the edge. */
+  .dice-bar.open .dice-menu, .dice-bar.open .dice-row { width: 100%; box-sizing: border-box; }
+}

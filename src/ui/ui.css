@@ -217,3 +217,7 @@
 .roll-menu button[data-suggested="true"] b { color: var(--bh-brass-bright, #e2c27a); }
 .roll-menu small { color: var(--bh-text-muted); font-size: .75rem; }
 .initiative-unseen { color: var(--bh-text-muted); font-style: italic; }
+
+/* Warn but allow (0.30): a button whose action goes over a per-turn limit.
+   The ⚠ in the label carries the meaning, not the colour alone. */
+.bh-warn { border-color: var(--bh-hp-warn) !important; box-shadow: inset 0 0 0 1px var(--bh-hp-warn); }

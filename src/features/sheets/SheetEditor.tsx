@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { canUseMastery, isWeaponMastery, weaponMasteries } from '../../../shared/weaponMastery.ts'
 import { weaponTraits } from '../../../shared/combatRiders.ts'
 import type { FormEvent } from 'react'
 import { abilities, sizes } from '../../../shared/model.ts'
@@ -130,6 +131,11 @@ export function SheetEditor({ initial, save, cancel, copy, editInventory = true,
         {(['light', 'finesse', 'ranged'] as const).map(key => <label key={key} className="attack-trait"><input type="checkbox" checked={weaponTraits(attack)[key]}
           onChange={e => editAttack(index, { [key]: e.target.checked })} />{{ light: 'Light', finesse: 'Finesse', ranged: 'Ranged' }[key]}</label>)}
       </div>
+      {(canUseMastery(sheet) || attack.mastery) && <label>Weapon Mastery<select value={attack.mastery ?? ''}
+        onChange={event => editAttack(index, { mastery: isWeaponMastery(event.target.value) ? event.target.value : undefined })}>
+        <option value="">ไม่เลือก</option>
+        {weaponMasteries.map(mastery => <option key={mastery}>{mastery}</option>)}
+      </select></label>}
       {attack.notes && <small className="attack-notes">{attack.notes}</small>}
     </div>)}</div>}
     <button type="button" disabled={attacks.length >= 20}
