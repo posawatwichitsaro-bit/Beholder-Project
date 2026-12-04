@@ -80,7 +80,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
             style={{ '--_rim': side === 'foe' ? 'var(--bh-crimson)' : 'var(--bh-hp-ally)' } as CSSProperties}
             aria-label={tokenIndex < 0 ? actor.name + (unseen ? ' · มองไม่เห็น' : ' · ไม่มี Token ในฉาก') : 'ไปที่ Token ' + actor.name}
             title={actor.name + ' · Initiative ' + initiative + ' · HP ' + actor.hp + '/' + actor.maxHp}>
-            <span className="initiative-tag" aria-hidden="true">{active ? 'กำลังเล่น' : upNext ? 'ถัดไป' : actor.hp === 0 ? '0 HP' : ''}</span>
+            <span className="initiative-tag" aria-hidden="true">{active ? (actor.hp === 0 ? 'เล่น · 0 HP' : 'กำลังเล่น') : upNext ? (actor.hp === 0 ? 'ถัดไป · 0 HP' : 'ถัดไป') : actor.hp === 0 ? '0 HP' : ''}</span>
             <span className="initiative-portrait" aria-hidden="true">{actor.portrait ? <img src={actor.portrait} alt="" /> : tokenInitials(actor.name)}</span>
             <HpBar hp={shownHp(actor.id, actor.hp, holds)} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} />
             <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}{layerHidden && <small className="initiative-unseen"> · ซ่อน (DM)</small>}</span>
