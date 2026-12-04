@@ -76,11 +76,11 @@ export function InitiativeBar({ scene, room, focus, send }: {
         const layerHidden = dm && token && hiddenLayer(scene.layers, layerOf(token))
         return <li key={actorId}>
           <button type="button" aria-current={active ? 'step' : undefined} disabled={tokenIndex < 0} onClick={() => focus(actorId)}
-            className={'initiative-entry' + (actor.hp === 0 ? ' turn-down' : '') + (owned.has(actorId) && !dm ? ' mine' : '')}
+            data-side={side} className={'initiative-entry' + (actor.hp === 0 ? ' turn-down' : '') + (owned.has(actorId) && !dm ? ' mine' : '')}
             style={{ '--_rim': side === 'foe' ? 'var(--bh-crimson)' : 'var(--bh-hp-ally)' } as CSSProperties}
             aria-label={tokenIndex < 0 ? actor.name + (unseen ? ' · มองไม่เห็น' : ' · ไม่มี Token ในฉาก') : 'ไปที่ Token ' + actor.name}
             title={actor.name + ' · Initiative ' + initiative + ' · HP ' + actor.hp + '/' + actor.maxHp}>
-            <span className="initiative-tag" aria-hidden="true">{active ? 'กำลังเล่น' : upNext ? 'ถัดไป' : ''}</span>
+            <span className="initiative-tag" aria-hidden="true">{active ? 'กำลังเล่น' : upNext ? 'ถัดไป' : actor.hp === 0 ? '0 HP' : ''}</span>
             <span className="initiative-portrait" aria-hidden="true">{actor.portrait ? <img src={actor.portrait} alt="" /> : tokenInitials(actor.name)}</span>
             <HpBar hp={shownHp(actor.id, actor.hp, holds)} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} />
             <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}{layerHidden && <small className="initiative-unseen"> · ซ่อน (DM)</small>}</span>

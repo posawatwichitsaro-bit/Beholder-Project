@@ -163,3 +163,5 @@
 .transform-label { position: absolute; transform: translate(-50%, -100%); padding: 2px 8px; border-radius: var(--bh-radius-pill); background: var(--bh-ink-strong, #150e0b); color: #fbefd8; font: 700 12px var(--bh-font-body); pointer-events: none; white-space: nowrap; }
 .transform-controls { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: var(--bh-text-xs); }
 .transform-controls input { width: 44px; }
+/* 0.31 (UI audit E): over Speed shows a mark, not only the colour. */
+.selection-bar-move.over::before, .move-budget.over::before { content: '⚠ '; }
