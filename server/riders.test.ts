@@ -149,20 +149,30 @@ test('0.29: Divine Smite spends a slot and a Bonus Action, 2d8 + 1d8 per level a
 })
 
 test('0.29: an Off-hand Attack uses a Light weapon, a Bonus Action, and drops the positive modifier unless Two-Weapon Fighting', () => {
-  const { dm, mira, vex, room, run, hit } = table()
+  const { dm, mira, vex, room, run } = table()
   run(dm, { type: 'combat', participants: ['vex', 'ghoul'] })
   const combat = room.scenes[0].combat!
   while (combat.order[combat.turn].actorId !== 'vex') run(dm, { type: 'next' })
-  const second = hit(mira, { actorId: 'vex', weaponIndex: 1, offHand: true })
-  assert.match(second.label, /Shortsword \(มือรอง\)/)
-  assert.equal(second.attack?.offHand, true)
-  const damage = last(room)
-  assert.equal(damage.formula, '1d6', 'no +3')
-  assert.equal(room.scenes[0].combat!.uses!.vex.bonus, 1)
-  assert.equal(room.scenes[0].combat!.uses!.vex.weaponAttacks ?? 0, 0, 'not an Attack action swing')
+  /**
+   * One Off-hand Attack (one logical action, no retries): a miss or a hit each spend exactly one Bonus Action and
+   * no Attack-action swing; a hit's damage uses the off-hand formula, a miss rolls no damage.
+   */
+  const offHand = (weaponIndex: number, formula: string, bonusAfter: number) => {
+    const from = room.rolls.length
+    run(mira, { type: 'sheetRoll', rollType: 'attack', targetId: 'ghoul', actorId: 'vex', weaponIndex, offHand: true })
+    const made = room.rolls.slice(from)
+    const attack = made.find(roll => roll.attack)!
+    assert.equal(attack.attack?.offHand, true)
+    assert.equal(room.scenes[0].combat!.uses!.vex.bonus, bonusAfter, 'one Bonus Action per Off-hand Attack, hit or miss')
+    assert.equal(room.scenes[0].combat!.uses!.vex.weaponAttacks ?? 0, 0, 'not an Attack action swing')
+    const damage = made.find(roll => roll.applied !== undefined)
+    if (attack.outcome === 'พลาด') assert.equal(damage, undefined, 'a miss rolls no damage')
+    else assert.equal(damage?.formula, formula)
+    return attack
+  }
+  assert.match(offHand(1, '1d6', 1).label, /Shortsword \(มือรอง\)/, 'no +3 without Two-Weapon Fighting')
   vex.feats = ['Two-Weapon Fighting']
-  hit(mira, { actorId: 'vex', weaponIndex: 0, offHand: true })
-  assert.equal(last(room).formula, '1d4+3')
+  offHand(0, '1d4+3', 2)
   assert.throws(() => run(mira, { type: 'sheetRoll', rollType: 'attack', targetId: 'ghoul', actorId: 'vex', weaponIndex: 2, offHand: true }), /Light/)
   vex.attacks = [dagger, maul]
   assert.throws(() => run(mira, { type: 'sheetRoll', rollType: 'attack', targetId: 'ghoul', actorId: 'vex', weaponIndex: 0, offHand: true }), /สองชิ้น/)
