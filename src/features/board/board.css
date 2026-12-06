@@ -24,7 +24,9 @@
 .table .placing { left: 50%; transform: translateX(-50%); top: 14px; bottom: auto; color: var(--bh-brass-bright); border-color: var(--bh-brass); font-weight: 600; }
 
 /* Right-click / long-press menu */
+/* 0.31: the token menu opens over the HUD bars (dice, Action Bar); dialogs (5) still cover it. */
 .table .context-popover {
+  z-index: 4;
   background: var(--bh-parchment); color: var(--bh-ink); border: 0; border-radius: var(--bh-radius-md);
   box-shadow: var(--bh-shadow-3); padding: 6px; min-width: 200px;
 }

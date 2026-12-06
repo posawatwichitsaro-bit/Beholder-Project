@@ -242,3 +242,13 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 }
 /* The tag carries "0 HP" too while the coin is in play or next: keep it on one line. */
 .table .initiative-entry .initiative-tag { white-space: nowrap; }
+/* 0.31 (QA E): the tag never pokes past its coin (it was 0.5px wider on phones). */
+.table .initiative-entry .initiative-tag { max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) { .table .initiative-entry[aria-current=step] .initiative-tag { padding: 0 4px; font-size: 10px; } }
+/* 0.31 (QA E): coins snap whole into the list, and an end that can still scroll fades out,
+   so a coin at the edge reads as "more this way" instead of a cut-off piece. */
+.table .initiative-bar ol { scroll-snap-type: x proximity; }
+.table .initiative-bar ol > li { scroll-snap-align: center; }
+.table .initiative-bar ol[data-more~='end'] { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.table .initiative-bar ol[data-more~='start'] { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.table .initiative-bar ol[data-more~='start'][data-more~='end'] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }

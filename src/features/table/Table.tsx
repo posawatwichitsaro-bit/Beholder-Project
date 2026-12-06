@@ -75,6 +75,8 @@ import type { RollMode } from '../../../shared/advantage.ts'
 import { XpAward } from '../combat/XpAward.tsx'
 import { OpportunityCards } from '../combat/OpportunityCards.tsx'
 import type { Command } from '../../state/useCommand.ts'
+import { ActionHost, aimNote, aimPick, barActor, tokenMenuActions } from '../actions/ActionHost.tsx'
+import type { Aim } from '../actions/ActionHost.tsx'
 
 type Point = { x: number; y: number }
 type TokenPlacement = { sceneId: string; source: TokenSource; role?: TokenRole }
@@ -152,6 +154,9 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [selected, setSelected] = useState('')
   /** The token picked on the board. Separate from `selected` (the sheet shown) so clicking an enemy keeps your own sheet open. */
   const [boardSelected, setBoardSelected] = useState('')
+  // 0.31: an action waiting for its targets (the board is in targeting mode).
+  const [aim, setAim] = useState<Aim>()
+  const fireAction = useRef<(aim: Aim) => void>(undefined)
   /** A player's attack target, set by clicking a creature on the board or picking it on the sheet. */
   const [attackTarget, setAttackTarget] = useState('')
   const [modal, setModal] = useState<'createScene' | { sceneId: string }>()
@@ -697,6 +702,9 @@ export function Table({ account, changeAccount }: AccountProps) {
         calibrate={calibratingScene ? rect => setCalibrating({ sceneId: calibratingScene.id, rect }) : undefined}
         gridOverride={calibratingScene ? gridPreview : undefined}
         focus={cameraFocus} areaKind={spellArea?.kind ?? (combatOpen ? areaKind : undefined)} preview={!spellArea && combatOpen ? areaPreview : undefined}
+        targeting={aim ? { actorId: aim.actorId, ...aim.def.range, picked: aim.picked,
+          pick: actorId => setAim(current => current && aimPick(current, actorId)),
+          label: actorId => aimNote(room, scene, aim, actorId) } : undefined}
         areaSize={spellArea?.squares} areaLabel={spellArea && 'ลากเพื่อวาง ' + spellArea.label + ' · Esc ยกเลิก'}
         onArea={area => {
           if (spellArea) { setSpellArea(undefined); spellArea.done(area); return }
@@ -780,7 +788,12 @@ export function Table({ account, changeAccount }: AccountProps) {
             ...(friend ? [{ label: 'Help ' + friend.name + ' (Action)', run: () => void commandHere({ type: 'help', actorId: attacker.id, targetId: friend.id }) }] : []),
             ...(combat && token.actorId === attacker.id ? [{ label: 'Dodge (Action)', run: () => void commandHere({ type: 'dodge', actorId: attacker.id }) }] : [])
           ] : []
+          // 0.31: the Action Bar's actions that fit this token (same model as the bar).
+          const acting = barActor(room, scene, boardSelected && boardSelected !== token.actorId ? boardSelected : undefined)
+            ?? barActor(room, scene, combat?.order[combat.turn]?.actorId) ?? (dm ? undefined : attacker)
+          const barMenu = acting ? tokenMenuActions(room, scene, acting.id, token.actorId, next => fireAction.current?.(next)) : []
           return [
+            ...barMenu,
             ...attackActions,
             ...combatMoves,
             ...(lootable ? [{ label: lootable.lootResult ? 'ดูผลค้นศพ' : 'ค้นศพ / Loot', run: () => setLootTarget(token.actorId) }] : []),
@@ -832,6 +845,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       {scene?.combat && scene.id === room.activeSceneId && <TurnBanner scene={scene} room={room} send={commandHere} />}
       <DamageQueue room={room} send={send} />
       <RiderOffers room={room} send={commandHere} />
+      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} aim={aim} setAim={setAim} openSpells={showActor} fireRef={fireAction} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
       <OpportunityCards room={room} scene={scene} send={commandHere} />
