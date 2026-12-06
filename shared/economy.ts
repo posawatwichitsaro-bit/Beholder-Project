@@ -12,6 +12,8 @@ export type TurnUse = {
   bonus: number; reaction: boolean; disengaged: boolean
   /** 0.29: the turn ("round:turn") Sneak Attack was last used in: once per turn, anyone's turn. */
   sneakTurn?: string
+  /** 0.31: Dash taken this turn: each adds the creature's Speed to its movement. */
+  dashes?: number
 }
 export const freshUse = (): TurnUse => ({ weaponAttacks: 0, spellActions: 0, manualActions: 0, extraActions: 0, bonus: 0, reaction: false, disengaged: false })
 

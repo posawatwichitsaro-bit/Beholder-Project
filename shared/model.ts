@@ -1,4 +1,5 @@
 import type { WeaponMastery } from './weaponMastery.ts'
+import type { CustomAction } from './actions.ts'
 import type { Layer, LayerSettings } from './layers.ts'
 import type { Handout, Presenting } from './handouts.ts'
 import type { Encounter } from './encounters.ts'
@@ -58,6 +59,8 @@ export type Sheet = {
   successes: number; failures: number; life: 'active' | 'dying' | 'stable' | 'dead'
   /** Class resources (Rage, Focus Points…) and Hit Dice spent since the last Long Rest. */
   resources?: ClassResource[]
+  /** 0.31: the creature's own actions (shared/actions.ts). */
+  customActions?: CustomAction[]
   hitDiceSpent?: Partial<Record<HitDie, number>>
   /** Conditions with a source, an end and saves (see shared/effects.ts); plain ones stay in `conditions`. */
   effects?: Effect[]
