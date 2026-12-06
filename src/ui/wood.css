@@ -230,3 +230,15 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .attack-traits { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: var(--bh-text-sm, .85rem); }
 .attack-trait { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 760px) { .rider-offers { right: 8px; left: 8px; width: auto; bottom: 200px; max-height: calc(100% - 216px); } }
+/* 0.31 (UI audit E): a foe in play keeps its second (side) ring inside the gold one,
+   so the active glow never hides which side it is on. Static under reduced motion. */
+.table .initiative-entry[aria-current=step][data-side='foe'] .initiative-portrait { animation-name: gold-ring-foe; }
+@keyframes gold-ring-foe {
+  0%, 100% { box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 4px var(--_rim), 0 0 0 6px #e9c37a, 0 0 12px #f0cf8a73; }
+  50% { box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 4px var(--_rim), 0 0 0 6px #f7dc9c, 0 0 22px #f0cf8ab3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .table .initiative-entry[aria-current=step][data-side='foe'] .initiative-portrait { animation: none; box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 4px var(--_rim), 0 0 0 6px #e9c37a; }
+}
+/* The tag carries "0 HP" too while the coin is in play or next: keep it on one line. */
+.table .initiative-entry .initiative-tag { white-space: nowrap; }
