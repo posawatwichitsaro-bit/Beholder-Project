@@ -432,7 +432,9 @@ export function snapshot(room: Room, me: Member): Snapshot {
     publicActors: room.actors.filter(actor => dm || visible.has(actor.id)).map(({ id, name, kind, size, portrait, monsterReference, hp, maxHp, tempHp, life, lootResult, conditions, effects, ac, ownerId, temp, placedBy }) => {
       // 0.20: everyone sees player characters' AC; a monster's (and, 0.27, any Temp creature's) only the DM and its controller.
       const showAc = dm || (kind === 'pc' && !temp) || controlsActor({ ownerId, temp, placedBy }, me.id)
-      return { id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), hp, maxHp, tempHp, lootResult, conditions,
+      // 0.31 (QA): the same creatures' HP numbers stay secret too; the bar keeps its share (above 0 stays above 0).
+      const hpNow = showAc ? { hp, maxHp, tempHp } : { hp: hp <= 0 ? 0 : Math.max(1, Math.round(hp / Math.max(1, maxHp) * 100)), maxHp: 100, tempHp: 0, hpHidden: true as const }
+      return { id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), ...hpNow, lootResult, conditions,
         effects: showAc ? visibleEffects(effects, dm) : withoutAc(visibleEffects(effects, dm)), lootable: kind === 'monster' && life === 'dead', ...(showAc ? { ac } : {}) }
     }),
     templates: dm ? room.templates : [],
@@ -544,7 +546,9 @@ export function applyCommand(room: Room, member: Member, command: Command, clipb
   const output = runCommand(room, member, command, clipboard) as { healed?: string[] }
   endLostDodges(room)
   // A healing spell's player may take back the HP it gave, not only their own creature's slot (Q5).
-  if (before) afterCommand(room, member, type, before, output.healed, typeof command.rollId === 'string' ? command.rollId : undefined)
+  // 0.31: a command that ran an action (useAction or one of its wrappers) answers with its actionId.
+  const acted = typeof (output as { actionId?: unknown }).actionId === 'string'
+  if (before) afterCommand(room, member, type, before, output.healed, typeof command.rollId === 'string' ? command.rollId : undefined, acted)
   delete output.healed
   rememberSeen(room)
   return output
@@ -1639,8 +1643,28 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       // 0.14: the DM (or the caster's player) decides not to apply a failed save's condition.
       const roll = get(room.rolls, command.rollId)
       if (!roll.offer) throw new Invalid('ผลทอยนี้ไม่มี Condition ให้ใส่')
-      if (member.role !== 'dm') owns(member, get(room.actors, roll.offer.sourceId))
+      if (member.role !== 'dm') {
+        if (roll.offer.dmOnly) throw new Forbidden('DM เป็นคนตัดสินผลนี้')
+        owns(member, get(room.actors, roll.offer.sourceId))
+      }
       roll.offer.dismissed = true
+      return {}
+    }
+    case 'applyOffer': {
+      // A roll's condition button (a failed save's condition, Hide's Invisible). Hide's is the DM's call only (0.31 QA).
+      const roll = get(room.rolls, command.rollId)
+      const offer = roll.offer
+      if (!offer || offer.dismissed || roll.undone) throw new Invalid('ผลทอยนี้ไม่มี Condition ให้ใส่')
+      if (member.role !== 'dm') {
+        if (offer.dmOnly) throw new Forbidden('DM เป็นคนตัดสินผลนี้')
+        owns(member, get(room.actors, offer.sourceId))
+      }
+      const target = get(room.actors, offer.targetId)
+      if (offer.concentration) concentrate(get(room.actors, offer.sourceId), offer.label)
+      target.effects = [...(target.effects ?? []).filter(effect => !(effect.condition === offer.condition && effect.sourceId === offer.sourceId)),
+        { id: id(), condition: offer.condition, sourceId: offer.sourceId, sourceLabel: offer.label, ...(offer.concentration ? { concentration: true } : {}) }]
+      offer.dismissed = true
+      addLog(room, { kind: 'combat', sceneId: sceneOf(room, target.id), text: target.name + ' ได้ ' + offer.condition + ' จาก ' + offer.label })
       return {}
     }
     case 'dmNotes': {

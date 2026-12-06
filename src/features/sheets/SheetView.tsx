@@ -36,18 +36,21 @@ const signed = (value: number) => (value >= 0 ? '+' : '') + value
  * a weapon to attack with it. The roll options (advantage, proficiency, target,
  * cover) sit above and apply to the next roll. Editing opens SheetEditor.
  */
-export function SheetView({ actor, scene, room, send, edit, copy, preferredTarget, chooseTarget, drawArea }: {
+export function SheetView({ actor, scene, room, send, edit, copy, preferredTarget, chooseTarget, drawArea, openTab }: {
   actor: Actor; scene?: Scene; room: Snapshot; send: Send; edit: () => void; copy: () => void
   /** The creature picked on the board; it becomes this sheet's target when it is in the scene. */
   preferredTarget?: string
   chooseTarget?: (id: string) => void
   /** Place a spell's template on the board (area spells). */
   drawArea?: DrawArea
+  /** 0.31: open a tab from outside (the Action Bar's Magic opens Spells); `at` makes a repeat count. */
+  openTab?: { tab: 'spells'; at: number }
 }) {
   const dm = room.me.role === 'dm'
   const xpRoom = room.settings?.advancement === 'xp'
   const overloaded = actor.kind === 'pc' && room.settings?.encumbrance !== false && carryingLoad(actor).over
-  const [tab, setTab] = useState<Tab>('overview')
+  const [tab, setTab] = useState<Tab>(openTab?.tab ?? 'overview')
+  useEffect(() => { if (openTab) setTab(openTab.tab) }, [openTab?.at])
   const [levelling, setLevelling] = useState(false)
   const [mode, setMode] = useState<Mode>('normal')
   const [proficient, setProficient] = useState(false)

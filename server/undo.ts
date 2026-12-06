@@ -40,7 +40,7 @@ export const undoLabels: Record<string, string> = {
   walls: 'การแก้ผนัง', doorSettings: 'การตั้งประตู', door: 'การเปิดปิดประตู', lights: 'การแก้แหล่งแสง', darkness: 'การระบายความมืด', terrain: 'การระบาย Difficult Terrain',
   visionSettings: 'การตั้งค่าการมองเห็น', actorVision: 'การตั้งค่าการมองเห็น', lightItem: 'การจุดแสง', settings: 'การตั้งค่าห้อง', scene: 'การแก้ฉาก',
   combat: 'การเริ่มต่อสู้', end: 'การจบการต่อสู้', next: 'การไปเทิร์นถัดไป', endTurn: 'การจบเทิร์น', previousTurn: 'การย้อนเทิร์น', tie: 'การสลับลำดับ',
-  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack', useAction: 'การใช้ Action', customAction: 'การแก้ Custom Action', rider: 'ผลเสริม', weaponMastery: 'Weapon Mastery',
+  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack', applyOffer: 'การใส่ Condition', useAction: 'การใช้ Action', customAction: 'การแก้ Custom Action', rider: 'ผลเสริม', weaponMastery: 'Weapon Mastery',
   unarmed: 'Grapple หรือ Shove', dodge: 'Dodge', help: 'Help', moveMark: 'การย้าย Hunter’s Mark',
   encounter: 'การแก้ Encounter', placeEncounter: 'การวาง Encounter', shop: 'การแก้ร้านค้า', buy: 'การซื้อของ', coins: 'การแก้ถุงเงิน',
   worldMap: 'การแก้แผนที่โลก', pin: 'การแก้หมุด', partyMarker: 'การย้ายตำแหน่งปาร์ตี้'
@@ -90,7 +90,9 @@ function units(room: Room) {
   // for the recent rolls and every one still waiting, so a rider or an Apply is undone together with its roll.
   room.rolls.forEach((roll, index) => {
     if (index < room.rolls.length - recentRolls && roll.applied !== false) return
-    map.set('roll:' + roll.id, { applied: roll.applied, rejected: roll.rejected, undone: roll.undone, riders: roll.attack?.riders })
+    // 0.31: a save card the DM has rolled, or an offer applied or dismissed, also counts as "someone built on it".
+    map.set('roll:' + roll.id, { applied: roll.applied, rejected: roll.rejected, undone: roll.undone, riders: roll.attack?.riders,
+      resolved: roll.cast?.resolved, dismissed: roll.offer?.dismissed })
   })
   for (const scene of room.scenes) {
     const { tokens, objects, vision, combat, damageEvents: _damage, areaEffect: _area, view: _view, ...meta } = scene
@@ -134,7 +136,7 @@ export function beforeCommand(room: Room): Before {
  * After a command: keep what it changed as this member's newest undo step.
  * Moving the table to another scene or starting a new round of a fight clears everyone's steps.
  */
-export function afterCommand(room: Room, member: Member, type: string, before: Before, alsoOwn: string[] = [], rollId?: string) {
+export function afterCommand(room: Room, member: Member, type: string, before: Before, alsoOwn: string[] = [], rollId?: string, acted = false) {
   const roundUp = room.scenes.some(scene => scene.combat && (before.rounds.get(scene.id) ?? scene.combat.round) < scene.combat.round)
   if (room.activeSceneId !== before.active || roundUp) {
     delete room.undoSteps
@@ -161,8 +163,11 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
     const own = new Set([...room.actors.filter(actor => controlsActor(actor, member.id)).map(actor => actor.id), ...alsoOwn].map(id => 'actor:' + id))
     // …and that creature's Action use in a fight (scene:<id>:use:<actor>).
     // 0.30: an On-hit Rider is one piece: its roll, the mark on the hit and the use or slot it spent go back together.
+    // 0.31 (QA): an action is one piece for its player too: undoing it strikes the rolls it made (Pending Damage,
+    // save cards, offers) off the DM's queue, and redo puts them back. A plain roll still stands.
+    const whole = acted || type === 'rider' || type === 'weaponMastery'
     changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')) ||
-      (type === 'rider' && unit.key.startsWith('roll:')))
+      (whole && unit.key.startsWith('roll:')))
   }
   if (!changed.length && !(member.role === 'dm' && rollIds.length)) return
   // 0.27: a turn change remembers whose turn it ended; replaying it (either way) is about that creature only.
@@ -247,13 +252,15 @@ function restore(room: Room, key: string, value: unknown) {
     const roll = room.rolls.find(item => item.id === parts[1])
     if (!roll) return
     // A roll is never taken out of the log: one that did not exist yet is struck through.
-    const state = (value ?? { undone: true }) as { applied?: boolean; rejected?: boolean; undone?: boolean; riders?: NonNullable<Roll['attack']>['riders'] }
+    const state = (value ?? { undone: true }) as { applied?: boolean; rejected?: boolean; undone?: boolean; riders?: NonNullable<Roll['attack']>['riders']; resolved?: boolean; dismissed?: boolean }
     const set = <K extends 'applied' | 'rejected' | 'undone'>(field: K) => { if (state[field] === undefined) delete roll[field]; else roll[field] = state[field] }
     set('applied'); set('rejected'); set('undone')
     if (roll.attack) {
       if (state.riders === undefined) delete roll.attack.riders
       else roll.attack.riders = [...state.riders]
     }
+    if (roll.cast) { if (state.resolved) roll.cast.resolved = true; else delete roll.cast.resolved }
+    if (roll.offer) { if (state.dismissed) roll.offer.dismissed = true; else delete roll.offer.dismissed }
   }
   else if (parts[0] === 'scene') {
     const sceneId = parts[1]

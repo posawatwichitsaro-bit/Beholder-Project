@@ -407,11 +407,15 @@ export function Table({ account, changeAccount }: AccountProps) {
     const ok = await commandHere({ type: 'pasteBoard', ...position })
     if (ok) setNotice('วางสำเนา Temp แล้ว')
   }
-  function showActor(id: string) {
+  // 0.31: Magic from the Action Bar or the token menu opens the creature's Spells tab.
+  const [sheetTab, setSheetTab] = useState<{ tab: 'spells'; at: number }>()
+  function showActor(id: string, tab?: 'spells') {
+    setSheetTab(tab ? { tab, at: Date.now() } : undefined)
     setSelected(id)
     setBoardSelected(id)
     openPanel('actor')
   }
+  const showSpells = (id: string) => showActor(id, 'spells')
   function saveToLibrary(value: Sheet) {
     setLibraryDraft(value)
     setLibrarySection('sheets')
@@ -485,9 +489,8 @@ export function Table({ account, changeAccount }: AccountProps) {
             onChange={event => setSaveProficiency({ ...saveProficiency, [roll.id]: event.target.checked })} />Proficient</label>
           <button onClick={() => void commandHere({ type: 'spellSave', rollId: roll.id, proficient: saveProficiency[roll.id] })}>ทอยให้ {actorName(roll.cast.targetId)}</button>
         </div>}
-        {roll.offer && (dm || room.actors.some(item => item.id === roll.offer!.sourceId)) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
-          && <div className="inline damage"><button onClick={() => void commandHere({ type: 'addEffect', sourceId: roll.offer!.sourceId, targetIds: [roll.offer!.targetId],
-            condition: roll.offer!.condition, sourceLabel: roll.offer!.label, ...(roll.offer!.concentration ? { concentration: true } : {}) })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
+        {roll.offer && !roll.offer.dismissed && (dm || (!roll.offer.dmOnly && room.actors.some(item => item.id === roll.offer!.sourceId))) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
+          && <div className="inline damage"><button onClick={() => void commandHere({ type: 'applyOffer', rollId: roll.id })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
         {dm && roll.targetId && roll.applied === false && <small className="pending-note">รอยืนยันในคิว “รอการตัดสิน”</small>}
       </li>)}</ol>
       {!historyEnded && history.length >= 40 && <button onClick={async () => {
@@ -607,7 +610,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     actor: () => actor ? <SheetView key={actor.id} actor={actor} scene={scene} room={room} preferredTarget={attackTarget} chooseTarget={setAttackTarget}
       edit={() => setSheet({ initial: actor, actor })} copy={() => saveToLibrary(actor)}
       drawArea={(shape, done) => setSpellArea({ ...shape, done })}
-      send={send} /> : <EmptyState title="ยังไม่ได้เลือกตัวละคร" hint="เลือกจากชีตในห้อง (T) หรือคลิก Token บนกระดาน" />,
+      openTab={sheetTab} send={send} /> : <EmptyState title="ยังไม่ได้เลือกตัวละคร" hint="เลือกจากชีตในห้อง (T) หรือคลิก Token บนกระดาน" />,
     log: () => <AdventureLog room={room} send={send} />,
     handouts: () => <HandoutsPanel room={room} send={send} open={handout => setReading(handout.id)} />,
     documents: () => <DocumentsPanel room={room} send={send} open={setReadingNote} />,
@@ -749,7 +752,7 @@ export function Table({ account, changeAccount }: AccountProps) {
           // 0.31: the Action Bar's actions that fit this token (same model as the bar).
           const acting = barActor(room, scene, boardSelected && boardSelected !== token.actorId ? boardSelected : undefined)
             ?? barActor(room, scene, combat?.order[combat.turn]?.actorId) ?? (dm ? undefined : attacker)
-          const barMenu = acting ? tokenMenuActions(room, scene, acting.id, token.actorId, next => fireAction.current?.(next)) : []
+          const barMenu = acting ? tokenMenuActions(room, scene, acting.id, token.actorId, next => fireAction.current?.(next), showSpells) : []
           return [
             ...barMenu,
             ...combatMoves,
@@ -802,7 +805,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       {scene?.combat && scene.id === room.activeSceneId && <TurnBanner scene={scene} room={room} send={commandHere} />}
       <DamageQueue room={room} send={send} />
       <RiderOffers room={room} send={commandHere} />
-      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} aim={aim} setAim={setAim} openSpells={showActor} fireRef={fireAction} />
+      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
       <OpportunityCards room={room} scene={scene} send={commandHere} />

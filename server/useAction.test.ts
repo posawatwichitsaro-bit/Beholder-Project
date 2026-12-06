@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Roll } from '../shared/model.ts'
-import { applyCommand } from './commands.ts'
+import { applyCommand, snapshot } from './commands.ts'
 import { actionBar, actionsAgainst, actionsFor, actionWarnings, findAction, hitPercent, speedAllowance, weaponRange } from '../shared/actions.ts'
 
 const dagger = { name: 'Dagger', bonus: 5, damage: '1d4+3', damageKind: 'piercing' as const, notes: 'Finesse, Light, Thrown (Range 20/60)' }
@@ -125,7 +125,7 @@ test('0.31: Hide rolls Stealth against DC 15 and offers Invisible for the DM to 
     const roll = rollOf(room, receipt.rollIds[0])
     assert.match(roll.label, /^Hide · Stealth · Vex/)
     if (roll.total >= 15) {
-      assert.deepEqual(roll.offer, { condition: 'Invisible', targetId: 'vex', sourceId: 'vex', label: 'Hide' })
+      assert.deepEqual(roll.offer, { condition: 'Invisible', targetId: 'vex', sourceId: 'vex', label: 'Hide', dmOnly: true })
       assert.ok(!room.actors[0].effects?.some(effect => effect.condition === 'Invisible'), 'not applied until the DM confirms')
       break
     }
@@ -206,4 +206,71 @@ test('0.31: one undo per action — a rider taken on the attack goes back togeth
   run(mira, { type: 'undo' })
   assert.equal(combat.uses?.vex?.weaponAttacks ?? 0, used - 1, 'the swing is back')
   assert.deepEqual(attack.attack?.riders ?? [], [], 'and the rider with it')
+})
+
+test('0.31 QA: a player undoes an attack with Topple as one piece — Pending Damage and the save leave the DM queue, redo brings them back', () => {
+  const { room, run, use, fight, mira, dm } = table()
+  const combat = fight()
+  room.actors[0].attacks![0] = { ...shortsword, mastery: 'Topple' }
+  let attack: Roll | undefined
+  for (let tries = 0; tries < 60 && !attack; tries++) {
+    const receipt = use({ actionId: 'weapon:0', targetIds: ['orc'] })
+    const roll = rollOf(room, receipt.rollIds[0])
+    if (roll.outcome !== 'พลาด') attack = roll
+  }
+  assert.ok(attack, 'hits AC 1 eventually')
+  run(mira, { type: 'weaponMastery', rollId: attack!.id })
+  const save = room.rolls.at(-1)!
+  assert.equal(save.cast?.ability, 'CON')
+  const queue = () => snapshot(room, dm).combatQueue!.map(roll => roll.id)
+  const damage = room.rolls.find(roll => roll.applied === false && roll.targetId === 'orc' && !roll.undone)!
+  assert.ok(queue().includes(damage.id) && queue().includes(save.id))
+  const swings = combat.uses?.vex?.weaponAttacks ?? 0
+  run(mira, { type: 'undo' })
+  assert.equal(combat.uses?.vex?.weaponAttacks ?? 0, swings - 1)
+  assert.ok(!queue().includes(damage.id), 'the Pending Damage is struck')
+  assert.ok(!queue().includes(save.id), 'the Topple save is struck')
+  assert.ok(attack!.undone && damage.undone && save.undone)
+  run(mira, { type: 'redo' })
+  assert.equal(combat.uses?.vex?.weaponAttacks, swings)
+  assert.ok(queue().includes(damage.id) && queue().includes(save.id), 'redo puts both back')
+  // Once the DM resolved the save, the player can no longer take the action back.
+  run(dm, { type: 'spellSave', rollId: save.id })
+  assert.match((run(mira, { type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+  // A plain roll (an ability check) still stands for a player.
+  const before = room.undoSteps?.m?.length ?? 0
+  run(mira, { type: 'sheetRoll', rollType: 'check', actorId: 'vex', ability: 'STR' })
+  assert.equal(room.undoSteps?.m?.length ?? 0, before)
+})
+
+test('0.31 QA: Hide success waits on the DM queue; only the DM applies or dismisses Invisible', () => {
+  const { room, run, use, mira, dm } = table()
+  let hidden: Roll | undefined
+  for (let tries = 0; tries < 200 && !hidden; tries++) {
+    const roll = rollOf(room, use({ actionId: 'basic:hide' }).rollIds[0])
+    if (roll.offer) hidden = roll
+  }
+  assert.ok(hidden, 'rolls 15+ eventually')
+  assert.deepEqual([hidden!.sceneId, hidden!.targetId, hidden!.offer?.dmOnly], ['s', 'vex', true])
+  assert.ok(snapshot(room, dm).combatQueue!.some(roll => roll.id === hidden!.id), 'on the DM card')
+  assert.throws(() => run(mira, { type: 'applyOffer', rollId: hidden!.id }), /DM/)
+  assert.throws(() => run(mira, { type: 'dismissOffer', rollId: hidden!.id }), /DM/)
+  assert.ok(!room.actors[0].effects?.some(effect => effect.condition === 'Invisible'))
+  run(dm, { type: 'applyOffer', rollId: hidden!.id })
+  assert.ok(room.actors[0].effects?.some(effect => effect.condition === 'Invisible' && effect.sourceLabel === 'Hide'))
+  assert.ok(!snapshot(room, dm).combatQueue!.some(roll => roll.id === hidden!.id), 'off the card once applied')
+})
+
+test('0.31 QA: players never get a monster HP numbers — only its share of 100 — while their own party keeps real HP', () => {
+  const { room, mira, dm } = table()
+  const orc = room.actors[2]
+  orc.hp = 37
+  const seen = (who: Member, key: string) => snapshot(room, who).publicActors.find(actor => actor.id === key)!
+  assert.deepEqual([seen(mira, 'orc').hp, seen(mira, 'orc').maxHp, seen(mira, 'orc').hpHidden], [19, 100, true])
+  assert.deepEqual([seen(dm, 'orc').hp, seen(dm, 'orc').maxHp, seen(dm, 'orc').hpHidden], [37, 200, undefined])
+  assert.deepEqual([seen(mira, 'tor').hp, seen(mira, 'tor').maxHp], [30, 30])
+  orc.hp = 1
+  assert.equal(seen(mira, 'orc').hp, 1, 'still standing reads as above 0')
+  orc.hp = 0
+  assert.equal(seen(mira, 'orc').hp, 0)
 })

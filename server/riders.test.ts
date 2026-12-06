@@ -245,7 +245,9 @@ test('0.30: undoing Sneak Attack takes back the rider as one piece: the once-per
   assert.ok(!queue().includes(sneak.id), 'off the DM card')
   assert.throws(() => run(dm, { type: 'damage', rollId: sneak.id, actorId: 'ghoul', amount: 5 }), /ใช้กับเป้าหมายไม่ได้/)
   assert.deepEqual(stab.attack!.riders ?? [], [])
-  assert.deepEqual(riderOptions(stab, room.actors[0], combat, combat.uses?.vex?.sneakTurn), ['sneakAttack'], 'free to take again, once')
+  // 0.31: one undo per action: the stab itself is struck too, so nothing is offered on it.
+  assert.ok(stab.undone, 'the attack goes back with its rider')
+  assert.deepEqual(riderOptions(stab, room.actors[0], combat, combat.uses?.vex?.sneakTurn), [])
   // Redo brings back the same roll (no re-rolling), the use and the mark.
   run(mira, { type: 'redo' })
   assert.ok(!sneak.undone && queue().includes(sneak.id))

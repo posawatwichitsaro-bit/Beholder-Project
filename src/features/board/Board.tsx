@@ -26,7 +26,7 @@ import { conditionGlyph, rankConditions } from '../../../shared/conditions.ts'
 import { activeConditions, acOf } from '../../../shared/effects.ts'
 import type { TokenDragPayload } from './tokenDrag.ts'
 import { usePrefs } from '../../state/prefs.ts'
-import { MoveHandle, useMovable } from '../../ui/index.ts'
+import { MoveHandle, useMovable, hpWord } from '../../ui/index.ts'
 import { ConditionBadges } from '../combat/ConditionBadges.tsx'
 import { rollMenuProps } from '../../ui/index.ts'
 import type { Odds, RollMode } from '../../../shared/advantage.ts'
@@ -1083,7 +1083,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
           <span className="selection-bar-name">
             <Crosshair size={14} aria-hidden="true" />
             <b>{barActor?.name ?? barObject?.name}</b>
-            {barActor && <span className="selection-bar-hp">{barActor.hp}/{barActor.maxHp} HP{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
+            {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(barActor.hp) : barActor.hp + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
             {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
               เดินแล้ว {barBudget.used}/{barBudget.speed} ฟุต{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}

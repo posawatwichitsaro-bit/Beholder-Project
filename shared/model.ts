@@ -249,7 +249,9 @@ export type Roll = {
     /** 0.30: the target saves with whichever of these is better for it (Grapple, Shove: STR or DEX). */
     bestOf?: Ability[] }
   /** On a failed spell save: the condition its caster's side may apply with one click. */
-  offer?: { condition: string; targetId: string; sourceId: string; label: string; concentration?: boolean; dismissed?: boolean }
+  offer?: { condition: string; targetId: string; sourceId: string; label: string; concentration?: boolean; dismissed?: boolean
+    /** 0.31: only the DM applies or dismisses it (Hide's Invisible). */
+    dmOnly?: boolean }
   critical?: boolean; privateTo?: string; sceneId?: string; sourceId?: string; damageKind?: DamageKind
   /** 0.29: a weapon attack roll in a fight: what an On-hit Rider needs (shared/combatRiders.ts), and the riders taken on it. */
   attack?: { mastery?: { kind: WeaponMastery; modifier: number; dc: number; damageKind?: DamageKind; used?: boolean }; weaponIndex?: number; melee: boolean; sneakable: boolean; turnKey: string; riders?: ('sneakAttack' | 'divineSmite' | 'huntersMark')[]; offHand?: boolean }
@@ -299,7 +301,9 @@ export type Room = {
 }
 export type Snapshot = Omit<Room, 'invite' | 'dmInvite' | 'actors' | 'members'> & {
   me: Member; members: Member[]; invite?: string; dmInvite?: string; actors: Actor[]
-  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number })[]
+  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number
+    /** 0.31: a creature whose HP the viewer may not read (a monster for a player): hp is a percentage of maxHp 100. */
+    hpHidden?: true })[]
   combatQueue?: Roll[]
 }
 export function blankSheet(kind: Sheet['kind'] = 'pc'): Sheet {
