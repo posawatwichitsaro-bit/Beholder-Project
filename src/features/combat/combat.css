@@ -266,3 +266,11 @@ ul.token-card-attacks { display: grid; gap: 2px; }
 .ongoing-damage li { display: flex; align-items: center; gap: 4px; }
 .initiative-moved { display: block; font-size: 10px; color: var(--bh-brass-bright); }
 .initiative-moved.over { color: #ff9a8a; }
+
+/* 0.31 (UI audit E): not colour alone. */
+/* Foes in the initiative bar get a second ring; allies keep one. */
+.initiative-entry[data-side='foe'] .initiative-portrait { box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 3px var(--_rim); }
+/* Down (0 HP): grey portrait as well as faded, and the tag says 0 HP. */
+.initiative-entry.turn-down .initiative-portrait { filter: grayscale(1); }
+/* Moved past Speed. */
+.initiative-moved.over::before { content: '⚠ '; }
