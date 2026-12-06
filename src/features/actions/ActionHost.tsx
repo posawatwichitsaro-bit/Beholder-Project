@@ -195,7 +195,8 @@ export function tokenMenuActions(room: Snapshot, scene: Scene | undefined, actor
   const actor = actorId ? room.actors.find(item => item.id === actorId) : undefined
   const target = room.publicActors.find(item => item.id === tokenActorId)
   if (!actor || !target || !scene?.tokens.some(token => token.actorId === actor.id)) return []
-  const kind = target.id === actor.id ? 'self' : target.kind === 'monster' ? 'enemy' : 'ally'
+  // The other side is the enemy: a monster acting on its turn attacks the party, a character attacks monsters.
+  const kind = target.id === actor.id ? 'self' : (target.kind === 'monster') !== (actor.kind === 'monster') ? 'enemy' : 'ally'
   const model = actionBar(actor, { scene, encumbrance: room.settings?.encumbrance !== false })
   return actionsAgainst(model, kind).filter(def => !def.steps.some(step => step.kind === 'open')).map(def => {
     const aim = (options: UseActionOptions): Aim => ({ actorId: actor.id, def, options, picked: def.target === 'self' || def.target === 'none' ? [] : [target.id] })
