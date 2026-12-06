@@ -45,6 +45,9 @@ test('0.31: a sheet lists its actions by id — basic actions, every weapon, off
   }
   assert.ok(!ids.includes('basic:ready'), 'Ready is left out in 0.31')
   assert.ok(!ids.includes('offhand:2'), 'a Longbow is not Light')
+  // QA 0.31: a Finesse off-hand weapon drops the better of STR and DEX (no ability named on the sheet).
+  assert.equal((findAction(vex, 'offhand:0')!.steps[0] as { damage: string }).damage, '1d6')
+  assert.equal((findAction({ ...vex, feats: ['Two-Weapon Fighting'] }, 'offhand:0')!.steps[0] as { damage: string }).damage, '1d6+3')
   assert.ok(!ids.includes('feature:rage'), 'no Rage on the sheet, no button')
   assert.equal(findAction(vex, 'weapon:2')?.range?.normal, 150)
   assert.deepEqual(weaponRange(dagger, vex), { normal: 20, long: 60, reach: 5 })

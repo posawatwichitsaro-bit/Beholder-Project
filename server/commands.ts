@@ -20,6 +20,7 @@ import { criticalFrom, magicalCunning, monsterXp, srdFeats, srdSubclasses } from
 import { facingOf, key, lightsOf, playerView, seenBy, tokenCenter, tokenSeen, visionOf, wallsForPlayer } from '../shared/vision.ts'
 import type { Wall } from '../shared/vision.ts'
 import { chargeUse } from '../shared/economy.ts'
+import { weaponAbility } from '../shared/combatRiders.ts'
 import { canOffHand, fiendOrUndead, offHandDamage, riderLabels, riderOptions, smiteDice, sneakDice, turnKeyOf, weaponTraits } from '../shared/combatRiders.ts'
 import type { RiderKind } from '../shared/combatRiders.ts'
 import { gridFeet, moveCost, speedNow } from '../shared/movement.ts'
@@ -712,7 +713,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     // 0.29: a weapon attack in a fight remembers what an On-hit Rider needs (shared/combatRiders.ts).
     const traits = weaponTraits(how.weapon)
     const kind = how.weapon?.mastery
-    const masteryMod = abilityModifier(creature.abilities[traits.ability ?? 'STR'])
+    const masteryMod = abilityModifier(creature.abilities[weaponAbility(creature, how.weapon)])
     const mastery = isWeaponMastery(kind) && canUseMastery(creature)
       ? { kind, modifier: masteryMod, dc: 8 + masteryMod + creature.proficiency, damageKind: how.damageKind }
       : undefined

@@ -34,9 +34,20 @@ export const twoWeaponFighting = (sheet: Pick<Sheet, 'feats'>) => Boolean(sheet.
  * unless the creature has Two-Weapon Fighting. The modifier comes from the weapon's ability (STR, or DEX when it
  * says so), and is taken off the formula's flat part.
  */
+/**
+ * The ability a weapon swings with: the sheet's pick, else Finesse takes the better of STR and DEX,
+ * a ranged weapon DEX, anything else STR.
+ */
+export function weaponAbility(sheet: Pick<Sheet, 'abilities'>, weapon: Weapon | undefined): Ability {
+  const traits = weaponTraits(weapon)
+  if (traits.ability) return traits.ability
+  if (traits.finesse) return sheet.abilities.DEX > sheet.abilities.STR ? 'DEX' : 'STR'
+  return traits.ranged ? 'DEX' : 'STR'
+}
+
 export function offHandDamage(sheet: Pick<Sheet, 'abilities' | 'feats'>, weapon: Weapon) {
   if (twoWeaponFighting(sheet)) return weapon.damage
-  const mod = abilityModifier(sheet.abilities[weaponTraits(weapon).ability ?? 'STR'])
+  const mod = abilityModifier(sheet.abilities[weaponAbility(sheet, weapon)])
   if (mod <= 0) return weapon.damage
   const match = /^(.*?)([+-]\d+)?$/.exec(weapon.damage.replace(/\s/g, ''))!
   const flat = Number(match[2] ?? 0) - mod
