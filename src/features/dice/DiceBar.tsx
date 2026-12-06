@@ -236,16 +236,11 @@ function CharacterTab({ room, scene, send, targetId, pickedActorId }: { room: Sn
   const menu = (rollType: string, extra: Record<string, unknown> = {}) => rollMenuProps(mode => rollAs(rollType, extra, mode), { title: actor.name })
   const save = (key: typeof abilities[number]) => actor.savingThrows?.[key] ? bonusForCheck(actor, actor.savingThrows[key]!) : abilityModifier(actor.abilities[key])
   const skillBonus = (key: Skill) => actor.skillChecks?.[key] ? bonusForCheck(actor, actor.skillChecks[key]!) : abilityModifier(actor.abilities[commonSkills[key]])
-  const onBoard = Boolean(scene?.tokens.some(token => token.actorId === actor.id))
   return <div className="dice-character">
     {picker}
     <div className="dice-character-row">
       <button type="button" {...menu('initiative')} onClick={() => rollAs('initiative')}>Initiative {signed(actor.initiative)}</button>
-      <button type="button" disabled={!targetId || !onBoard} {...menu('attack')} onClick={() => rollAs('attack')} title={targetId ? undefined : 'เลือกเป้าหมายบนกระดานก่อน'}>โจมตี {signed(actor.attack)}</button>
-      {(actor.attacks ?? []).slice(0, 4).map((attack, index) => <button key={index} type="button" disabled={!targetId || !onBoard}
-        {...menu('attack', { weaponIndex: index })} onClick={() => rollAs('attack', { weaponIndex: index })}>{attack.name} {signed(attack.bonus)}</button>)}
     </div>
-    {!targetId && <small className="muted">การโจมตี: คลิกเป้าหมายบนกระดานก่อน</small>}
     <div className="dice-abilities">{abilities.map(key => <span key={key}>
       <button type="button" {...menu('check', { ability: key })} onClick={() => rollAs('check', { ability: key })} aria-label={key + ' check'}>{key} {signed(abilityModifier(actor.abilities[key]))}</button>
       <button type="button" {...menu('save', { ability: key })} onClick={() => rollAs('save', { ability: key })} aria-label={key + ' save'}>Save {signed(save(key))}</button>

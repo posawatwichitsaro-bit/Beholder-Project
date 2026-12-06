@@ -827,10 +827,10 @@ test('a player clicks a monster to target it and attacks from the token bar; the
   const bar = player.getByRole('toolbar', exact('คำสั่งของ Bandit'))
   await bar.waitFor()
   await sheet.waitFor()
-  await bar.getByRole('button', { name: /^โจมตีด้วย Vex \(\+5\)/ }).click()
+  await bar.getByRole('button', { name: /^(⚠ )?Attack · ● Attack/ }).click()
   await waitInPage(player, async ([url, target]) => (await (await fetch(url)).json()).rolls.some((roll: { label: string; targetId?: string }) =>
     roll.label.startsWith('attack · Vex') && roll.targetId === target), [path, bandit] as const)
-  await bar.getByRole('button', { name: /^Shortbow \(\+4\)/ }).waitFor()
+  await bar.getByRole('button', { name: /^(⚠ )?Shortbow · / }).waitFor()
   assert.equal(await picker.inputValue(), bandit, 'the sheet follows the board target')
 })
 
@@ -2403,7 +2403,7 @@ test('0.29: a Rogue adds Sneak Attack after a hit; the DM sees it as its own lin
   const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
   const zoom = Number(await canvas.getAttribute('data-zoom'))
   await canvas.click({ position: { x: cx + 5.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
-  await mira.locator('.context-popover').getByRole('button', exact('มือรอง: Shortsword (Bonus Action)')).waitFor()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Shortsword \(มือรอง\) · ▲ Bonus/ }).waitFor()
   await mira.keyboard.press('Escape')
   await canvas.click({ position: { x: cx + 4.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
   await mira.locator('.context-popover').getByRole('button', exact('เปิดชีต')).click()
@@ -2470,13 +2470,13 @@ test('0.30: a Ranger adds Hunter’s Mark after a hit, and Grapple and Dodge are
   const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
   const zoom = Number(await canvas.getAttribute('data-zoom'))
   await canvas.click({ position: { x: cx + 5.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
-  await mira.locator('.context-popover').getByRole('button', exact('Shove Boar · ให้ล้ม Prone')).waitFor()
-  await mira.locator('.context-popover').getByRole('button', exact('Grapple Boar (แทนการโจมตี 1 ครั้ง)')).click()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Shove · ● Attack/ }).waitFor()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Grapple · ● Attack/ }).click()
   await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => roll.label.startsWith('Grapple · Boar')), path)
   await dm.getByRole('region', exact('ผลรอจัดการ')).locator('.queue-item').filter({ hasText: 'Grapple · Boar' }).waitFor()
   // Dodge from Rin's own token.
   await canvas.click({ position: { x: cx + 4.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
-  await mira.locator('.context-popover').getByRole('button', exact('Dodge (Action)')).click()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Dodge · ● Action/ }).click()
   await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.some((actor: { name: string; effects?: { condition: string }[] }) =>
     actor.name === 'Rin' && actor.effects?.some(effect => effect.condition === 'Dodging')), path)
 })
@@ -2766,14 +2766,14 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   const targetHP = fight.actors.find((actor: { id: string }) => actor.id === target.actorId).hp
   await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 } })
   assert.equal(await combat.getByRole('combobox').first().inputValue(), target.actorId)
-  await combat.getByRole('combobox').nth(2).selectOption('advantage')
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const rolled = dm.waitForResponse(response => response.url().endsWith('/commands') && response.request().postDataJSON()?.rollType === 'attack')
-    await combat.getByRole('button', { name: /^โจมตี · / }).click()
+  // 0.31: the DM attacks from the target's token menu (the Action Bar's model, for the creature whose turn it is).
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const rolled = dm.waitForResponse(response => response.url().endsWith('/commands') && response.request().postDataJSON()?.type === 'useAction')
+    await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 }, button: 'right' })
+    await dm.locator('.context-popover').getByRole('button', { name: / · ● Attack/ }).first().click()
     const response = await rolled
     assert.equal(response.status(), 200)
     if ((await response.json()).rollId) break
-    await combat.getByRole('button', { name: /^โจมตี · / }).waitFor()
   }
   await dm.getByRole('region', { name: 'ผลรอจัดการ' }).getByLabel('ประเภทความเสียหาย').selectOption('fire')
   await dm.getByRole('region', { name: 'ผลรอจัดการ' }).getByRole('button', exact('หัก HP')).click()

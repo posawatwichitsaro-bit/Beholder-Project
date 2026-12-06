@@ -197,7 +197,7 @@ async function playerTurn(page: Page, name: string) {
   const bar = page.getByRole('toolbar', { name: /^คำสั่งของ Goblin/ })
   await bar.waitFor()
   await snap(page, 'turn-' + name + '-bar')
-  await bar.getByRole('button', { name: new RegExp('^โจมตีด้วย ' + name) }).click()
+  await bar.getByRole('button', { name: /^(⚠ )?Attack · ● Attack/ }).click()
   await page.waitForTimeout(700)
   const last = (await state(page)).rolls.filter((r: { label: string }) => r.label.includes(name)).at(-1)
   log(`  ${name} attack: ${last?.label} → ${last?.total} ${last?.outcome ?? ''}`)
@@ -243,8 +243,13 @@ await step('One full round', async () => {
         const combat = dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' })
         const picker = combat.getByRole('combobox').first()
         if (!(await picker.inputValue())) { log('  ! DM must pick a target by hand (none chosen by default)'); await picker.selectOption({ index: 1 }) }
-        const attack = combat.getByRole('button', { name: /^โจมตี · / })
-        if (await attack.isEnabled()) { await attack.click(); await dm.waitForTimeout(500) }
+        // 0.31: the DM attacks from the Action Bar of the creature whose turn it is (no target: the DM judges).
+        const attack = dm.getByRole('region', { name: /^Action Bar ของ / }).getByRole('button', exact('Attack'))
+        if (await attack.count()) {
+          await attack.click()
+          await dm.getByRole('button', exact('ใช้โดยไม่เลือกเป้า')).click()
+          await dm.waitForTimeout(500)
+        }
         while (await queue.count() && await queue.getByRole('button', exact('หัก HP')).count()) { await queue.getByRole('button', exact('หัก HP')).first().click(); await dm.waitForTimeout(400) }
         await snap(dm, 'dm-turn-' + name)
       })

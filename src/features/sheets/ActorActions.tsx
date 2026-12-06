@@ -1,6 +1,4 @@
 import { useState } from 'react'
-import { canOffHand, weaponTraits } from '../../../shared/combatRiders.ts'
-import { bonusUsed, bonusWarning } from '../combat/turnUse.ts'
 import { abilities } from '../../../shared/model.ts'
 import type { Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
@@ -24,13 +22,11 @@ export function ActorActions({ actor, scene, room, send, combatTarget }: { actor
   const [slots, setSlots] = useState(actor.slots)
   const targets = room.publicActors.filter(item => item.id !== actor.id && scene?.tokens.some(token => token.actorId === item.id))
   const targetId = compact ? combatTarget : targets.some(item => item.id === target) ? target : targets[0]?.id
-  function roll(rollType: string, offHand = false) {
+  function roll(rollType: string) {
     const weaponIndex = (rollType === 'attack' || rollType === 'damage') && weapon !== '' && actor.attacks?.[Number(weapon)] ? Number(weapon) : undefined
     void send({ type: 'sheetRoll', rollType, actorId: actor.id, sceneId: scene?.id, targetId, ability,
-      skill: rollType === 'check' ? skill : undefined, advantage, disadvantage, proficient, cover, formula: spellDamage, weaponIndex, ...(offHand ? { offHand: true } : {}) })
+      skill: rollType === 'check' ? skill : undefined, advantage, disadvantage, proficient, cover, formula: spellDamage, weaponIndex })
   }
-  // 0.29: the Off-hand Attack: the picked weapon is Light and the sheet has two Light weapons.
-  const offHand = weapon !== '' && canOffHand(actor) && weaponTraits(actor.attacks?.[Number(weapon)]).light
   return <div className="actor-actions">
     {!compact && <><div className="stat-row"><span><b>{actor.hp}/{actor.maxHp}</b> HP</span><span><b>{actor.ac}</b> AC</span><span><b>{actor.tempHp}</b> Temp</span></div>
     <div className="ability-row">{abilities.map(key => <span key={key}>{key} <b>{actor.abilities[key]}</b></span>)}</div>
@@ -74,12 +70,9 @@ export function ActorActions({ actor, scene, room, send, combatTarget }: { actor
       <option value="">การโจมตีหลัก</option>
       {actor.attacks.map((item, index) => <option value={index} key={index}>{item.name}</option>)}
     </select>}
-    {!compact && <div className="inline"><button disabled={!targetId || !scene?.tokens.some(token => token.actorId === actor.id)} onClick={() => roll('attack')}>Attack</button>
-      {offHand && <button disabled={!targetId || !scene?.tokens.some(token => token.actorId === actor.id)} title={(bonusUsed(scene, actor.id) ? '⚠ ' + bonusWarning + ' · ' : '') + 'Bonus Action · ไม่บวกค่า modifier ในความเสียหาย เว้นแต่มี Two-Weapon Fighting'}
-        className={bonusUsed(scene, actor.id) ? 'bh-warn' : undefined} onClick={() => roll('attack', true)}>{bonusUsed(scene, actor.id) ? '⚠ มือรอง' : 'มือรอง'}</button>}
+    {!compact && <div className="inline">
       <button onClick={() => roll('damage')} title={scene?.combat && targetId ? 'ระหว่างต่อสู้ ความเสียหายจะรอ DM ยืนยันกับเป้าหมาย' : undefined}>Damage</button></div>}
-    <div className="inline"><input aria-label="สูตร Spell Damage" value={spellDamage} onChange={e => setSpellDamage(e.target.value)} />
-      <button disabled={!targetId} onClick={() => roll('spellAttack')}>Spell Attack</button></div>
+    <label className="inline">สูตร Damage ของเวท<input aria-label="สูตร Spell Damage" value={spellDamage} onChange={e => setSpellDamage(e.target.value)} /></label>
     <details className="spell-save"><summary>เวทที่ให้เป้าหมายทอย Save</summary>
       <label>ชื่อเวท<input value={spellName} onChange={event => setSpellName(event.target.value)} /></label>
       <label className="inline"><input type="checkbox" checked={half} onChange={event => setHalf(event.target.checked)} />ผ่านแล้วรับความเสียหายครึ่งหนึ่ง</label>
