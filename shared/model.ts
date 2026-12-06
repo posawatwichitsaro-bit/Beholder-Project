@@ -220,7 +220,9 @@ export type UndoStep = { at: number; label: string; units: { key: string; before
   /** 0.27: when the step moved a fight's turn on, the creature whose turn it ended (kept for undo and redo alike). */
   ended?: string
   /** 0.31: rolls this step made, so a rider or Weapon Mastery taken on one joins the same step (one undo per action). */
-  madeRolls?: string[] }
+  madeRolls?: string[]
+  /** 0.31: an action's step: it goes back whole, on every creature it touched, whoever runs them now. */
+  whole?: true }
 export type Scene = {
   /** XP from the last fight, until the DM shares it out or skips it. */
   xpAward?: XpAward

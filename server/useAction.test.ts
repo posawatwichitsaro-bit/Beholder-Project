@@ -274,3 +274,38 @@ test('0.31 QA: players never get a monster HP numbers — only its share of 100 
   orc.hp = 0
   assert.equal(seen(mira, 'orc').hp, 0)
 })
+
+test('0.31 QA round 2: undoing a player action takes back what it did to creatures the player does not run', () => {
+  const { room, run, use, mira, dm } = table()
+  // A DM-run ally (an NPC character) and a Temp monster another player placed.
+  const ally: Actor = { ...blankSheet(), id: 'npc', ownerId: 'dm', name: 'Guard', hp: 24, maxHp: 40 }
+  const other: Member = { id: 'x', name: 'X', role: 'player' }
+  const imp: Actor = { ...blankSheet('monster'), id: 'imp', ownerId: 'x', placedBy: 'x', temp: true, name: 'Imp', hp: 10, maxHp: 10 }
+  room.members.push(other)
+  room.actors.push(ally, imp)
+  room.scenes[0].tokens.push({ id: 't5', actorId: 'npc', x: 2, y: 0 }, { id: 't6', actorId: 'imp', x: 2, y: 1 })
+  const add = (action: Record<string, unknown>) => (run(mira, { type: 'customAction', actorId: 'vex', action }) as { actionId: string }).actionId
+  // Custom Heal on the DM's ally: undo puts its HP back.
+  const mend = add({ name: 'Mend', cost: 'action', heal: '5', target: 'ally' })
+  use({ actionId: mend, targetIds: ['npc'] })
+  assert.equal(ally.hp, 29)
+  run(mira, { type: 'undo' })
+  assert.equal(room.actors.find(actor => actor.id === 'npc')!.hp, 24, 'healing on a creature Mira does not run goes back')
+  run(mira, { type: 'redo' })
+  assert.equal(room.actors.find(actor => actor.id === 'npc')!.hp, 29)
+  // Help on the DM's ally: the Helped effect goes back with the Action.
+  use({ actionId: 'basic:help', targetIds: ['npc'] })
+  assert.ok(room.actors.find(actor => actor.id === 'npc')!.effects?.some(effect => effect.condition === 'Helped'))
+  run(mira, { type: 'undo' })
+  assert.ok(!room.actors.find(actor => actor.id === 'npc')!.effects?.some(effect => effect.condition === 'Helped'))
+  // Healing another player's Temp monster goes back too.
+  room.actors.find(actor => actor.id === 'imp')!.hp = 4
+  use({ actionId: mend, targetIds: ['imp'] })
+  assert.equal(room.actors.find(actor => actor.id === 'imp')!.hp, 9)
+  run(mira, { type: 'undo' })
+  assert.equal(room.actors.find(actor => actor.id === 'imp')!.hp, 4)
+  // Once the DM changed the creature since, the undo is refused rather than overwriting it.
+  use({ actionId: mend, targetIds: ['npc'] })
+  run(dm, { type: 'adjustHp', actorId: 'npc', amount: 2, mode: 'damage' })
+  assert.match((run(mira, { type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+})

@@ -165,16 +165,16 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
     // 0.30: an On-hit Rider is one piece: its roll, the mark on the hit and the use or slot it spent go back together.
     // 0.31 (QA): an action is one piece for its player too: undoing it strikes the rolls it made (Pending Damage,
     // save cards, offers) off the DM's queue, and redo puts them back. A plain roll still stands.
+    // QA round 2: …and so is everything it did to other creatures (healing a DM ally, Help, a condition), whoever runs them.
     const whole = acted || type === 'rider' || type === 'weaponMastery'
-    changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')) ||
-      (whole && unit.key.startsWith('roll:')))
+    if (!whole) changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')))
   }
   if (!changed.length && !(member.role === 'dm' && rollIds.length)) return
   // 0.27: a turn change remembers whose turn it ended; replaying it (either way) is about that creature only.
   const turnUnit = changed.find(unit => /^scene:[^:]+:combat$/.test(unit.key))
   const ended = turnUnit && (turnUnit.before as Order | undefined)?.order?.[(turnUnit.before as Order).turn]?.actorId
   const step: UndoStep = { at: Date.now(), label: undoLabels[type] ?? 'การกระทำ', units: changed, ...(member.role === 'dm' && rollIds.length ? { rollIds } : {}),
-    ...(ended ? { ended } : {}), ...(rollIds.length ? { madeRolls: rollIds } : {}) }
+    ...(ended ? { ended } : {}), ...(rollIds.length ? { madeRolls: rollIds } : {}), ...(acted ? { whole: true as const } : {}) }
   // 0.31: a rider or Weapon Mastery taken on this member's newest action's attack is part of that action (one undo).
   const last = room.undoSteps?.[member.id]?.at(-1)
   if ((type === 'rider' || type === 'weaponMastery') && rollId && last?.madeRolls?.includes(rollId)) {
@@ -194,6 +194,8 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
  * (taking loot from a monster stays undoable).
  */
 function stillControls(room: Room, member: Member, step: UndoStep, ended: string | undefined) {
+  // 0.31: an action is taken back whole, like the DM card it fed (it only replays while nobody changed what it touched).
+  if (step.whole) return true
   const actorOf = (id: string) => room.actors.find(actor => actor.id === id)
   const sceneOf = (id: string) => room.scenes.find(scene => scene.id === id)
   const controls = (actorId: string | undefined, fallback?: Actor) => {
