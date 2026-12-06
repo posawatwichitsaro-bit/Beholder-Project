@@ -266,6 +266,9 @@ ul.token-card-attacks { display: grid; gap: 2px; }
 .ongoing-damage li { display: flex; align-items: center; gap: 4px; }
 .initiative-moved { display: block; font-size: 10px; color: var(--bh-brass-bright); }
 .initiative-moved.over { color: #ff9a8a; }
+.initiative-econ { display: block; font-size: 10px; color: var(--bh-brass-bright); white-space: nowrap; }
+.initiative-econ.over { color: #ff9a8a; }
+.initiative-econ.over::before { content: '⚠ '; }
 
 /* 0.31 (UI audit E): not colour alone. */
 /* Foes in the initiative bar get a second ring; allies keep one. */

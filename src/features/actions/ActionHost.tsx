@@ -18,7 +18,7 @@ export type Aim = {
   /** 0.31 QA: its option (Shove, the skill) was already chosen; from the token menu it is asked first. */
   asked?: boolean
 }
-type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells' }
+type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean }
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
@@ -51,10 +51,12 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
 
   function send(actorId: string, def: BarAction, options: UseActionOptions, targetIds: string[]) {
     const at = Date.now()
-    setResult({ actorId, name: def.name, at, rollIds: [], warnings: [], targetIds })
+    // Used on no one although it takes a target: nothing lands by itself, the DM rules on what happens.
+    const untargeted = !targetIds.length && (def.target === 'enemy' || def.target === 'ally' || def.target === 'creature')
+    setResult({ actorId, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted })
     void sendCommand({ type: 'useAction', sceneId: scene?.id, actorId, actionId: def.id, ...(targetIds.length ? { targetIds } : {}), ...(Object.keys(options).length ? { options } : {}) },
       undefined, receipt => {
-        setResult({ actorId, name: def.name, at, targetIds, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
+        setResult({ actorId, name: def.name, at, targetIds, untargeted, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
           warnings: (receipt.warnings as ActionWarning[] | undefined) ?? [], open: receipt.open as 'spells' | undefined })
         if (receipt.open === 'spells') openSpells(actorId)
       })
@@ -210,7 +212,8 @@ function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Resul
       <dd>ลูกเต๋า [{roll.faces.join(', ')}]{roll.modifier ? (roll.modifier > 0 ? ' + ' : ' − ') + Math.abs(roll.modifier) : ''} = {roll.total}</dd>
     </div>)}</dl>}
     {result.warnings.length > 0 && <p className="action-result-warn">{result.warnings.map(item => item.text).join(' · ')}</p>}
-    {dm && rolls.some(roll => roll.attack && !roll.targetId) && <p className="action-result-note">ไม่มีเป้า · DM ตัดสินผลเอง</p>}
+    {(result.untargeted || (dm && rolls.some(roll => roll.attack && !roll.targetId))) &&
+      <p className="action-result-note action-result-judge">ไม่ได้เลือกเป้า · DM เป็นผู้ตัดสินว่าโดนใครและเกิดผลอะไร</p>}
   </section>
 }
 

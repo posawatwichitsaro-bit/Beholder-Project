@@ -14,6 +14,8 @@ import { playTurnSound } from '../dice/sound.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
 import { hasCondition } from '../../../shared/effects.ts'
 import { TurnChips } from './TurnChips.tsx'
+import { econGlyph, econText } from './economyText.ts'
+import { actionCount, attacksPerAction, freshUse } from '../../../shared/economy.ts'
 import { hiddenLayer, layerOf } from '../../../shared/layers.ts'
 import type { Send } from '../../state/useCommand.ts'
 
@@ -62,8 +64,15 @@ export function InitiativeBar({ scene, room, focus, send }: {
   const holds = useHpHold(state => state.holds)
   useHpHold(state => state.tick)
   const playing = fight.order[fight.turn]?.actorId
-  const playingSheet = dm ? room.actors.find(actor => actor.id === playing) : undefined
+  // The DM gets every sheet, a player only their own: so each sees the counters of a creature they run.
+  const playingSheet = room.actors.find(actor => actor.id === playing)
   const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedAllowance(playingSheet, fight, room.settings?.encumbrance !== false) } : undefined
+  // 0.31 QA: the same "what is left" as the Action Bar and the turn banner, in the same symbols.
+  const left = playingSheet && playing ? (() => {
+    const use = { ...freshUse(), ...fight.uses?.[playing] }
+    const actions = actionCount(use, attacksPerAction(playingSheet))
+    return { action: actions.allowed - actions.used, allowed: actions.allowed, bonus: 1 - use.bonus, reaction: Boolean(use.reaction) }
+  })() : undefined
 
   return <>
     <div className="combat-vignette" aria-hidden="true" />
@@ -99,7 +108,10 @@ export function InitiativeBar({ scene, room, focus, send }: {
             <HpBar hp={shownHp(actor.id, actor.hp, holds)} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} secret={actor.hpHidden} />
             <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}{layerHidden && <small className="initiative-unseen"> · ซ่อน (DM)</small>}</span>
             {/* 0.20: the DM sees how far the creature in play has moved (players get only their own sheets). */}
-            {active && moved && <small className={'initiative-moved' + (moved.used > moved.speed ? ' over' : '')}>เดินแล้ว {moved.used}/{moved.speed} ฟุต</small>}
+            {active && left && <small className={'initiative-econ' + (left.action < 0 || left.bonus < 0 ? ' over' : '')} title={[econText.action(left.action, left.allowed), econText.bonus(left.bonus), econText.reaction(left.reaction)].join(' · ')}>
+              <span aria-hidden="true">เหลือ {econGlyph.action}{Math.max(0, left.action)} {econGlyph.bonus}{Math.max(0, left.bonus)} {econGlyph.reaction}{left.reaction ? 0 : 1}</span>
+              <span className="bh-visually-hidden">{econText.action(left.action, left.allowed)} · {econText.bonus(left.bonus)} · {econText.reaction(left.reaction)}</span></small>}
+            {active && moved && <small className={'initiative-moved' + (moved.used > moved.speed ? ' over' : '')}><span aria-hidden="true">{econGlyph.move} </span>{econText.move(moved.speed - moved.used, moved.speed)}</small>}
             {(actor.conditions || actor.effects?.length) ? <ConditionBadges creature={actor} max={2} size={11} /> : null}
             <b className="initiative-score">{initiative}</b>
           </button>

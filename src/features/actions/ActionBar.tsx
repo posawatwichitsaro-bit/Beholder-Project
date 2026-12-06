@@ -8,6 +8,7 @@ import type { ActionBarModel, ActionCost, CustomAction, UseActionOptions } from 
 import type { BarAction } from './types.ts'
 import { CustomActionForm } from './CustomActionForm.tsx'
 import { readPref, writePref } from './prefs.ts'
+import { econGlyph, econText } from '../combat/economyText.ts'
 
 /** Symbol and word for each cost, so a cost never rests on colour alone. */
 export const costMarks: Record<ActionCost, { glyph: string; label: string }> = {
@@ -64,13 +65,13 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
   const resourceStrip = <div className="action-bar-header" role="group" aria-label={'ทรัพยากรของ ' + actor.name}>
     {header.inCombat && <>
       <span className="ab-res" data-spent={header.action.used >= header.action.allowed || undefined} data-over={header.action.used > header.action.allowed || undefined}
-        title="Action ในเทิร์นนี้"><i aria-hidden="true">●</i> Action {Math.max(0, header.action.allowed - header.action.used)}/{header.action.allowed}</span>
+        title="Action ในเทิร์นนี้"><i aria-hidden="true">{econGlyph.action}</i> {econText.action(header.action.allowed - header.action.used, header.action.allowed)}</span>
       <span className="ab-res" data-spent={header.bonus.used >= 1 || undefined} data-over={header.bonus.used > 1 || undefined}
-        title="Bonus Action ในเทิร์นนี้"><i aria-hidden="true">▲</i> Bonus {Math.max(0, 1 - header.bonus.used)}/1</span>
+        title="Bonus Action ในเทิร์นนี้"><i aria-hidden="true">{econGlyph.bonus}</i> {econText.bonus(1 - header.bonus.used)}</span>
       <span className="ab-res" data-spent={header.reaction.used || undefined} title="คืนเมื่อเริ่มเทิร์นของตัวเอง">
-        <i aria-hidden="true">⟲</i> {header.reaction.used ? 'Reaction ใช้แล้ว' : 'Reaction'}</span>
+        <i aria-hidden="true">{econGlyph.reaction}</i> {econText.reaction(Boolean(header.reaction.used))}</span>
       {header.movement && <span className="ab-res" data-over={header.movement.left < 0 || undefined} title="ระยะเดินที่เหลือในเทิร์นนี้">
-        <i aria-hidden="true">👣</i> {Math.max(0, header.movement.left)}/{header.movement.speed} ft</span>}
+        <i aria-hidden="true">{econGlyph.move}</i> {econText.move(header.movement.left, header.movement.speed)}</span>}
       {header.disengaged && <span className="ab-res" title="ใช้ Disengage แล้วในเทิร์นนี้">Disengage</span>}
     </>}
     {!header.inCombat && <span className="ab-res ab-free" title="นอกการต่อสู้ไม่นับต้นทุน">นอกการต่อสู้ · ไม่นับต้นทุน</span>}

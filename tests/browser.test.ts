@@ -1291,7 +1291,7 @@ test('0.11: movement counts against Speed, drop on a foe to attack, one-click co
   await mira.mouse.up()
   await waitInPage(mira, async url => (await (await fetch(url)).json()).scenes[0].combat.moved?.feet === 15, path)
   await mira.mouse.click(to.x, to.y)
-  await mira.getByText('เดินแล้ว 15/30 ฟุต').waitFor()
+  await mira.getByText('เดินได้อีก 15/30 ft').first().waitFor()
 
   // One click on the token bar puts Lyra Prone, another takes it off.
   await mira.getByRole('button', exact('สภาพ')).click()
@@ -1406,8 +1406,8 @@ test('0.12: action chips, an Opportunity Attack card, Difficult Terrain, a whisp
 
   // Lyra's chips are on her turn banner.
   const chips = mira.getByRole('group', { name: 'การกระทำของ Lyra' }).first()
-  await chips.getByRole('button', { name: /^Action 0\/1/ }).waitFor()
-  await chips.getByRole('button', exact('Bonus 0/1')).click()
+  await chips.getByRole('button', { name: /^Action เหลือ 1\/1/ }).waitFor()
+  await chips.getByRole('button', exact('Bonus เหลือ 1/1')).click()
   await waitInPage(mira, async ([url, id]) => (await (await fetch(url as string)).json()).scenes[0].combat.uses?.[id as string]?.bonus === 1, [path, lyra.id] as const)
 
   // Lyra walks away from the Ogre through Difficult Terrain: 2 rough squares = 20 ft, and the DM gets a card.

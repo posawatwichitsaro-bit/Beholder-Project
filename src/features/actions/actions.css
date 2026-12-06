@@ -131,6 +131,31 @@
 .custom-action-form .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .custom-action-form fieldset { display: flex; flex-wrap: wrap; gap: 10px; border: 1px solid var(--bh-parchment-line); border-radius: 8px; }
 
+/* ---------- 0.31 QA: the bar shares the screen with the DM queue and the dice menu ---------- */
+/* Desktop: while the DM queue floats on the right, the bar moves left of it, so its toggle and class buttons stay pressable. */
+@media (min-width: 641px) {
+  .table { --ab-queue-space: calc(var(--hud-rail, 60px) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  .table:has(> .hud-dock:not([hidden])) { --ab-queue-space: calc(var(--hud-rail, 60px) + var(--hud-dock-width) + 4 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  .table.with-combat { --ab-queue-space: calc(var(--combat-width) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  .table:has(.damage-queue) .action-bar {
+    left: 76px; transform: none;
+    max-width: calc(100% - 76px - var(--ab-queue-space));
+  }
+}
+@media (max-width: 640px) {
+  /* Picking targets: the queue folds to its header so the board under it can be tapped. */
+  .table:has(.aim-hud) .damage-queue .damage-queue-list { display: none; }
+  /* An open sheet and the DM queue cannot both fit: the queue folds to its header (the count stays in
+     view, tuck the sheet to settle it) and the sheet stops below that header. */
+  .table:has(.action-bar.sheet:not(.collapsed)) .damage-queue .damage-queue-list { display: none; }
+  .table:has(.damage-queue) .action-bar.sheet:not(.collapsed) { max-height: min(60%, calc(100% - 300px)); }
+  /* The dice menu, once opened, is what the player is using: it goes over the sheet (history tab included)… */
+  .table:has(.dice-bar.open) .action-bar.sheet { z-index: 1; }
+  /* …while aiming, the target HUD and its confirm button go over the dice menu. */
+  .table .aim-hud { z-index: 4; }
+}
+/* No target: the DM rules on it; said as a line of its own, not a faint footnote. */
+.action-result-judge { padding: 3px 8px; border-radius: 8px; border: 1px dashed var(--bh-ink-muted); color: var(--bh-ink); font-size: var(--bh-text-sm); }
 /* 0.31 QA: the option choice for an action picked from the token menu (above the bar, below dialogs). */
 .table .ab-options-float {
   position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px);

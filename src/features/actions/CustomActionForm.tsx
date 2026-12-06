@@ -4,10 +4,13 @@ import type { Ability, Actor, DamageKind, Scene } from '../../../shared/model.ts
 import { abilities, damageKinds } from '../../../shared/model.ts'
 import type { ActionCost, ActionTarget, CustomAction } from '../../../shared/actions.ts'
 import { Dialog } from '../../ui/Dialog.tsx'
+import { conditionThai, srdConditions } from '../../../shared/conditions.ts'
 
 type Kind = 'attack' | 'save' | 'damage' | 'none'
 const costs: [ActionCost, string][] = [['action', '● Action'], ['attack', '● Attack (1 ครั้งใน Attack action)'], ['bonus', '▲ Bonus Action'], ['reaction', '⟲ Reaction'], ['free', '○ ฟรี']]
 const targets: [ActionTarget, string][] = [['enemy', 'ศัตรู'], ['ally', 'พวกเดียวกัน'], ['creature', 'ใครก็ได้'], ['self', 'ตัวเอง'], ['none', 'ไม่มีเป้า']]
+/** Conditions a failed save can put on (Concentration is the caster's, never the target's). */
+const saveConditions = srdConditions.filter(name => name !== 'Concentration')
 const newId = () => Math.random().toString(36).slice(2, 10)
 
 /**
@@ -28,6 +31,7 @@ export function CustomActionForm({ actor, initial, close, save, remove }: {
   const [spellDc, setSpellDc] = useState(initial?.save?.dc === 'spell')
   const [dc, setDc] = useState(typeof initial?.save?.dc === 'number' ? initial.save.dc : 13)
   const [half, setHalf] = useState(Boolean(initial?.save?.half))
+  const [condition, setCondition] = useState(initial?.save?.condition ?? '')
   const [damage, setDamage] = useState(initial?.attack?.damage ?? initial?.save?.damage ?? initial?.damage?.formula ?? '')
   const [damageKind, setDamageKind] = useState<DamageKind | ''>(initial?.attack?.damageKind ?? initial?.save?.damageKind ?? initial?.damage?.damageKind ?? '')
   const [heal, setHeal] = useState(initial?.heal ?? '')
@@ -43,7 +47,7 @@ export function CustomActionForm({ actor, initial, close, save, remove }: {
       id: initial?.id ?? newId(), name: name.trim(), cost,
       ...(text.trim() ? { text: text.trim() } : {}),
       ...(kind === 'attack' ? { attack: { bonus: spellBonus ? 'spell' : bonus, ...(damage ? { damage } : {}), ...(kindOf ? { damageKind: kindOf } : {}) } } : {}),
-      ...(kind === 'save' ? { save: { ability, dc: spellDc ? 'spell' : dc, ...(damage ? { damage } : {}), ...(kindOf ? { damageKind: kindOf } : {}), ...(half ? { half } : {}) } } : {}),
+      ...(kind === 'save' ? { save: { ability, dc: spellDc ? 'spell' : dc, ...(damage ? { damage } : {}), ...(kindOf ? { damageKind: kindOf } : {}), ...(half ? { half } : {}), ...(condition.trim() ? { condition: condition.trim() } : {}) } } : {}),
       ...(kind === 'damage' && damage ? { damage: { formula: damage, ...(kindOf ? { damageKind: kindOf } : {}) } } : {}),
       ...(heal.trim() ? { heal: heal.trim() } : {}),
       ...(target ? { target } : {}),
@@ -75,6 +79,9 @@ export function CustomActionForm({ actor, initial, close, save, remove }: {
         <label className="inline"><input type="checkbox" checked={spellDc} onChange={event => setSpellDc(event.target.checked)} />DC เวท ({actor.spellDC})</label>
         {!spellDc && <label>DC<input type="number" value={dc} onChange={event => setDc(Number(event.target.value))} /></label>}
         <label className="inline"><input type="checkbox" checked={half} onChange={event => setHalf(event.target.checked)} />ผ่านแล้วโดนครึ่ง</label>
+        <label>ไม่ผ่านแล้วติดสภาพ (ไม่บังคับ)<input value={condition} onChange={event => setCondition(event.target.value)} list="custom-action-conditions"
+          maxLength={40} placeholder="เช่น Prone" title="DM ยืนยันก่อนใส่สภาพให้เป้า" /></label>
+        <datalist id="custom-action-conditions">{saveConditions.map(item => <option key={item} value={item}>{conditionThai[item]}</option>)}</datalist>
       </div>}
       {kind !== 'none' && <div className="row">
         <label>ความเสียหาย<input value={damage} onChange={event => setDamage(event.target.value)} placeholder="เช่น 2d6+3" /></label>
