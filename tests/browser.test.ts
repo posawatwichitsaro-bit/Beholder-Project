@@ -827,10 +827,10 @@ test('a player clicks a monster to target it and attacks from the token bar; the
   const bar = player.getByRole('toolbar', exact('คำสั่งของ Bandit'))
   await bar.waitFor()
   await sheet.waitFor()
-  await bar.getByRole('button', { name: /^โจมตีด้วย Vex \(\+5\)/ }).click()
+  await bar.getByRole('button', { name: /^(⚠ )?Attack · ● Attack/ }).click()
   await waitInPage(player, async ([url, target]) => (await (await fetch(url)).json()).rolls.some((roll: { label: string; targetId?: string }) =>
     roll.label.startsWith('attack · Vex') && roll.targetId === target), [path, bandit] as const)
-  await bar.getByRole('button', { name: /^Shortbow \(\+4\)/ }).waitFor()
+  await bar.getByRole('button', { name: /^(⚠ )?Shortbow · / }).waitFor()
   assert.equal(await picker.inputValue(), bandit, 'the sheet follows the board target')
 })
 
@@ -1291,7 +1291,7 @@ test('0.11: movement counts against Speed, drop on a foe to attack, one-click co
   await mira.mouse.up()
   await waitInPage(mira, async url => (await (await fetch(url)).json()).scenes[0].combat.moved?.feet === 15, path)
   await mira.mouse.click(to.x, to.y)
-  await mira.getByText('เดินแล้ว 15/30 ฟุต').waitFor()
+  await mira.getByText('เดินได้อีก 15/30 ft').first().waitFor()
 
   // One click on the token bar puts Lyra Prone, another takes it off.
   await mira.getByRole('button', exact('สภาพ')).click()
@@ -1406,8 +1406,8 @@ test('0.12: action chips, an Opportunity Attack card, Difficult Terrain, a whisp
 
   // Lyra's chips are on her turn banner.
   const chips = mira.getByRole('group', { name: 'การกระทำของ Lyra' }).first()
-  await chips.getByRole('button', { name: /^Action 0\/1/ }).waitFor()
-  await chips.getByRole('button', exact('Bonus 0/1')).click()
+  await chips.getByRole('button', { name: /^Action เหลือ 1\/1/ }).waitFor()
+  await chips.getByRole('button', exact('Bonus เหลือ 1/1')).click()
   await waitInPage(mira, async ([url, id]) => (await (await fetch(url as string)).json()).scenes[0].combat.uses?.[id as string]?.bonus === 1, [path, lyra.id] as const)
 
   // Lyra walks away from the Ogre through Difficult Terrain: 2 rough squares = 20 ft, and the DM gets a card.
@@ -1992,6 +1992,56 @@ async function confirmImageScale(page: Page) {
   await dialog.waitFor({ state: 'detached' })
 }
 
+test('0.31: on a phone, lifting the finger from a long press keeps the token menu open and runs nothing', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.31 touch', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (body: Record<string, unknown>) => {
+    const response = await dm.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command({ type: 'scene', name: 'Touch', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  // Low on the screen: the menu opening at the finger is pushed up, so one of its items ends up under the finger.
+  await command({ type: 'place', sceneId, kind: 'pc', x: 2, y: 11, sheet: { ...blankSheet(), name: 'Tess', attacks: [{ name: 'Shortsword', bonus: 5, damage: '1d6+3', notes: 'Light, Finesse' }] } })
+  await command({ type: 'place', sceneId, kind: 'monster', x: 3, y: 11, sheet: { ...blankSheet('monster'), name: 'Gob', hp: 50, maxHp: 50, ac: 10 } })
+  const tess = (await state()).actors.find(actor => actor.name === 'Tess')!
+  const gob = (await state()).actors.find(actor => actor.name === 'Gob')!
+  await command({ type: 'combat', sceneId, participants: [tess.id, gob.id] })
+  for (let i = 0; i < 3 && (await state()).scenes[0].combat!.order[(await state()).scenes[0].combat!.turn].actorId !== tess.id; i++) await command({ type: 'next', sceneId })
+  await dm.goto(base + '/room/' + room.id)
+  const canvas = dm.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  // The sheet tucks away so nothing but the board is under the finger.
+  const toggle = dm.locator('.action-bar-toggle[aria-expanded=true]')
+  if (await toggle.count()) await toggle.tap()
+  const sent: string[] = []
+  dm.on('request', request => { if (request.url().endsWith('/commands') && request.postDataJSON()?.type === 'useAction') sent.push(request.postDataJSON().actionId) })
+  const frame = (await canvas.boundingBox())!
+  const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
+  const zoom = Number(await canvas.getAttribute('data-zoom'))
+  const at = { x: frame.x + cx + 3.5 * 48 * zoom, y: frame.y + cy + 11.5 * 48 * zoom }
+  // A real long press: touch down, hold past the long-press time, lift at the same spot (no second tap).
+  const cdp = await dm.context().newCDPSession(dm)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] })
+  const menu = dm.locator('.context-popover')
+  await menu.getByRole('button', { name: /Shortsword · ● Attack/ }).waitFor()
+  await dm.waitForTimeout(150)
+  const under = await dm.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.context-popover button')?.textContent ?? '', at)
+  assert.ok(under, 'no menu item under the finger: the check would prove nothing')
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await dm.waitForTimeout(800)
+  assert.deepEqual(sent, [], 'lifting the finger ran a menu item')
+  assert.equal(await menu.count(), 1, 'the menu closed when the finger lifted')
+  // A deliberate tap on an item does run it.
+  await menu.getByRole('button', { name: /Shortsword · ● Attack/ }).tap()
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => roll.label.includes('Shortsword')), path)
+  assert.deepEqual(sent.length, 1)
+})
+
 async function startTable(page: Page, name: string) {
   const field = page.getByLabel('ชื่อห้อง')
   const write = page.getByRole('button', exact('เขียนเรื่องใหม่'))
@@ -2403,7 +2453,7 @@ test('0.29: a Rogue adds Sneak Attack after a hit; the DM sees it as its own lin
   const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
   const zoom = Number(await canvas.getAttribute('data-zoom'))
   await canvas.click({ position: { x: cx + 5.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
-  await mira.locator('.context-popover').getByRole('button', exact('มือรอง: Shortsword (Bonus Action)')).waitFor()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Shortsword \(มือรอง\) · ▲ Bonus/ }).waitFor()
   await mira.keyboard.press('Escape')
   await canvas.click({ position: { x: cx + 4.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
   await mira.locator('.context-popover').getByRole('button', exact('เปิดชีต')).click()
@@ -2470,13 +2520,13 @@ test('0.30: a Ranger adds Hunter’s Mark after a hit, and Grapple and Dodge are
   const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
   const zoom = Number(await canvas.getAttribute('data-zoom'))
   await canvas.click({ position: { x: cx + 5.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
-  await mira.locator('.context-popover').getByRole('button', exact('Shove Boar · ให้ล้ม Prone')).waitFor()
-  await mira.locator('.context-popover').getByRole('button', exact('Grapple Boar (แทนการโจมตี 1 ครั้ง)')).click()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Shove · ● Attack/ }).waitFor()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Grapple · ● Attack/ }).click()
   await waitInPage(mira, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => roll.label.startsWith('Grapple · Boar')), path)
   await dm.getByRole('region', exact('ผลรอจัดการ')).locator('.queue-item').filter({ hasText: 'Grapple · Boar' }).waitFor()
   // Dodge from Rin's own token.
   await canvas.click({ position: { x: cx + 4.5 * 48 * zoom, y: cy + 4.5 * 48 * zoom }, button: 'right' })
-  await mira.locator('.context-popover').getByRole('button', exact('Dodge (Action)')).click()
+  await mira.locator('.context-popover').getByRole('button', { name: /^(⚠ )?Dodge · ● Action/ }).click()
   await waitInPage(mira, async url => (await (await fetch(url)).json()).actors.some((actor: { name: string; effects?: { condition: string }[] }) =>
     actor.name === 'Rin' && actor.effects?.some(effect => effect.condition === 'Dodging')), path)
 })
@@ -2762,18 +2812,20 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   const roomUrl = base + '/api/rooms/' + roomIdOf(dm.url())
   const fight = await (await dm.request.get(roomUrl)).json()
   const acting = fight.scenes[0].combat.order[0].actorId
-  const target = fight.scenes[0].tokens.find((token: { actorId: string }) => token.actorId !== acting)
+  // The other side from whoever won initiative (a PC attacks a monster, a monster a PC): the token menu lists attacks for foes.
+  const kindOf = (id: string) => fight.actors.find((actor: { id: string; kind: string }) => actor.id === id).kind === 'monster'
+  const target = fight.scenes[0].tokens.find((token: { actorId: string }) => token.actorId !== acting && kindOf(token.actorId) !== kindOf(acting))
   const targetHP = fight.actors.find((actor: { id: string }) => actor.id === target.actorId).hp
   await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 } })
   assert.equal(await combat.getByRole('combobox').first().inputValue(), target.actorId)
-  await combat.getByRole('combobox').nth(2).selectOption('advantage')
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const rolled = dm.waitForResponse(response => response.url().endsWith('/commands') && response.request().postDataJSON()?.rollType === 'attack')
-    await combat.getByRole('button', { name: /^โจมตี · / }).click()
+  // 0.31: the DM attacks from the target's token menu (the Action Bar's model, for the creature whose turn it is).
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const rolled = dm.waitForResponse(response => response.url().endsWith('/commands') && response.request().postDataJSON()?.type === 'useAction')
+    await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 }, button: 'right' })
+    await dm.locator('.context-popover').getByRole('button', { name: / · ● Attack/ }).first().click()
     const response = await rolled
     assert.equal(response.status(), 200)
     if ((await response.json()).rollId) break
-    await combat.getByRole('button', { name: /^โจมตี · / }).waitFor()
   }
   await dm.getByRole('region', { name: 'ผลรอจัดการ' }).getByLabel('ประเภทความเสียหาย').selectOption('fire')
   await dm.getByRole('region', { name: 'ผลรอจัดการ' }).getByRole('button', exact('หัก HP')).click()

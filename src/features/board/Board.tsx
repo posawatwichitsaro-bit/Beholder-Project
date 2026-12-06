@@ -26,7 +26,7 @@ import { conditionGlyph, rankConditions } from '../../../shared/conditions.ts'
 import { activeConditions, acOf } from '../../../shared/effects.ts'
 import type { TokenDragPayload } from './tokenDrag.ts'
 import { usePrefs } from '../../state/prefs.ts'
-import { MoveHandle, useMovable } from '../../ui/index.ts'
+import { MoveHandle, useMovable, hpWord } from '../../ui/index.ts'
 import { ConditionBadges } from '../combat/ConditionBadges.tsx'
 import { rollMenuProps } from '../../ui/index.ts'
 import type { Odds, RollMode } from '../../../shared/advantage.ts'
@@ -41,9 +41,11 @@ import type { VisionTool, WallGrab } from './visionTools.ts'
 import { playerView, visionOf } from '../../../shared/vision.ts'
 import type { Wall } from '../../../shared/vision.ts'
 import { Eye as EyeIcon } from 'lucide-react'
-import { feetMoved, moveCost, speedNow, speedReasons } from '../../../shared/movement.ts'
+import { feetMoved, moveCost, speedReasons } from '../../../shared/movement.ts'
+import { speedAllowance } from '../../../shared/actions.ts'
 import { parseConditions, srdConditions } from '../../../shared/conditions.ts'
 import { TurnChips } from '../combat/TurnChips.tsx'
+import { econGlyph, econText } from '../combat/economyText.ts'
 import type { ObjectLook, PixiBoard, TokenLook } from './pixiBoard.ts'
 
 /** A token-bar / context command. `roll` makes it a d20 roll with a right-click menu for Advantage or Disadvantage. */
@@ -75,6 +77,12 @@ type Props = {
   command?: (command: Record<string, unknown>) => Promise<boolean>
   /** A token of yours dropped on an enemy: attack it with your main weapon instead of moving there. */
   attackDrop?: (attackerId: string, targetId: string) => void
+  /**
+   * 0.31 Action Bar targeting mode: a click on a token picks it instead of selecting it, the range
+   * shows as rings around the acting creature, and `label` puts a note at the hovered token
+   * (the DM's hit chance, a player's Advantage reasons).
+   */
+  targeting?: { actorId: string; reach?: number; normal?: number; long?: number; picked: string[]; pick: (actorId: string) => void; label: (actorId: string) => string | undefined }
 }
 const objectColors = { container: '#6e5432', prop: '#4b5e58', structure: '#5c5a66', item: '#6a5470', shop: '#7a6a2a' }
 type Mode = 'pan' | 'measure' | 'select' | 'move' | 'area' | 'object' | 'calibrate' | 'paint' | 'wall' | 'wallBox'
@@ -93,7 +101,7 @@ function sortByLayer<T extends { layer?: Layer }>(list: T[]) {
   return [...list].sort((a, b) => rank(a) - rank(b))
 }
 
-export function Board({ room, scene, selected, targetId, select, move, copy, paste, place, placementLabel, mainTokenId, actions, focus, areaKind, areaSize, areaLabel, preview, onArea, drop, moveObject, calibrate, gridOverride, quickHp, command, attackDrop }: Props) {
+export function Board({ room, scene, selected, targetId, select, move, copy, paste, place, placementLabel, mainTokenId, actions, focus, areaKind, areaSize, areaLabel, preview, onArea, drop, moveObject, calibrate, gridOverride, quickHp, command, attackDrop, targeting }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ x: 640, y: 480 })
   const [camera, setCamera] = useState({ x: 36, y: 36 })
@@ -115,6 +123,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const [panning, setPanning] = useState(false)
   const [menu, setMenu] = useState<{ pixel: Point; cell: Point; token?: Token; object?: SceneObject; door?: Wall }>()
   const menuRef = useRef<HTMLDivElement>(null)
+  // 0.31 QA: a press must start on the menu before a menu item runs. Lifting the finger from the long press
+  // that opened it makes the browser send a click to whatever item is now under it; that click is dropped.
+  const menuArmed = useRef(false)
   const gesture = useRef<Gesture | null>(null)
   const pointers = useRef(new Map<number, Point>())
   const mouse = useRef<Point>(undefined)
@@ -330,6 +341,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [menu, size])
   useEffect(() => {
+    menuArmed.current = false
     if (!menu) return
     const dismiss = (event: globalThis.PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) setMenu(undefined)
@@ -433,13 +445,14 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       if (veiled && dm) marks.unshift({ text: 'DM' })
       // AC only when this seat may know it (players: player characters and their own creatures).
       const armor = actor && actor.ac !== undefined ? acOf({ ac: actor.ac, effects: actor.effects }) : undefined
-      const highlighted = affected || targetId === token.actorId || group.includes(token.id) || selected === token.actorId
+      const picked = Boolean(targeting?.picked.includes(token.actorId))
+      const highlighted = picked || affected || targetId === token.actorId || group.includes(token.id) || selected === token.actorId
       return {
         id: token.id, x: token.x + (delta?.x ?? 0), y: token.y + (delta?.y ?? 0), span: span(token),
         name: actor?.name ?? '?', initials: actor ? tokenInitials(actor.name) : '?',
         portrait: ready2(actor?.portrait ? images.current.get(actor.portrait) : undefined),
         monsterArt: Boolean(actor?.portrait && isMonsterArt(actor.portrait)),
-        ring: affected || targetId === token.actorId ? '#ff9e88' : group.includes(token.id) ? '#9fc4f0' : current === token.actorId ? '#ffd08a' : selected === token.actorId ? '#e0b878' : tokenColor(index),
+        ring: picked ? '#ffd08a' : affected || targetId === token.actorId ? '#ff9e88' : group.includes(token.id) ? '#9fc4f0' : current === token.actorId ? '#ffd08a' : selected === token.actorId ? '#e0b878' : tokenColor(index),
         ringWidth: highlighted ? 4 : 2, current: current === token.actorId, main: mainTokenId === token.id,
         faint: veiled || Boolean(actor && hasCondition(actor, 'Invisible')),
         hp: actor ? { hp: shownHp(actor.id, actor.hp, holds), maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
@@ -456,17 +469,25 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     board.setTokens(tokens, new Set(draft?.tokenIds ?? []))
     const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture), ...tokens.flatMap(item => item.marks.map(mark => mark.image))].filter((item): item is HTMLImageElement => Boolean(item)))
     board.prune(inUse)
-  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, holds, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
+  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, holds, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY, targeting?.picked.join(',')])
   useEffect(() => {
     if (!ready) return
     const areas = outline ? [{ shape: outline, color: '#ffb384' }] : []
+    // 0.31: the acting creature's range while it picks targets (long range as a second, fainter ring).
+    const origin = targeting && scene.tokens.find(token => token.actorId === targeting.actorId)
+    if (origin) {
+      const center = { x: origin.x + span(origin) / 2, y: origin.y + span(origin) / 2 }
+      const near = targeting.normal ?? targeting.reach
+      if (targeting.long) areas.push({ shape: { center, radius: targeting.long / 5 + span(origin) / 2 }, color: '#8a6532' })
+      if (near) areas.push({ shape: { center, radius: near / 5 + span(origin) / 2 }, color: '#e0b878' })
+    }
     pixi.current!.setOverlay({
       areas, dropCell,
       ruler: ruler && { ...ruler, feet: rulerFeet(ruler.from, ruler.to) },
       selection: selection && bounds(selection.from, selection.to),
       calibration: calibration && bounds(calibration.from, calibration.to)
     })
-  }, [ready, outline, dropCell, ruler, selection, calibration, Math.round(zoom * 16), gridSpec.cell, gridSpec.originX, gridSpec.originY])
+  }, [ready, outline, dropCell, ruler, selection, calibration, Math.round(zoom * 16), gridSpec.cell, gridSpec.originX, gridSpec.originY, targeting?.actorId, targeting?.reach, targeting?.normal, targeting?.long, scene.tokens])
 
   // Doors this seat can click: all of them for the DM, known ones for players (seen or explored, never secret).
   const knownCells = new Set([...(scene.view?.visible ?? []), ...(scene.view?.explored ?? [])])
@@ -556,6 +577,10 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     if (pointers.current.size > 2) return
     const pan = event.button === 1 || spaceHeld.current
     if (pan) event.preventDefault()
+    if (targeting && !pan && !place) {
+      const token = tokenAt(point)
+      if (token) { targeting.pick(token.actorId); return }
+    }
     if (areaKind && !pan && !place) {
       gesture.current = { from: point, camera, mode: 'area', tokens: [], moved: false }
       setAreaDraft(sized({ kind: areaKind, from: areaPoint(point), to: areaPoint(point) }))
@@ -817,7 +842,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const barObject = !selectedToken && selectedObject ? scene.objects?.find(object => object.id === selectedObject) : undefined
   const barTarget = selectedToken ?? barObject
   const selectionCount = group.length + objectGroup.length
-  const showBar = Boolean(barTarget && !menu && !place && !areaKind && selectionCount <= 1 && !draft && !objectDraft)
+  const showBar = Boolean(barTarget && !menu && !place && !areaKind && !targeting && selectionCount <= 1 && !draft && !objectDraft)
   const barActions = showBar ? actions(selectedToken, selectedToken ? { x: selectedToken.x, y: selectedToken.y } : { x: barObject!.x, y: barObject!.y }, barObject) : []
   const barActor = selectedToken && creature(selectedToken)
   const barSheet = selectedToken && room.actors.find(actor => actor.id === selectedToken.actorId)
@@ -827,7 +852,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     const sheet = token && room.actors.find(actor => actor.id === token.actorId)
     if (!token || !sheet || scene.combat?.order[scene.combat.turn]?.actorId !== token.actorId) return undefined
     const used = feetMoved(scene, token.actorId) + extra
-    return { used, speed: speedNow(sheet, encumbrance), reasons: speedReasons(sheet, encumbrance) }
+    return { used, speed: speedAllowance(sheet, scene.combat, encumbrance), reasons: speedReasons(sheet, encumbrance) }
   }
   const barBudget = budget(selectedToken)
   const dragging = draft && draft.tokenIds.length === 1 ? scene.tokens.find(token => token.id === draft.tokenIds[0]) : undefined
@@ -857,10 +882,12 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const [hover, setHover] = useState<{ tokenId: string; at: Point }>()
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const onCard = useRef(false)
+  const [aimAt, setAimAt] = useState<string>()
   function hoverAt(event: PointerEvent<HTMLCanvasElement>) {
     if (event.pointerType !== 'mouse' || pointers.current.size) return
     const point = pointer(event)
     const token = tokenAt(point)
+    if (targeting) { setAimAt(token?.actorId); return }
     clearTimeout(hoverTimer.current)
     if (token?.id === hover?.tokenId) return
     hoverTimer.current = setTimeout(() => {
@@ -1009,6 +1036,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     {dm && command && visionOpen && <VisionToolbar scene={scene} members={room.members} tool={visionTool} setTool={setVisionTool} selectedWalls={wallSel.length}
       viewAs={viewAs} setViewAs={setViewAs} command={command} />}
     {menu && <div className="context-popover" ref={menuRef} aria-label="คำสั่งตามตำแหน่ง" role="group"
+      onPointerDownCapture={() => { menuArmed.current = true }}
+      // detail 0 is a keyboard press (Enter / Space), which never comes from a finger lifting.
+      onClickCapture={event => { if (event.detail !== 0 && !menuArmed.current) { event.preventDefault(); event.stopPropagation() } }}
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeMenu() } }}>
       <strong>{menu.door ? 'ประตู' : menu.token ? creature(menu.token)?.name ?? 'Token' : menu.object?.name ?? 'กระดาน'}</strong>
       {boardActions.map(action => <button key={action.label} disabled={action.disabled} onClick={() => {
@@ -1061,10 +1091,10 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
           <span className="selection-bar-name">
             <Crosshair size={14} aria-hidden="true" />
             <b>{barActor?.name ?? barObject?.name}</b>
-            {barActor && <span className="selection-bar-hp">{barActor.hp}/{barActor.maxHp} HP{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
+            {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(barActor.hp) : barActor.hp + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
             {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
-              เดินแล้ว {barBudget.used}/{barBudget.speed} ฟุต{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
+              <span aria-hidden="true">{econGlyph.move} </span>{econText.move(barBudget.speed - barBudget.used, barBudget.speed)}{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
           </span>
           {/* 0.28: players get it for their own Character and Companion; reviving stays with the DM. */}
           {quickHp && barActor && (dm || (barSheet?.kind === 'pc' && barSheet.life !== 'dead' && controlsActor(barSheet, room.me.id))) && <form className="quick-hp" onSubmit={async event => {
@@ -1088,6 +1118,14 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
           </span>}
           {canCondition && conditionsOpen && barSheet && command && <OngoingDamage actor={barSheet} command={command} />}
         </>} />
+    })()}
+    {targeting && aimAt && (() => {
+      // 0.31: what the acting creature would face against the token under the cursor.
+      const token = scene.tokens.find(item => item.actorId === aimAt)
+      const note = token && aimAt !== targeting.actorId ? targeting.label(aimAt) : undefined
+      if (!token || !note) return null
+      const at = pixel({ x: token.x + span(token) / 2, y: token.y })
+      return <div className="aim-note" role="status" style={{ left: at.x, top: at.y }}>{note}</div>
     })()}
     {place && <div className="placing">{placementLabel ?? 'คลิกช่องเพื่อวาง Token'}</div>}
     {areaKind && areaLabel && !place && <div className="placing">{areaLabel}</div>}

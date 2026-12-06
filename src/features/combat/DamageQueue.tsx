@@ -13,10 +13,9 @@ function QueueItem({ roll, name, send, sceneId }: { roll: Roll; name: string; se
   if (roll.offer && !roll.cast && roll.applied !== false) {
     const offer = roll.offer
     return <article className="queue-item">
-      <p className="queue-line"><b>{name}</b> พลาดเซฟ · {offer.label}<small>{roll.label} · {roll.total}</small></p>
+      <p className="queue-line"><b>{name}</b> {offer.dmOnly ? 'ทอยผ่าน · รอ DM ยืนยัน' : 'พลาดเซฟ'} · {offer.label}<small>{roll.label} · {roll.total}</small></p>
       <div className="queue-actions">
-        <button className="primary" onClick={() => void send({ type: 'addEffect', sourceId: offer.sourceId, targetIds: [offer.targetId], condition: offer.condition,
-          sourceLabel: offer.label, ...(offer.concentration ? { concentration: true } : {}), sceneId })}>ใส่ {offer.condition} ให้ {name}</button>
+        <button className="primary" onClick={() => void send({ type: 'applyOffer', rollId: roll.id, sceneId })}>ใส่ {offer.condition} ให้ {name}</button>
         <button onClick={() => void send({ type: 'dismissOffer', rollId: roll.id, sceneId })}>ไม่ใส่</button>
       </div>
     </article>

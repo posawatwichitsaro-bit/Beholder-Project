@@ -190,14 +190,15 @@ const whoseTurn = async () => {
 const goblinPixel = { x: 500, y: 300 }
 async function playerTurn(page: Page, name: string) {
   // Step toward the goblins with the arrow keys, then attack from the goblin's token bar.
-  await page.locator(boardCanvas).click({ position: { x: 700, y: 600 } })
+  // 0.31: the Action Bar sits along the bottom; focus the board above it.
+  await page.locator(boardCanvas).click({ position: { x: 700, y: 460 } })
   await page.keyboard.press('ArrowRight')
   await page.waitForTimeout(400)
   await page.locator(boardCanvas).click({ position: goblinPixel })
   const bar = page.getByRole('toolbar', { name: /^คำสั่งของ Goblin/ })
   await bar.waitFor()
   await snap(page, 'turn-' + name + '-bar')
-  await bar.getByRole('button', { name: new RegExp('^โจมตีด้วย ' + name) }).click()
+  await bar.getByRole('button', { name: /^(⚠ )?Attack · ● Attack/ }).click()
   await page.waitForTimeout(700)
   const last = (await state(page)).rolls.filter((r: { label: string }) => r.label.includes(name)).at(-1)
   log(`  ${name} attack: ${last?.label} → ${last?.total} ${last?.outcome ?? ''}`)
@@ -243,8 +244,13 @@ await step('One full round', async () => {
         const combat = dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' })
         const picker = combat.getByRole('combobox').first()
         if (!(await picker.inputValue())) { log('  ! DM must pick a target by hand (none chosen by default)'); await picker.selectOption({ index: 1 }) }
-        const attack = combat.getByRole('button', { name: /^โจมตี · / })
-        if (await attack.isEnabled()) { await attack.click(); await dm.waitForTimeout(500) }
+        // 0.31: the DM attacks from the Action Bar of the creature whose turn it is (no target: the DM judges).
+        const attack = dm.getByRole('region', { name: /^Action Bar ของ / }).getByRole('button', exact('Attack'))
+        if (await attack.count()) {
+          await attack.click()
+          await dm.getByRole('button', exact('ใช้โดยไม่เลือกเป้า')).click()
+          await dm.waitForTimeout(500)
+        }
         while (await queue.count() && await queue.getByRole('button', exact('หัก HP')).count()) { await queue.getByRole('button', exact('หัก HP')).first().click(); await dm.waitForTimeout(400) }
         await snap(dm, 'dm-turn-' + name)
       })

@@ -1,4 +1,5 @@
 import type { WeaponMastery } from './weaponMastery.ts'
+import type { CustomAction } from './actions.ts'
 import type { Layer, LayerSettings } from './layers.ts'
 import type { Handout, Presenting } from './handouts.ts'
 import type { Encounter } from './encounters.ts'
@@ -58,6 +59,8 @@ export type Sheet = {
   successes: number; failures: number; life: 'active' | 'dying' | 'stable' | 'dead'
   /** Class resources (Rage, Focus Points…) and Hit Dice spent since the last Long Rest. */
   resources?: ClassResource[]
+  /** 0.31: the creature's own actions (shared/actions.ts). */
+  customActions?: CustomAction[]
   hitDiceSpent?: Partial<Record<HitDie, number>>
   /** Conditions with a source, an end and saves (see shared/effects.ts); plain ones stay in `conditions`. */
   effects?: Effect[]
@@ -215,7 +218,11 @@ export type XpAward = { total: number; actorIds: string[]; at: number }
 /** One undo step: the units a command changed, with their old value and the fingerprint the command left (server/undo.ts). */
 export type UndoStep = { at: number; label: string; units: { key: string; before: unknown; after: number }[]; rollIds?: string[]
   /** 0.27: when the step moved a fight's turn on, the creature whose turn it ended (kept for undo and redo alike). */
-  ended?: string }
+  ended?: string
+  /** 0.31: rolls this step made, so a rider or Weapon Mastery taken on one joins the same step (one undo per action). */
+  madeRolls?: string[]
+  /** 0.31: an action's step: it goes back whole, on every creature it touched, whoever runs them now. */
+  whole?: true }
 export type Scene = {
   /** XP from the last fight, until the DM shares it out or skips it. */
   xpAward?: XpAward
@@ -244,7 +251,9 @@ export type Roll = {
     /** 0.30: the target saves with whichever of these is better for it (Grapple, Shove: STR or DEX). */
     bestOf?: Ability[] }
   /** On a failed spell save: the condition its caster's side may apply with one click. */
-  offer?: { condition: string; targetId: string; sourceId: string; label: string; concentration?: boolean; dismissed?: boolean }
+  offer?: { condition: string; targetId: string; sourceId: string; label: string; concentration?: boolean; dismissed?: boolean
+    /** 0.31: only the DM applies or dismisses it (Hide's Invisible). */
+    dmOnly?: boolean }
   critical?: boolean; privateTo?: string; sceneId?: string; sourceId?: string; damageKind?: DamageKind
   /** 0.29: a weapon attack roll in a fight: what an On-hit Rider needs (shared/combatRiders.ts), and the riders taken on it. */
   attack?: { mastery?: { kind: WeaponMastery; modifier: number; dc: number; damageKind?: DamageKind; used?: boolean }; weaponIndex?: number; melee: boolean; sneakable: boolean; turnKey: string; riders?: ('sneakAttack' | 'divineSmite' | 'huntersMark')[]; offHand?: boolean }
@@ -294,7 +303,9 @@ export type Room = {
 }
 export type Snapshot = Omit<Room, 'invite' | 'dmInvite' | 'actors' | 'members'> & {
   me: Member; members: Member[]; invite?: string; dmInvite?: string; actors: Actor[]
-  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number })[]
+  publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number
+    /** 0.31: a creature whose HP the viewer may not read (a monster for a player): hp is a percentage of maxHp 100. */
+    hpHidden?: true })[]
   combatQueue?: Roll[]
 }
 export function blankSheet(kind: Sheet['kind'] = 'pc'): Sheet {

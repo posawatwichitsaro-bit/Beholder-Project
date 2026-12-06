@@ -22,8 +22,6 @@ import type { Rect } from './hpPopoverPlace.ts'
 import { InitiativeBar, TurnBanner } from '../combat/InitiativeBar.tsx'
 import { DamageQueue } from '../combat/DamageQueue.tsx'
 import { RiderOffers } from '../combat/RiderOffers.tsx'
-import { canOffHand, lightWeapons } from '../../../shared/combatRiders.ts'
-import { bonusUsed } from '../combat/turnUse.ts'
 import { EffectsPanel, PendingSaves } from '../combat/EffectsPanel.tsx'
 import { EncounterEnd } from '../combat/EncounterEnd.tsx'
 import { SheetEditor } from '../sheets/SheetEditor.tsx'
@@ -70,11 +68,11 @@ import { readHpChange } from '../combat/hpChange.ts'
 import { currentRoom, roomPath, useRoomStore } from '../../state/roomStore.ts'
 import { refreshRoom, useRoomConnection } from '../../state/connection.ts'
 import { sendCommand } from '../../state/useCommand.ts'
-import { attackOdds, withinReach } from '../../../shared/advantage.ts'
-import type { RollMode } from '../../../shared/advantage.ts'
 import { XpAward } from '../combat/XpAward.tsx'
 import { OpportunityCards } from '../combat/OpportunityCards.tsx'
 import type { Command } from '../../state/useCommand.ts'
+import { ActionHost, aimNote, aimPick, barActor, tokenMenuActions } from '../actions/ActionHost.tsx'
+import type { Aim } from '../actions/ActionHost.tsx'
 
 type Point = { x: number; y: number }
 type TokenPlacement = { sceneId: string; source: TokenSource; role?: TokenRole }
@@ -94,7 +92,6 @@ function nearestFoe(room: Snapshot, scene?: Scene) {
       ? [{ id: other.id, distance: Math.max(Math.abs(token.x - from.x), Math.abs(token.y - from.y)) }] : []
   }).sort((a, b) => a.distance - b.distance)[0]?.id
 }
-const signedBonus = (value: number) => (value >= 0 ? '+' : '') + value
 const wideScreen = () => typeof matchMedia === 'undefined' || matchMedia('(min-width: 761px)').matches
 const typingTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement && Boolean(target.closest('input, select, textarea, [contenteditable]'))
@@ -152,6 +149,9 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [selected, setSelected] = useState('')
   /** The token picked on the board. Separate from `selected` (the sheet shown) so clicking an enemy keeps your own sheet open. */
   const [boardSelected, setBoardSelected] = useState('')
+  // 0.31: an action waiting for its targets (the board is in targeting mode).
+  const [aim, setAim] = useState<Aim>()
+  const fireAction = useRef<(aim: Aim) => void>(undefined)
   /** A player's attack target, set by clicking a creature on the board or picking it on the sheet. */
   const [attackTarget, setAttackTarget] = useState('')
   const [modal, setModal] = useState<'createScene' | { sceneId: string }>()
@@ -254,19 +254,6 @@ export function Table({ account, changeAccount }: AccountProps) {
   const ownedHere = !dm ? room.actors.filter(item => scene?.tokens.some(token => token.actorId === item.id)) : []
   const attacker = ownedHere.find(item => item.id === combat?.order[combat.turn]?.actorId)
     ?? ownedHere.find(item => item.id === mainToken?.actorId) ?? ownedHere[0]
-  function attackWith(target: string, weaponIndex?: number, chosen?: RollMode, offHand = false) {
-    if (!attacker) return
-    setAttackTarget(target)
-    void commandHere({ type: 'sheetRoll', rollType: 'attack', actorId: attacker.id, targetId: target, weaponIndex, ...(chosen ? { rollMode: chosen } : {}), ...(offHand ? { offHand: true } : {}) })
-  }
-  /** What conditions say about the attacker hitting this creature (for the roll menu). */
-  function attackOddsAgainst(targetId: string) {
-    const target = room.publicActors.find(item => item.id === targetId)
-    const mine = scene?.tokens.find(token => token.actorId === attacker?.id)
-    const theirs = scene?.tokens.find(token => token.actorId === targetId)
-    if (!attacker || !target) return undefined
-    return attackOdds(attacker, target, Boolean(mine && theirs && withinReach(mine, sizes[attacker.size], theirs, sizes[target.size])))
-  }
   // Play keys while the board (or nothing) has focus: Enter ends your turn, Tab picks the next target,
   // 1–3 attack the target with your main attack and the next two, Ctrl+Z (DM) undoes the last move or HP change.
   const playKeys = useRef<{ endTurn?: () => void; nextTarget: (back: boolean) => void; attack: (n: number) => boolean; undo?: () => void; redo?: () => void }>(undefined)
@@ -420,11 +407,15 @@ export function Table({ account, changeAccount }: AccountProps) {
     const ok = await commandHere({ type: 'pasteBoard', ...position })
     if (ok) setNotice('วางสำเนา Temp แล้ว')
   }
-  function showActor(id: string) {
+  // 0.31: Magic from the Action Bar or the token menu opens the creature's Spells tab.
+  const [sheetTab, setSheetTab] = useState<{ tab: 'spells'; at: number }>()
+  function showActor(id: string, tab?: 'spells') {
+    setSheetTab(tab ? { tab, at: Date.now() } : undefined)
     setSelected(id)
     setBoardSelected(id)
     openPanel('actor')
   }
+  const showSpells = (id: string) => showActor(id, 'spells')
   function saveToLibrary(value: Sheet) {
     setLibraryDraft(value)
     setLibrarySection('sheets')
@@ -498,9 +489,8 @@ export function Table({ account, changeAccount }: AccountProps) {
             onChange={event => setSaveProficiency({ ...saveProficiency, [roll.id]: event.target.checked })} />Proficient</label>
           <button onClick={() => void commandHere({ type: 'spellSave', rollId: roll.id, proficient: saveProficiency[roll.id] })}>ทอยให้ {actorName(roll.cast.targetId)}</button>
         </div>}
-        {roll.offer && (dm || room.actors.some(item => item.id === roll.offer!.sourceId)) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
-          && <div className="inline damage"><button onClick={() => void commandHere({ type: 'addEffect', sourceId: roll.offer!.sourceId, targetIds: [roll.offer!.targetId],
-            condition: roll.offer!.condition, sourceLabel: roll.offer!.label, ...(roll.offer!.concentration ? { concentration: true } : {}) })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
+        {roll.offer && !roll.offer.dismissed && (dm || (!roll.offer.dmOnly && room.actors.some(item => item.id === roll.offer!.sourceId))) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
+          && <div className="inline damage"><button onClick={() => void commandHere({ type: 'applyOffer', rollId: roll.id })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
         {dm && roll.targetId && roll.applied === false && <small className="pending-note">รอยืนยันในคิว “รอการตัดสิน”</small>}
       </li>)}</ol>
       {!historyEnded && history.length >= 40 && <button onClick={async () => {
@@ -620,7 +610,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     actor: () => actor ? <SheetView key={actor.id} actor={actor} scene={scene} room={room} preferredTarget={attackTarget} chooseTarget={setAttackTarget}
       edit={() => setSheet({ initial: actor, actor })} copy={() => saveToLibrary(actor)}
       drawArea={(shape, done) => setSpellArea({ ...shape, done })}
-      send={send} /> : <EmptyState title="ยังไม่ได้เลือกตัวละคร" hint="เลือกจากชีตในห้อง (T) หรือคลิก Token บนกระดาน" />,
+      openTab={sheetTab} send={send} /> : <EmptyState title="ยังไม่ได้เลือกตัวละคร" hint="เลือกจากชีตในห้อง (T) หรือคลิก Token บนกระดาน" />,
     log: () => <AdventureLog room={room} send={send} />,
     handouts: () => <HandoutsPanel room={room} send={send} open={handout => setReading(handout.id)} />,
     documents: () => <DocumentsPanel room={room} send={send} open={setReadingNote} />,
@@ -697,6 +687,9 @@ export function Table({ account, changeAccount }: AccountProps) {
         calibrate={calibratingScene ? rect => setCalibrating({ sceneId: calibratingScene.id, rect }) : undefined}
         gridOverride={calibratingScene ? gridPreview : undefined}
         focus={cameraFocus} areaKind={spellArea?.kind ?? (combatOpen ? areaKind : undefined)} preview={!spellArea && combatOpen ? areaPreview : undefined}
+        targeting={aim ? { actorId: aim.actorId, ...aim.def.range, picked: aim.picked,
+          pick: actorId => setAim(current => current && aimPick(current, actorId)),
+          label: actorId => aimNote(room, scene, aim, actorId) } : undefined}
         areaSize={spellArea?.squares} areaLabel={spellArea && 'ลากเพื่อวาง ' + spellArea.label + ' · Esc ยกเลิก'}
         onArea={area => {
           if (spellArea) { setSpellArea(undefined); spellArea.done(area); return }
@@ -751,37 +744,17 @@ export function Table({ account, changeAccount }: AccountProps) {
           const accessible = room.actors.find(item => item.id === token.actorId)
           const lootable = room.publicActors.find(item => item.id === token.actorId && item.lootable)
           const foe = room.publicActors.find(item => item.id === token.actorId && item.kind === 'monster' && item.hp > 0)
-          // A player attacks a monster straight from its token: main attack plus up to two more.
-          const attackActions = !dm && attacker && foe ? [
-            { label: 'โจมตีด้วย ' + attacker.name + ' (' + signedBonus(attacker.attack) + ')', run: () => attackWith(foe.id),
-              roll: (mode: RollMode) => attackWith(foe.id, undefined, mode), odds: () => attackOddsAgainst(foe.id) },
-            ...(attacker.attacks ?? []).slice(0, 2).map((attack, index) => ({
-              label: attack.name + ' (' + signedBonus(attack.bonus) + ')', run: () => attackWith(foe.id, index),
-              roll: (mode: RollMode) => attackWith(foe.id, index, mode), odds: () => attackOddsAgainst(foe.id)
-            })),
-            // 0.29: the Off-hand Attack (Bonus Action) with a Light weapon, when the sheet has two.
-            ...(canOffHand(attacker) ? lightWeapons(attacker).slice(0, 2).map(({ weapon, index }) => ({
-              label: 'มือรอง: ' + weapon.name + (bonusUsed(scene, attacker.id) ? ' (⚠ Bonus Action ใช้แล้ว)' : ' (Bonus Action)'), run: () => attackWith(foe.id, index, undefined, true),
-              roll: (mode: RollMode) => attackWith(foe.id, index, mode, true), odds: () => attackOddsAgainst(foe.id)
-            })) : [])
-          ] : []
-          // 0.30: Grapple / Shove on a foe, Help a friend, Dodge on your own token, move Hunter's Mark.
-          const friend = !dm && attacker && combat ? room.publicActors.find(item => item.id === token.actorId && item.kind !== 'monster' && item.id !== attacker.id && item.hp > 0) : undefined
+          // 0.30: move Hunter's Mark once its creature is down (attacks, Grapple, Help, Dodge… come from the Action Bar's model below).
           const marking = attacker?.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? ''))
             && !room.publicActors.some(item => markedBy(attacker.id, item) && item.hp > 0)
-          const combatMoves = !dm && attacker ? [
-            ...(foe ? [
-              { label: 'Grapple ' + foe.name + ' (แทนการโจมตี 1 ครั้ง)', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'grapple' }) },
-              { label: 'Shove ' + foe.name + ' · ให้ล้ม Prone', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'shove', shove: 'prone' }) },
-              { label: 'Shove ' + foe.name + ' · ผลัก 5 ft', run: () => void commandHere({ type: 'unarmed', actorId: attacker.id, targetId: foe.id, option: 'shove', shove: 'push' }) },
-              ...(marking && !markedBy(attacker.id, foe) ? [{ label: 'ย้าย Hunter’s Mark มาที่ ' + foe.name + ' (Bonus Action)',
-                run: () => void commandHere({ type: 'moveMark', actorId: attacker.id, targetId: foe.id }) }] : [])
-            ] : []),
-            ...(friend ? [{ label: 'Help ' + friend.name + ' (Action)', run: () => void commandHere({ type: 'help', actorId: attacker.id, targetId: friend.id }) }] : []),
-            ...(combat && token.actorId === attacker.id ? [{ label: 'Dodge (Action)', run: () => void commandHere({ type: 'dodge', actorId: attacker.id }) }] : [])
-          ] : []
+          const combatMoves = !dm && attacker && foe && marking && !markedBy(attacker.id, foe) ? [{ label: 'ย้าย Hunter’s Mark มาที่ ' + foe.name + ' (Bonus Action)',
+            run: () => void commandHere({ type: 'moveMark', actorId: attacker.id, targetId: foe.id }) }] : []
+          // 0.31: the Action Bar's actions that fit this token (same model as the bar).
+          const acting = barActor(room, scene, boardSelected && boardSelected !== token.actorId ? boardSelected : undefined)
+            ?? barActor(room, scene, combat?.order[combat.turn]?.actorId) ?? (dm ? undefined : attacker)
+          const barMenu = acting ? tokenMenuActions(room, scene, acting.id, token.actorId, next => fireAction.current?.(next), showSpells) : []
           return [
-            ...attackActions,
+            ...barMenu,
             ...combatMoves,
             ...(lootable ? [{ label: lootable.lootResult ? 'ดูผลค้นศพ' : 'ค้นศพ / Loot', run: () => setLootTarget(token.actorId) }] : []),
             ...(accessible ? [{ label: 'เปิดชีต', run: () => showActor(accessible.id) }] : []),
@@ -832,6 +805,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       {scene?.combat && scene.id === room.activeSceneId && <TurnBanner scene={scene} room={room} send={commandHere} />}
       <DamageQueue room={room} send={send} />
       <RiderOffers room={room} send={commandHere} />
+      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
       <OpportunityCards room={room} scene={scene} send={commandHere} />

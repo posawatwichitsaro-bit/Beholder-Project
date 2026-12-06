@@ -1,0 +1,180 @@
+/* 0.31 Action Bar, targeting HUD and result card — guild cartographer wood, BG3-like flow. */
+
+/* ---------- The bar: sits above the dice bar (bottom-anchored UI keeps ~140px clear) ----------
+   z-index 1: over the board, under every prompt (token menu, riders, Opportunity cards, damage queue). */
+.table .action-bar {
+  position: absolute; z-index: 1; bottom: 150px;
+  left: calc((100% - var(--hud-rail, 60px) - var(--hud-gap, 12px)) / 2); transform: translateX(-50%);
+  width: max-content; max-width: min(960px, calc(100% - var(--hud-rail, 60px) - 3 * var(--hud-gap, 12px) - 120px));
+  display: grid; gap: 6px; padding: 6px 10px 8px; color: #fbefd8;
+  background: var(--bh-wood); border: 1px solid #6b4a2a; border-radius: 14px;
+  box-shadow: var(--bh-wood-bevel), 0 8px 22px #000a;
+}
+.table:has(> .hud-dock:not([hidden])) .action-bar {
+  left: calc((100% - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2);
+  max-width: calc(100% - var(--hud-rail) - var(--hud-dock-width) - 4 * var(--hud-gap));
+}
+.action-bar-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.action-bar-who { font: 700 15px var(--bh-font-heading); color: #f1d49a; white-space: nowrap; }
+.ab-turn { font: 600 12px var(--bh-font-body); color: #e9c37a; }
+.action-bar-toggle { margin-left: auto; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 1px solid #9c7744; border-radius: 50%; background: var(--bh-wood-light); color: #f1d49a; }
+.action-bar-header { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ab-res { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: var(--bh-text-xs);
+  border: 1px solid #c9a46680; background: #00000033; color: #f6e7cc; white-space: nowrap; }
+.ab-res i { font-style: normal; color: #e9c37a; }
+/* Spent: hollow and struck through, not only dimmer. */
+.ab-res[data-spent] { opacity: .7; text-decoration: line-through; text-decoration-color: #e9c37a99; }
+.ab-res[data-over] { border-color: var(--bh-hp-warn); text-decoration: none; opacity: 1; }
+.ab-res[data-over]::before { content: '⚠'; }
+.ab-res.ab-free { font-style: italic; }
+.ab-res.ab-slots span[aria-hidden] { letter-spacing: 1px; color: #c4a6f0; }
+.ab-conc button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: #0000004d; color: inherit; }
+
+.action-bar-groups { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.ab-group { display: grid; gap: 3px; align-content: start; flex: none; }
+.ab-group + .ab-group { padding-left: 10px; border-left: 1px solid #c9a46640; }
+.ab-group-label { font: 600 11.5px var(--bh-font-heading); letter-spacing: .06em; color: #cdb99a; }
+.ab-group ul { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ab-item { position: relative; }
+.table .ab-action {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 5px; align-items: center;
+  min-width: 84px; max-width: 150px; min-height: 48px; padding: 4px 8px; text-align: left;
+  border: 1px solid #9c7744; border-radius: 10px; background: var(--bh-wood-light); color: #fbefd8;
+  box-shadow: var(--bh-wood-bevel);
+}
+.table .ab-action:hover { border-color: var(--bh-brass-bright); }
+.table .ab-action:focus-visible { outline: 2px dashed #f0cf8a; outline-offset: 2px; }
+.ab-cost { grid-row: span 2; font-size: 14px; color: #e9c37a; }
+.ab-action[data-source='weapon'] .ab-cost { color: #f0a37a; }
+.ab-name { font-weight: 600; font-size: var(--bh-text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ab-meta { font-size: var(--bh-text-xs); color: #d9c6a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Warn, never block: the button stays live; the ⚠ in its name and the border carry the meaning. */
+.table .ab-action.bh-warn { background: linear-gradient(180deg, #5a3a22, #3f2716); }
+.ab-add { color: #e9c37a; }
+.ab-add .ab-name { grid-row: span 2; }
+.ab-edit { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
+  border: 1px solid #9c7744; border-radius: 50%; background: var(--bh-wood-dark); color: #f1d49a; }
+.ab-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid #c9a46640; font-size: var(--bh-text-sm); }
+.table .ab-options button { padding: 3px 10px; border: 1px solid #9c7744; border-radius: 999px; background: var(--bh-wood-light); color: #fbefd8; }
+
+/* Collapsed: just the name row (the header resources come back when it opens). */
+.action-bar.collapsed { padding-bottom: 6px; }
+
+/* ---------- Phones: a bottom sheet over the dice bar, a pull-tab when tucked ---------- */
+@media (max-width: 640px) {
+  .table .action-bar.sheet {
+    left: 0; right: 0; bottom: 0; transform: none; width: auto; max-width: none; max-height: 60%;
+    border-radius: 16px 16px 0 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; z-index: 3;
+  }
+  .table .action-bar.sheet.collapsed { z-index: 1; left: 8px; right: auto; bottom: 140px; border-radius: 999px; padding: 4px 6px 4px 12px; max-width: calc(100% - 16px); }
+  .action-bar.sheet .action-bar-top { flex-wrap: wrap; }
+  .action-bar.sheet .action-bar-groups { display: grid; overflow: visible; gap: 8px; }
+  .action-bar.sheet .ab-group + .ab-group { padding-left: 0; border-left: 0; padding-top: 6px; border-top: 1px solid #c9a46640; }
+  .action-bar.sheet .ab-group ul { flex-wrap: wrap; }
+  .table .action-bar.sheet .ab-action { min-height: 44px; max-width: none; }
+}
+
+/* ---------- Targeting HUD ---------- */
+.table .aim-hud {
+  position: absolute; z-index: 1; bottom: 150px;
+  left: calc((100% - var(--hud-rail, 60px) - var(--hud-gap, 12px)) / 2); transform: translateX(-50%);
+  width: min(440px, calc(100% - 32px)); display: grid; gap: 6px; padding: 10px 12px; color: #fbefd8;
+  background: var(--bh-wood); border: 1px solid var(--bh-brass); border-radius: 14px; box-shadow: var(--bh-wood-bevel), 0 8px 22px #000a;
+}
+.aim-hud p { margin: 0; }
+.aim-hud-title { display: flex; align-items: center; gap: 6px; font: 700 15px var(--bh-font-heading); color: #f1d49a; }
+.aim-count { margin-left: auto; padding: 0 8px; border-radius: 999px; background: #00000040; font: 600 var(--bh-text-sm) var(--bh-font-body); color: #fbefd8; }
+.aim-hud-help { font-size: var(--bh-text-xs); color: #d9c6a6; }
+.aim-picked { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.aim-picked li { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 10px; border-radius: 999px; border: 1px solid #e0b878; font-size: var(--bh-text-sm); }
+.aim-picked button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #0000004d; color: inherit; }
+.aim-warn { font-size: var(--bh-text-sm); color: #ffd08a; }
+.aim-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.table .aim-actions button { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border: 1px solid #9c7744; border-radius: 999px; background: var(--bh-wood-light); color: #fbefd8; }
+.table .aim-actions .primary { background: linear-gradient(180deg, #f1d49a, #c9a466); color: #2a1a0e; border-color: #8a6532; font-weight: 700; }
+.table .aim-actions .primary:disabled { opacity: .55; }
+.aim-note {
+  position: absolute; z-index: 5; transform: translate(-50%, calc(-100% - 6px)); pointer-events: none;
+  padding: 2px 8px; border-radius: 999px; background: #1b140fe6; border: 1px solid #c9a466; color: #fbefd8; font-size: var(--bh-text-xs); white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .table .aim-hud { left: 8px; right: 8px; width: auto; transform: none; bottom: 140px; }
+}
+
+/* ---------- Result card ---------- */
+.table .action-result {
+  position: absolute; z-index: 1; bottom: 150px; right: calc(var(--hud-rail, 60px) + 2 * var(--hud-gap, 12px));
+  width: min(300px, calc(100% - 32px)); display: grid; gap: 4px; padding: 8px 10px 10px;
+  background: var(--bh-parchment); color: var(--bh-ink); border-radius: 12px; box-shadow: var(--bh-shadow-2);
+  animation: bh-rise var(--bh-medium) var(--bh-ease);
+}
+.action-result header { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-family: var(--bh-font-heading); }
+.action-result p { margin: 0; }
+.action-result-total { font: 800 1.6rem/1 var(--bh-font-display); }
+.action-result-label, .action-result-wait, .action-result-note { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
+.table .action-result-more { justify-self: start; display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--bh-ink); font-size: var(--bh-text-sm); text-decoration: underline; }
+.action-result-breakdown { margin: 0; display: grid; gap: 2px; font-size: var(--bh-text-xs); }
+.action-result-breakdown dt { font-weight: 700; }
+.action-result-breakdown dd { margin: 0; }
+.action-result-warn { padding: 3px 8px; border-radius: 8px; border: 1px solid var(--bh-hp-warn); font-size: var(--bh-text-sm); }
+@media (max-width: 640px) {
+  /* Phones: the lower half belongs to riders and Opportunity cards (the next step), so the result reads at the top. */
+  .table .action-result { left: 8px; right: 8px; width: auto; bottom: auto; top: 112px; z-index: 4; }
+}
+
+/* Custom action form */
+.custom-action-form { display: grid; gap: 8px; }
+.custom-action-form label { display: grid; gap: 2px; font-size: var(--bh-text-sm); }
+.custom-action-form label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; width: auto; }
+.table .custom-action-form label.inline input { width: auto; min-width: 0; margin: 0; }
+.custom-action-form .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.custom-action-form fieldset { display: flex; flex-wrap: wrap; gap: 10px; border: 1px solid var(--bh-parchment-line); border-radius: 8px; }
+
+/* ---------- 0.31 QA: the bar shares the screen with the DM queue and the dice menu ---------- */
+/* Desktop: while the DM queue floats on the right, the bar moves left of it, so its toggle and class buttons stay pressable. */
+@media (min-width: 641px) {
+  .table { --ab-queue-space: calc(var(--hud-rail, 60px) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  .table:has(> .hud-dock:not([hidden])) { --ab-queue-space: calc(var(--hud-rail, 60px) + var(--hud-dock-width) + 4 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  .table.with-combat { --ab-queue-space: calc(var(--combat-width) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  .table:has(.damage-queue) .action-bar {
+    left: 76px; transform: none;
+    max-width: calc(100% - 76px - var(--ab-queue-space));
+  }
+}
+@media (max-width: 640px) {
+  /* Picking targets: the queue folds to its header so the board under it can be tapped. */
+  .table:has(.aim-hud) .damage-queue .damage-queue-list { display: none; }
+  /* An open sheet and the DM queue cannot both fit: the queue folds to its header (the count stays in
+     view, tuck the sheet to settle it) and the sheet stops below that header. */
+  .table:has(.action-bar.sheet:not(.collapsed)) .damage-queue .damage-queue-list { display: none; }
+  .table:has(.damage-queue) .action-bar.sheet:not(.collapsed) { max-height: min(60%, calc(100% - 300px)); }
+  /* The dice menu, once opened, is what the player is using: it goes over the sheet (history tab included)… */
+  .table:has(.dice-bar.open) .action-bar.sheet { z-index: 1; }
+  /* …while aiming, the target HUD and its confirm button go over the dice menu. */
+  .table .aim-hud { z-index: 4; }
+}
+/* No target: the DM rules on it; said as a line of its own, not a faint footnote. */
+.action-result-judge { padding: 3px 8px; border-radius: 8px; border: 1px dashed var(--bh-ink-muted); color: var(--bh-ink); font-size: var(--bh-text-sm); }
+/* 0.31 QA: the option choice for an action picked from the token menu (above the bar, below dialogs). */
+.table .ab-options-float {
+  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px);
+  padding: 8px 12px; border: 1px solid #9c7744; border-radius: 12px; background: var(--bh-wood-dark, #3a2614); color: #fbefd8; box-shadow: 0 6px 20px #0008;
+}
+
+/* ---------- 0.31 QA round 2 ---------- */
+@media (min-width: 641px) {
+  /* The result card stands above the bar (its height comes from the bar itself), so the bar's toggle stays free. */
+  .table .action-result { bottom: calc(150px + var(--ab-height, 0px) + 8px); max-height: calc(100% - 150px - var(--ab-height, 0px) - 80px); overflow: auto; }
+  /* With the DM queue on the right, the card moves left of it, like the bar. */
+  .table:has(.damage-queue) .action-result { right: var(--ab-queue-space); }
+}
+@media (max-width: 640px) {
+  /* The dice menu and the sheet both want the lower half: while the dice menu is open the sheet steps away
+     (close the dice menu and it is back as it was). */
+  .table:has(.dice-bar.open) .action-bar.sheet { visibility: hidden; }
+}
+@media (max-width: 640px) {
+  /* The phone result card reads at the top and stops before an open sheet (40% of the screen down), scrolling if long. */
+  .table .action-result { max-height: max(120px, calc(40% - 120px)); overflow: auto; }
+}

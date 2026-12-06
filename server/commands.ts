@@ -19,6 +19,8 @@ import type { Odds } from '../shared/advantage.ts'
 import { criticalFrom, magicalCunning, monsterXp, srdFeats, srdSubclasses } from '../shared/progression.ts'
 import { facingOf, key, lightsOf, playerView, seenBy, tokenCenter, tokenSeen, visionOf, wallsForPlayer } from '../shared/vision.ts'
 import type { Wall } from '../shared/vision.ts'
+import { chargeUse } from '../shared/economy.ts'
+import { weaponAbility } from '../shared/combatRiders.ts'
 import { canOffHand, fiendOrUndead, offHandDamage, riderLabels, riderOptions, smiteDice, sneakDice, turnKeyOf, weaponTraits } from '../shared/combatRiders.ts'
 import type { RiderKind } from '../shared/combatRiders.ts'
 import { gridFeet, moveCost, speedNow } from '../shared/movement.ts'
@@ -39,7 +41,7 @@ import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
 import { musicCommand } from './commands/music.ts'
-import { actionCommand } from './commands/actions.ts'
+import { actionCommand, weaponActionId } from './commands/actions.ts'
 import { dodgeCondition, helpCondition } from '../shared/combatActions.ts'
 
 // Kept for older importers (app, account, tests).
@@ -430,7 +432,9 @@ export function snapshot(room: Room, me: Member): Snapshot {
     publicActors: room.actors.filter(actor => dm || visible.has(actor.id)).map(({ id, name, kind, size, portrait, monsterReference, hp, maxHp, tempHp, life, lootResult, conditions, effects, ac, ownerId, temp, placedBy }) => {
       // 0.20: everyone sees player characters' AC; a monster's (and, 0.27, any Temp creature's) only the DM and its controller.
       const showAc = dm || (kind === 'pc' && !temp) || controlsActor({ ownerId, temp, placedBy }, me.id)
-      return { id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), hp, maxHp, tempHp, lootResult, conditions,
+      // 0.31 (QA): the same creatures' HP numbers stay secret too; the bar keeps its share (above 0 stays above 0).
+      const hpNow = showAc ? { hp, maxHp, tempHp } : { hp: hp <= 0 ? 0 : Math.max(1, Math.round(hp / Math.max(1, maxHp) * 100)), maxHp: 100, tempHp: 0, hpHidden: true as const }
+      return { id, name, kind, size, portrait: portrait ?? monsterPortrait(monsterReference?.id), ...hpNow, lootResult, conditions,
         effects: showAc ? visibleEffects(effects, dm) : withoutAc(visibleEffects(effects, dm)), lootable: kind === 'monster' && life === 'dead', ...(showAc ? { ac } : {}) }
     }),
     templates: dm ? room.templates : [],
@@ -542,7 +546,9 @@ export function applyCommand(room: Room, member: Member, command: Command, clipb
   const output = runCommand(room, member, command, clipboard) as { healed?: string[] }
   endLostDodges(room)
   // A healing spell's player may take back the HP it gave, not only their own creature's slot (Q5).
-  if (before) afterCommand(room, member, type, before, output.healed)
+  // 0.31: a command that ran an action (useAction or one of its wrappers) answers with its actionId.
+  const acted = typeof (output as { actionId?: unknown }).actionId === 'string'
+  if (before) afterCommand(room, member, type, before, output.healed, typeof command.rollId === 'string' ? command.rollId : undefined, acted)
   delete output.healed
   rememberSeen(room)
   return output
@@ -614,15 +620,8 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
    * is a Reaction (an Opportunity Attack, say). Only counts; never stops the roll.
    */
   function noteUse(target: Scene, creatureId: string, kind: 'weapon' | 'spell' | 'bonus') {
-    const combat = target.combat
-    if (!combat?.order.some(entry => entry.actorId === creatureId)) return
-    const use: TurnUse = { ...freshUse(), ...combat.uses?.[creatureId] }
-    // 0.29: a Bonus Action (Off-hand Attack, Divine Smite) is counted, never blocked: the turn chips warn.
-    if (kind === 'bonus') use.bonus++
-    else if (combat.order[combat.turn]?.actorId !== creatureId) use.reaction = true
-    else if (kind === 'weapon') use.weaponAttacks++
-    else use.spellActions++
-    combat.uses = { ...combat.uses, [creatureId]: use }
+    // 0.31: counted in one place (shared/economy.ts chargeUse).
+    chargeUse(target.combat, creatureId, kind === 'weapon' ? 'attack' : kind === 'bonus' ? 'bonus' : 'action', kind === 'spell')
   }
   /**
    * A creature moved by its own controller left an enemy's reach: if that enemy is in the fight,
@@ -694,7 +693,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
    */
   function attackRoll(target: Scene, creature: Actor, victim: Actor, how: {
     spell: boolean; weapon?: NonNullable<Actor['attacks']>[number]; weaponIndex?: number; formula: string; damageKind?: DamageKind; label: string; before?: () => void
-    offHand?: boolean
+    offHand?: boolean; bonus?: number
   }) {
     if (![creature.id, victim.id].every(key => target.tokens.some(token => token.actorId === key))) {
       throw new Invalid('ผู้โจมตีและเป้าหมายต้องอยู่ในฉากเดียวกัน')
@@ -709,7 +708,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     const odds = decide(attackOdds(creature, victim, adjacent))
     // Archery: +2 with weapons that fire ammunition.
     const archery = !how.spell && creature.feats?.includes('Archery') && /Ammunition/.test(how.weapon?.notes ?? '') ? 2 : 0
-    const hitRoll = inspired(creature, d20((how.spell ? creature.spellAttack : how.weapon?.bonus ?? creature.attack) + archery + d20Penalty(creature), odds.advantage, odds.disadvantage))
+    const hitRoll = inspired(creature, d20((how.bonus ?? (how.spell ? creature.spellAttack : how.weapon?.bonus ?? creature.attack)) + archery + d20Penalty(creature), odds.advantage, odds.disadvantage))
     spendHelp(creature)
     const critical = hitRoll.natural >= (how.spell ? 20 : criticalFrom(creature))
     // 0.20: AC effects (Shield, Shield of Faith…) count.
@@ -718,7 +717,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     // 0.29: a weapon attack in a fight remembers what an On-hit Rider needs (shared/combatRiders.ts).
     const traits = weaponTraits(how.weapon)
     const kind = how.weapon?.mastery
-    const masteryMod = abilityModifier(creature.abilities[traits.ability ?? 'STR'])
+    const masteryMod = abilityModifier(creature.abilities[weaponAbility(creature, how.weapon)])
     const mastery = isWeaponMastery(kind) && canUseMastery(creature)
       ? { kind, modifier: masteryMod, dc: 8 + masteryMod + creature.proficiency, damageKind: how.damageKind }
       : undefined
@@ -827,6 +826,11 @@ export type CommandContext = ReturnType<typeof makeContext>
 const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand, actionCommand]
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
+  // 0.31: useAction's options (roll mode, cover, Inspiration…) read like the old sheet roll fields.
+  if (command.type === 'useAction' && command.options && typeof command.options === 'object' && !Array.isArray(command.options)) {
+    const options = command.options as Record<string, unknown>
+    command = { ...command, ...Object.fromEntries(['rollMode', 'cover', 'inspiration'].filter(key => options[key] !== undefined).map(key => [key, options[key]])) }
+  }
   const ctx = makeContext(room, member, command, clipboard)
   const { scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, pendingDamage, fightTarget, concentrate, saveRoll, advanceTurn, passTurn } = ctx
   switch (command.type) {
@@ -1508,6 +1512,8 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         // 0.29: an Off-hand Attack: a Light weapon (two on the sheet), a Bonus Action, no positive modifier in its damage.
         const offHand = !spell && command.offHand === true
         if (offHand && (!weapon || !weaponTraits(weapon).light || !canOffHand(creature))) throw new Invalid('โจมตีมือรองต้องใช้อาวุธ Light และมีอาวุธ Light สองชิ้น')
+        // 0.31: a weapon attack is the Action Bar's action (one path, one count).
+        if (!spell) return runCommand(room, member, { ...command, type: 'useAction', actionId: weaponActionId(command.weaponIndex === undefined ? undefined : Number(command.weaponIndex), offHand), targetIds: [victim.id] }, clipboard)
         return attackRoll(target, creature, victim, {
           spell, weapon, weaponIndex: command.weaponIndex === undefined ? undefined : Number(command.weaponIndex), offHand,
           label: (weapon?.name ?? rollType) + (offHand ? ' (มือรอง)' : ''),
@@ -1637,8 +1643,28 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       // 0.14: the DM (or the caster's player) decides not to apply a failed save's condition.
       const roll = get(room.rolls, command.rollId)
       if (!roll.offer) throw new Invalid('ผลทอยนี้ไม่มี Condition ให้ใส่')
-      if (member.role !== 'dm') owns(member, get(room.actors, roll.offer.sourceId))
+      if (member.role !== 'dm') {
+        if (roll.offer.dmOnly) throw new Forbidden('DM เป็นคนตัดสินผลนี้')
+        owns(member, get(room.actors, roll.offer.sourceId))
+      }
       roll.offer.dismissed = true
+      return {}
+    }
+    case 'applyOffer': {
+      // A roll's condition button (a failed save's condition, Hide's Invisible). Hide's is the DM's call only (0.31 QA).
+      const roll = get(room.rolls, command.rollId)
+      const offer = roll.offer
+      if (!offer || offer.dismissed || roll.undone) throw new Invalid('ผลทอยนี้ไม่มี Condition ให้ใส่')
+      if (member.role !== 'dm') {
+        if (offer.dmOnly) throw new Forbidden('DM เป็นคนตัดสินผลนี้')
+        owns(member, get(room.actors, offer.sourceId))
+      }
+      const target = get(room.actors, offer.targetId)
+      if (offer.concentration) concentrate(get(room.actors, offer.sourceId), offer.label)
+      target.effects = [...(target.effects ?? []).filter(effect => !(effect.condition === offer.condition && effect.sourceId === offer.sourceId)),
+        { id: id(), condition: offer.condition, sourceId: offer.sourceId, sourceLabel: offer.label, ...(offer.concentration ? { concentration: true } : {}) }]
+      offer.dismissed = true
+      addLog(room, { kind: 'combat', sceneId: sceneOf(room, target.id), text: target.name + ' ได้ ' + offer.condition + ' จาก ' + offer.label })
       return {}
     }
     case 'dmNotes': {
