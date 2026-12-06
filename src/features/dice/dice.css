@@ -325,3 +325,5 @@
   /* The menu fills the bar, not the viewport, so safe-area insets don't push it past the edge. */
   .dice-bar.open .dice-menu, .dice-bar.open .dice-row { width: 100%; box-sizing: border-box; }
 }
+/* 0.31 QA: in a fight on a phone the turn banner owns the top; the dice menu stays below it and scrolls. */
+@media (max-width: 640px) { .table.in-combat .dice-menu { max-height: min(50vh, calc(100vh - 500px)); min-height: 200px; } }
