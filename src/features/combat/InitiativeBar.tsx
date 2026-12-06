@@ -35,6 +35,19 @@ export function InitiativeBar({ scene, room, focus, send }: {
   useEffect(() => {
     list.current?.querySelector('[aria-current=step]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
   }, [fight.turn, fight.round])
+  // 0.31 (QA E): mark which ends can still scroll, so a coin cut by the edge fades out as "more this way".
+  useEffect(() => {
+    const el = list.current
+    if (!el) return
+    const mark = () => {
+      el.dataset.more = [el.scrollLeft > 1 ? 'start' : '', el.scrollLeft + el.clientWidth < el.scrollWidth - 1 ? 'end' : ''].filter(Boolean).join(' ')
+    }
+    mark()
+    el.addEventListener('scroll', mark, { passive: true })
+    const observer = new ResizeObserver(mark)
+    observer.observe(el)
+    return () => { el.removeEventListener('scroll', mark); observer.disconnect() }
+  }, [fight.order.length])
   useEffect(() => {
     if (fight.round === lastRound.current) return
     lastRound.current = fight.round
