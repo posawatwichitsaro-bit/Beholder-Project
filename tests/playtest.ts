@@ -190,7 +190,8 @@ const whoseTurn = async () => {
 const goblinPixel = { x: 500, y: 300 }
 async function playerTurn(page: Page, name: string) {
   // Step toward the goblins with the arrow keys, then attack from the goblin's token bar.
-  await page.locator(boardCanvas).click({ position: { x: 700, y: 600 } })
+  // 0.31: the Action Bar sits along the bottom; focus the board above it.
+  await page.locator(boardCanvas).click({ position: { x: 700, y: 460 } })
   await page.keyboard.press('ArrowRight')
   await page.waitForTimeout(400)
   await page.locator(boardCanvas).click({ position: goblinPixel })
