@@ -145,8 +145,10 @@
 @media (max-width: 640px) {
   /* Picking targets: the queue folds to its header so the board under it can be tapped. */
   .table:has(.aim-hud) .damage-queue .damage-queue-list { display: none; }
-  /* An open sheet keeps the lower part: the queue stops above it and scrolls. */
-  .table:has(.action-bar.sheet:not(.collapsed)) .damage-queue { max-height: calc(40% - 118px); }
+  /* An open sheet and the DM queue cannot both fit: the queue folds to its header (the count stays in
+     view, tuck the sheet to settle it) and the sheet stops below that header. */
+  .table:has(.action-bar.sheet:not(.collapsed)) .damage-queue .damage-queue-list { display: none; }
+  .table:has(.damage-queue) .action-bar.sheet:not(.collapsed) { max-height: min(60%, calc(100% - 300px)); }
   /* The dice menu, once opened, is what the player is using: it goes over the sheet (history tab included)… */
   .table:has(.dice-bar.open) .action-bar.sheet { z-index: 1; }
   /* …while aiming, the target HUD and its confirm button go over the dice menu. */
