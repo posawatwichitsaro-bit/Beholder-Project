@@ -174,3 +174,7 @@
      (close the dice menu and it is back as it was). */
   .table:has(.dice-bar.open) .action-bar.sheet { visibility: hidden; }
 }
+@media (max-width: 640px) {
+  /* The phone result card reads at the top and stops before an open sheet (40% of the screen down), scrolling if long. */
+  .table .action-result { max-height: max(120px, calc(40% - 120px)); overflow: auto; }
+}
