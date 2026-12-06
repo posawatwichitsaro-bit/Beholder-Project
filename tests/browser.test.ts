@@ -1992,6 +1992,53 @@ async function confirmImageScale(page: Page) {
   await dialog.waitFor({ state: 'detached' })
 }
 
+test('0.31: on a phone, lifting the finger from a long press keeps the token menu open and runs nothing', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.31 touch', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (body: Record<string, unknown>) => {
+    const response = await dm.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command({ type: 'scene', name: 'Touch', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command({ type: 'place', sceneId, kind: 'pc', x: 2, y: 3, sheet: { ...blankSheet(), name: 'Tess', attacks: [{ name: 'Shortsword', bonus: 5, damage: '1d6+3', notes: 'Light, Finesse' }] } })
+  await command({ type: 'place', sceneId, kind: 'monster', x: 3, y: 3, sheet: { ...blankSheet('monster'), name: 'Gob', hp: 50, maxHp: 50, ac: 10 } })
+  const tess = (await state()).actors.find(actor => actor.name === 'Tess')!
+  const gob = (await state()).actors.find(actor => actor.name === 'Gob')!
+  await command({ type: 'combat', sceneId, participants: [tess.id, gob.id] })
+  for (let i = 0; i < 3 && (await state()).scenes[0].combat!.order[(await state()).scenes[0].combat!.turn].actorId !== tess.id; i++) await command({ type: 'next', sceneId })
+  await dm.goto(base + '/room/' + room.id)
+  const canvas = dm.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  // The sheet tucks away so nothing but the board is under the finger.
+  const toggle = dm.locator('.action-bar-toggle[aria-expanded=true]')
+  if (await toggle.count()) await toggle.tap()
+  const sent: string[] = []
+  dm.on('request', request => { if (request.url().endsWith('/commands') && request.postDataJSON()?.type === 'useAction') sent.push(request.postDataJSON().actionId) })
+  const frame = (await canvas.boundingBox())!
+  const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
+  const zoom = Number(await canvas.getAttribute('data-zoom'))
+  const at = { x: frame.x + cx + 3.5 * 48 * zoom, y: frame.y + cy + 3.5 * 48 * zoom }
+  // A real long press: touch down, hold past the long-press time, lift at the same spot (no second tap).
+  const cdp = await dm.context().newCDPSession(dm)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] })
+  const menu = dm.locator('.context-popover')
+  await menu.getByRole('button', { name: /Shortsword · ● Attack/ }).waitFor()
+  await dm.waitForTimeout(150)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await dm.waitForTimeout(800)
+  assert.deepEqual(sent, [], 'lifting the finger ran a menu item')
+  assert.equal(await menu.count(), 1, 'the menu closed when the finger lifted')
+  // A deliberate tap on an item does run it.
+  await menu.getByRole('button', { name: /Shortsword · ● Attack/ }).tap()
+  await waitInPage(dm, async url => (await (await fetch(url)).json()).rolls.some((roll: { label: string }) => roll.label.includes('Shortsword')), path)
+  assert.deepEqual(sent.length, 1)
+})
+
 async function startTable(page: Page, name: string) {
   const field = page.getByLabel('ชื่อห้อง')
   const write = page.getByRole('button', exact('เขียนเรื่องใหม่'))
