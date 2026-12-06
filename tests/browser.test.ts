@@ -2762,7 +2762,9 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   const roomUrl = base + '/api/rooms/' + roomIdOf(dm.url())
   const fight = await (await dm.request.get(roomUrl)).json()
   const acting = fight.scenes[0].combat.order[0].actorId
-  const target = fight.scenes[0].tokens.find((token: { actorId: string }) => token.actorId !== acting)
+  // The other side from whoever won initiative (a PC attacks a monster, a monster a PC): the token menu lists attacks for foes.
+  const kindOf = (id: string) => fight.actors.find((actor: { id: string; kind: string }) => actor.id === id).kind === 'monster'
+  const target = fight.scenes[0].tokens.find((token: { actorId: string }) => token.actorId !== acting && kindOf(token.actorId) !== kindOf(acting))
   const targetHP = fight.actors.find((actor: { id: string }) => actor.id === target.actorId).hp
   await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 } })
   assert.equal(await combat.getByRole('combobox').first().inputValue(), target.actorId)
