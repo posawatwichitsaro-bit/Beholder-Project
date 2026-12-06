@@ -161,3 +161,20 @@
   position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px);
   padding: 8px 12px; border: 1px solid #9c7744; border-radius: 12px; background: var(--bh-wood-dark, #3a2614); color: #fbefd8; box-shadow: 0 6px 20px #0008;
 }
+
+/* ---------- 0.31 QA round 2 ---------- */
+@media (min-width: 641px) {
+  /* The result card stands above the bar (its height comes from the bar itself), so the bar's toggle stays free. */
+  .table .action-result { bottom: calc(150px + var(--ab-height, 0px) + 8px); max-height: calc(100% - 150px - var(--ab-height, 0px) - 80px); overflow: auto; }
+  /* With the DM queue on the right, the card moves left of it, like the bar. */
+  .table:has(.damage-queue) .action-result { right: var(--ab-queue-space); }
+}
+@media (max-width: 640px) {
+  /* The dice menu and the sheet both want the lower half: while the dice menu is open the sheet steps away
+     (close the dice menu and it is back as it was). */
+  .table:has(.dice-bar.open) .action-bar.sheet { visibility: hidden; }
+}
+@media (max-width: 640px) {
+  /* The phone result card reads at the top and stops before an open sheet (40% of the screen down), scrolling if long. */
+  .table .action-result { max-height: max(120px, calc(40% - 120px)); overflow: auto; }
+}

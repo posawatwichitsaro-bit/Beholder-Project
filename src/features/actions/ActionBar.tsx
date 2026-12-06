@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ChevronDown, ChevronUp, Pencil, Plus, X } from 'lucide-react'
 import type { Actor, Scene } from '../../../shared/model.ts'
@@ -47,6 +47,18 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
   const [collapsed, setCollapsed] = useState(() => readPref('collapsed', phone))
   const [picking, setPicking] = useState<{ def: BarAction; mode?: RollMode }>()
   const [editing, setEditing] = useState<CustomAction | 'new'>()
+  // 0.31 QA: tell the table how tall the bar stands, so the result card floats above it, never over its buttons.
+  const section = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const element = section.current
+    const table = element?.closest<HTMLElement>('.table')
+    if (!element || !table || phone) return
+    const measure = () => table.style.setProperty('--ab-height', element.offsetHeight + 'px')
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => { observer.disconnect(); table.style.removeProperty('--ab-height') }
+  }, [phone])
   const toggle = () => setCollapsed(value => { writePref('collapsed', !value); return !value })
   const { header } = model
   const customs = actor.customActions ?? []
@@ -106,7 +118,7 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
   }
 
   const option = picking?.def.options?.[0]
-  return <><section className={'action-bar' + (phone ? ' sheet' : '') + (collapsed ? ' collapsed' : '')} aria-label={'Action Bar ของ ' + actor.name}
+  return <><section ref={section} className={'action-bar' + (phone ? ' sheet' : '') + (collapsed ? ' collapsed' : '')} aria-label={'Action Bar ของ ' + actor.name}
     style={{ '--ab-groups': model.groups.length } as CSSProperties}>
     <header className="action-bar-top">
       <b className="action-bar-who">{actor.name}{header.myTurn && <span className="ab-turn"> · เทิร์นนี้</span>}</b>

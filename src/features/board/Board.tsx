@@ -123,6 +123,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const [panning, setPanning] = useState(false)
   const [menu, setMenu] = useState<{ pixel: Point; cell: Point; token?: Token; object?: SceneObject; door?: Wall }>()
   const menuRef = useRef<HTMLDivElement>(null)
+  // 0.31 QA: a press must start on the menu before a menu item runs. Lifting the finger from the long press
+  // that opened it makes the browser send a click to whatever item is now under it; that click is dropped.
+  const menuArmed = useRef(false)
   const gesture = useRef<Gesture | null>(null)
   const pointers = useRef(new Map<number, Point>())
   const mouse = useRef<Point>(undefined)
@@ -338,6 +341,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [menu, size])
   useEffect(() => {
+    menuArmed.current = false
     if (!menu) return
     const dismiss = (event: globalThis.PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) setMenu(undefined)
@@ -1032,6 +1036,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     {dm && command && visionOpen && <VisionToolbar scene={scene} members={room.members} tool={visionTool} setTool={setVisionTool} selectedWalls={wallSel.length}
       viewAs={viewAs} setViewAs={setViewAs} command={command} />}
     {menu && <div className="context-popover" ref={menuRef} aria-label="คำสั่งตามตำแหน่ง" role="group"
+      onPointerDownCapture={() => { menuArmed.current = true }}
+      // detail 0 is a keyboard press (Enter / Space), which never comes from a finger lifting.
+      onClickCapture={event => { if (event.detail !== 0 && !menuArmed.current) { event.preventDefault(); event.stopPropagation() } }}
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeMenu() } }}>
       <strong>{menu.door ? 'ประตู' : menu.token ? creature(menu.token)?.name ?? 'Token' : menu.object?.name ?? 'กระดาน'}</strong>
       {boardActions.map(action => <button key={action.label} disabled={action.disabled} onClick={() => {
