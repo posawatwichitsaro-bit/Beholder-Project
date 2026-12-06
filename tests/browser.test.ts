@@ -2005,8 +2005,9 @@ test('0.31: on a phone, lifting the finger from a long press keeps the token men
   }
   await command({ type: 'scene', name: 'Touch', cell: 48, originX: 0, originY: 0 })
   const sceneId = (await state()).scenes[0].id
-  await command({ type: 'place', sceneId, kind: 'pc', x: 2, y: 3, sheet: { ...blankSheet(), name: 'Tess', attacks: [{ name: 'Shortsword', bonus: 5, damage: '1d6+3', notes: 'Light, Finesse' }] } })
-  await command({ type: 'place', sceneId, kind: 'monster', x: 3, y: 3, sheet: { ...blankSheet('monster'), name: 'Gob', hp: 50, maxHp: 50, ac: 10 } })
+  // Low on the screen: the menu opening at the finger is pushed up, so one of its items ends up under the finger.
+  await command({ type: 'place', sceneId, kind: 'pc', x: 2, y: 11, sheet: { ...blankSheet(), name: 'Tess', attacks: [{ name: 'Shortsword', bonus: 5, damage: '1d6+3', notes: 'Light, Finesse' }] } })
+  await command({ type: 'place', sceneId, kind: 'monster', x: 3, y: 11, sheet: { ...blankSheet('monster'), name: 'Gob', hp: 50, maxHp: 50, ac: 10 } })
   const tess = (await state()).actors.find(actor => actor.name === 'Tess')!
   const gob = (await state()).actors.find(actor => actor.name === 'Gob')!
   await command({ type: 'combat', sceneId, participants: [tess.id, gob.id] })
@@ -2022,13 +2023,15 @@ test('0.31: on a phone, lifting the finger from a long press keeps the token men
   const frame = (await canvas.boundingBox())!
   const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
   const zoom = Number(await canvas.getAttribute('data-zoom'))
-  const at = { x: frame.x + cx + 3.5 * 48 * zoom, y: frame.y + cy + 3.5 * 48 * zoom }
+  const at = { x: frame.x + cx + 3.5 * 48 * zoom, y: frame.y + cy + 11.5 * 48 * zoom }
   // A real long press: touch down, hold past the long-press time, lift at the same spot (no second tap).
   const cdp = await dm.context().newCDPSession(dm)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] })
   const menu = dm.locator('.context-popover')
   await menu.getByRole('button', { name: /Shortsword · ● Attack/ }).waitFor()
   await dm.waitForTimeout(150)
+  const under = await dm.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.context-popover button')?.textContent ?? '', at)
+  assert.ok(under, 'no menu item under the finger: the check would prove nothing')
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await dm.waitForTimeout(800)
   assert.deepEqual(sent, [], 'lifting the finger ran a menu item')
