@@ -2,7 +2,7 @@ import { abilities, damageKinds } from '../../shared/model.ts'
 import type { Ability, Actor, DamageKind, KnownSpell, Token } from '../../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../../shared/area.ts'
 import type { Area } from '../../shared/area.ts'
-import { d20, die, heal, Invalid, parseDice, rollDice } from '../rules.ts'
+import { d20, heal, Invalid, parseDice, rollDice } from '../rules.ts'
 import { center } from '../cover.ts'
 import { bonusForCheck } from '../../shared/characterStats.ts'
 import { formatSlots, parseSlots } from '../../shared/conditions.ts'
@@ -18,8 +18,7 @@ import type { TurnUse } from '../../shared/economy.ts'
 import { freshUse } from '../../shared/economy.ts'
 import { serverSpell } from '../spellCatalog.ts'
 import { scaledDice } from '../../shared/spells.ts'
-import { bardicDie, featureResource, levelIn, rageDamage } from '../../shared/classFeatures.ts'
-import { Conflict, id, text, number, record, get, modifier, damageKind, sceneOf, addLog, breakConcentration, unhandled } from '../commandKit.ts'
+import { Conflict, id, text, number, record, get, modifier, damageKind, sceneOf, addLog, unhandled } from '../commandKit.ts'
 import type { CommandContext } from '../commands.ts'
 
 /** Spend one spell slot of `level` (1–9) for a cast; 0 or none means a cantrip or a free cast. */
@@ -231,47 +230,6 @@ export function spellCommand(ctx: CommandContext): unknown {
         }, { ...context, applied: false, damageKind: roll.cast.damageKind })
       }
       return saveReceipt
-    }
-    case 'classFeature': {
-      // Rage, Second Wind and Bardic Inspiration (0.13): spend the use and the Bonus Action, then do what the class table says.
-      const creature = actor()
-      owns(member, creature)
-      const feature = command.feature as keyof typeof featureResource
-      if (!Object.hasOwn(featureResource, feature)) throw new Invalid('เลือกความสามารถของคลาส')
-      const resource = creature.resources?.find(entry => entry.name === featureResource[feature])
-      if (!resource || resource.used >= resource.max) throw new Invalid('ไม่มี ' + featureResource[feature] + ' เหลือ')
-      const friend = feature === 'bardicInspiration' ? get(room.actors, command.targetId) : undefined
-      if (friend && friend.id === creature.id) throw new Invalid('Bardic Inspiration ให้คนอื่นเท่านั้น')
-      resource.used++
-      const fight = room.scenes.find(item => item.combat?.order.some(entry => entry.actorId === creature.id))
-      if (fight?.combat) {
-        const use: TurnUse = { ...freshUse(), ...fight.combat.uses?.[creature.id] }
-        use.bonus++
-        fight.combat.uses = { ...fight.combat.uses, [creature.id]: use }
-      }
-      const sceneId = sceneOf(room, creature.id)
-      if (feature === 'rage') {
-        // Raging can't keep Concentration; it lasts 10 rounds here (the DM ends it early if the rage stops).
-        if (creature.effects?.some(effect => effect.condition === 'Concentration')) breakConcentration(room, creature, 'เข้าสู่ Rage')
-        creature.effects = [...(creature.effects ?? []).filter(effect => effect.condition !== 'Raging'),
-          { id: id(), condition: 'Raging', sourceId: creature.id, sourceLabel: 'Rage +' + rageDamage(levelIn(creature, 'Barbarian')), ends: { at: 'end', actorId: creature.id, turns: 10 } }]
-        addLog(room, { kind: 'combat', sceneId, text: creature.name + ' เข้าสู่ Rage · ต้านทาน Bludgeoning, Piercing, Slashing · ความเสียหาย +' + rageDamage(levelIn(creature, 'Barbarian')) })
-        return {}
-      }
-      if (feature === 'secondWind') {
-        const level = levelIn(creature, 'Fighter')
-        const face = die(10)
-        const before = creature.hp
-        heal(creature, face + level)
-        addLog(room, { kind: 'hp', sceneId, text: creature.name + ' ใช้ Second Wind ฟื้น ' + (creature.hp - before) + ' HP' })
-        return saveRoll('Second Wind · ' + creature.name, { formula: '1d10+' + level, faces: [face], modifier: level, total: face + level })
-      }
-      const sides = bardicDie(levelIn(creature, 'Bard'))
-      const target = friend as Actor
-      target.effects = [...(target.effects ?? []).filter(effect => effect.condition !== 'Inspired'),
-        { id: id(), condition: 'Inspired', sourceId: creature.id, sourceLabel: 'Bardic Inspiration d' + sides }]
-      addLog(room, { kind: 'combat', sceneId, text: creature.name + ' ให้ Bardic Inspiration d' + sides + ' แก่ ' + target.name })
-      return {}
     }
   }
   return unhandled

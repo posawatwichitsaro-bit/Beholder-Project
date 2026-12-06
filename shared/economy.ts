@@ -1,4 +1,4 @@
-import type { Sheet } from './model.ts'
+import type { Combat, Sheet } from './model.ts'
 
 /**
  * Action economy for one creature in a fight (0.12): a helper that counts and
@@ -66,4 +66,21 @@ export function reachOf(sheet: Pick<Sheet, 'attacks' | 'monsterReference'>) {
 /** Squares between two tokens' edges (0 = touching or overlapping). */
 export function gapBetween(a: { x: number; y: number }, aSize: number, b: { x: number; y: number }, bSize: number) {
   return Math.max(0, b.x - (a.x + aSize), a.x - (b.x + bSize), b.y - (a.y + aSize), a.y - (b.y + bSize))
+}
+
+/**
+ * 0.31: the one place a fight counts what a creature spends (every action, old command or new, comes here).
+ * 'attack' is one swing of the Attack action; off the creature's turn a swing or a spell is its Reaction
+ * (an Opportunity Attack, say). A plain Action off-turn (Dodge, Help) still counts as an Action. Counts only.
+ */
+export function chargeUse(combat: Combat | undefined, actorId: string, cost: 'action' | 'attack' | 'bonus' | 'reaction' | 'free', spell = false, change?: (use: TurnUse) => void) {
+  if (!combat?.order.some(entry => entry.actorId === actorId)) return
+  const use: TurnUse = { ...freshUse(), ...combat.uses?.[actorId] }
+  const onTurn = combat.order[combat.turn]?.actorId === actorId
+  if (cost === 'bonus') use.bonus++
+  else if (cost === 'reaction' || (!onTurn && (cost === 'attack' || spell))) use.reaction = true
+  else if (cost === 'attack') use.weaponAttacks++
+  else if (cost === 'action') { if (spell) use.spellActions++; else use.manualActions++ }
+  change?.(use)
+  combat.uses = { ...combat.uses, [actorId]: use }
 }

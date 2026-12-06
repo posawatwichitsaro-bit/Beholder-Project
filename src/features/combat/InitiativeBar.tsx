@@ -1,5 +1,6 @@
 import { shownHp, useHpHold } from '../../state/pacing.ts'
-import { feetMoved, speedNow } from '../../../shared/movement.ts'
+import { feetMoved } from '../../../shared/movement.ts'
+import { speedAllowance } from '../../../shared/actions.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ChevronLeft, ChevronRight, Star } from 'lucide-react'
@@ -49,7 +50,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
   useHpHold(state => state.tick)
   const playing = fight.order[fight.turn]?.actorId
   const playingSheet = dm ? room.actors.find(actor => actor.id === playing) : undefined
-  const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedNow(playingSheet, room.settings?.encumbrance !== false) } : undefined
+  const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedAllowance(playingSheet, fight, room.settings?.encumbrance !== false) } : undefined
 
   return <>
     <div className="combat-vignette" aria-hidden="true" />

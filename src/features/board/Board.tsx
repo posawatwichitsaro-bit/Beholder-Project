@@ -41,7 +41,8 @@ import type { VisionTool, WallGrab } from './visionTools.ts'
 import { playerView, visionOf } from '../../../shared/vision.ts'
 import type { Wall } from '../../../shared/vision.ts'
 import { Eye as EyeIcon } from 'lucide-react'
-import { feetMoved, moveCost, speedNow, speedReasons } from '../../../shared/movement.ts'
+import { feetMoved, moveCost, speedReasons } from '../../../shared/movement.ts'
+import { speedAllowance } from '../../../shared/actions.ts'
 import { parseConditions, srdConditions } from '../../../shared/conditions.ts'
 import { TurnChips } from '../combat/TurnChips.tsx'
 import type { ObjectLook, PixiBoard, TokenLook } from './pixiBoard.ts'
@@ -827,7 +828,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     const sheet = token && room.actors.find(actor => actor.id === token.actorId)
     if (!token || !sheet || scene.combat?.order[scene.combat.turn]?.actorId !== token.actorId) return undefined
     const used = feetMoved(scene, token.actorId) + extra
-    return { used, speed: speedNow(sheet, encumbrance), reasons: speedReasons(sheet, encumbrance) }
+    return { used, speed: speedAllowance(sheet, scene.combat, encumbrance), reasons: speedReasons(sheet, encumbrance) }
   }
   const barBudget = budget(selectedToken)
   const dragging = draft && draft.tokenIds.length === 1 ? scene.tokens.find(token => token.id === draft.tokenIds[0]) : undefined

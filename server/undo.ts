@@ -40,7 +40,7 @@ export const undoLabels: Record<string, string> = {
   walls: 'การแก้ผนัง', doorSettings: 'การตั้งประตู', door: 'การเปิดปิดประตู', lights: 'การแก้แหล่งแสง', darkness: 'การระบายความมืด', terrain: 'การระบาย Difficult Terrain',
   visionSettings: 'การตั้งค่าการมองเห็น', actorVision: 'การตั้งค่าการมองเห็น', lightItem: 'การจุดแสง', settings: 'การตั้งค่าห้อง', scene: 'การแก้ฉาก',
   combat: 'การเริ่มต่อสู้', end: 'การจบการต่อสู้', next: 'การไปเทิร์นถัดไป', endTurn: 'การจบเทิร์น', previousTurn: 'การย้อนเทิร์น', tie: 'การสลับลำดับ',
-  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack', rider: 'ผลเสริม', weaponMastery: 'Weapon Mastery',
+  template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack', useAction: 'การใช้ Action', customAction: 'การแก้ Custom Action', rider: 'ผลเสริม', weaponMastery: 'Weapon Mastery',
   unarmed: 'Grapple หรือ Shove', dodge: 'Dodge', help: 'Help', moveMark: 'การย้าย Hunter’s Mark',
   encounter: 'การแก้ Encounter', placeEncounter: 'การวาง Encounter', shop: 'การแก้ร้านค้า', buy: 'การซื้อของ', coins: 'การแก้ถุงเงิน',
   worldMap: 'การแก้แผนที่โลก', pin: 'การแก้หมุด', partyMarker: 'การย้ายตำแหน่งปาร์ตี้'
@@ -134,7 +134,7 @@ export function beforeCommand(room: Room): Before {
  * After a command: keep what it changed as this member's newest undo step.
  * Moving the table to another scene or starting a new round of a fight clears everyone's steps.
  */
-export function afterCommand(room: Room, member: Member, type: string, before: Before, alsoOwn: string[] = []) {
+export function afterCommand(room: Room, member: Member, type: string, before: Before, alsoOwn: string[] = [], rollId?: string) {
   const roundUp = room.scenes.some(scene => scene.combat && (before.rounds.get(scene.id) ?? scene.combat.round) < scene.combat.round)
   if (room.activeSceneId !== before.active || roundUp) {
     delete room.undoSteps
@@ -169,7 +169,17 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
   const turnUnit = changed.find(unit => /^scene:[^:]+:combat$/.test(unit.key))
   const ended = turnUnit && (turnUnit.before as Order | undefined)?.order?.[(turnUnit.before as Order).turn]?.actorId
   const step: UndoStep = { at: Date.now(), label: undoLabels[type] ?? 'การกระทำ', units: changed, ...(member.role === 'dm' && rollIds.length ? { rollIds } : {}),
-    ...(ended ? { ended } : {}) }
+    ...(ended ? { ended } : {}), ...(rollIds.length ? { madeRolls: rollIds } : {}) }
+  // 0.31: a rider or Weapon Mastery taken on this member's newest action's attack is part of that action (one undo).
+  const last = room.undoSteps?.[member.id]?.at(-1)
+  if ((type === 'rider' || type === 'weaponMastery') && rollId && last?.madeRolls?.includes(rollId)) {
+    const merged = new Map(last.units.map(unit => [unit.key, unit]))
+    for (const unit of changed) merged.set(unit.key, { ...unit, before: merged.has(unit.key) ? merged.get(unit.key)!.before : unit.before })
+    const ids = [...new Set([...(last.rollIds ?? []), ...(step.rollIds ?? [])])]
+    const joined: UndoStep = { ...last, units: [...merged.values()], ...(ids.length ? { rollIds: ids } : {}), madeRolls: [...last.madeRolls, ...rollIds] }
+    room.undoSteps = { ...room.undoSteps, [member.id]: [...room.undoSteps![member.id].slice(0, -1), joined] }
+    return
+  }
   room.undoSteps = { ...room.undoSteps, [member.id]: [...(room.undoSteps?.[member.id] ?? []), step].slice(-undoDepth) }
 }
 

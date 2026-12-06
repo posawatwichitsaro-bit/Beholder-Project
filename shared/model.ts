@@ -218,7 +218,9 @@ export type XpAward = { total: number; actorIds: string[]; at: number }
 /** One undo step: the units a command changed, with their old value and the fingerprint the command left (server/undo.ts). */
 export type UndoStep = { at: number; label: string; units: { key: string; before: unknown; after: number }[]; rollIds?: string[]
   /** 0.27: when the step moved a fight's turn on, the creature whose turn it ended (kept for undo and redo alike). */
-  ended?: string }
+  ended?: string
+  /** 0.31: rolls this step made, so a rider or Weapon Mastery taken on one joins the same step (one undo per action). */
+  madeRolls?: string[] }
 export type Scene = {
   /** XP from the last fight, until the DM shares it out or skips it. */
   xpAward?: XpAward
