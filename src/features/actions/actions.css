@@ -154,3 +154,8 @@
 }
 /* No target: the DM rules on it; said as a line of its own, not a faint footnote. */
 .action-result-judge { padding: 3px 8px; border-radius: 8px; border: 1px dashed var(--bh-ink-muted); color: var(--bh-ink); font-size: var(--bh-text-sm); }
+/* 0.31 QA: the option choice for an action picked from the token menu (above the bar, below dialogs). */
+.table .ab-options-float {
+  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px);
+  padding: 8px 12px; border: 1px solid #9c7744; border-radius: 12px; background: var(--bh-wood-dark, #3a2614); color: #fbefd8; box-shadow: 0 6px 20px #0008;
+}

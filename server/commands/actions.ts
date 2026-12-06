@@ -130,7 +130,10 @@ export function actionCommand(ctx: CommandContext): unknown {
       // Stealth DC 15: a success offers Invisible for the DM to confirm on the card.
       const result = check(creature, 'Stealth', 'DEX', 'Hide · Stealth', 15)
       const roll = room.rolls[room.rolls.length - 1]
-      if (result.passed) roll.offer = { condition: 'Invisible', targetId: creature.id, sourceId: creature.id, label: 'Hide' }
+      // On the DM's queue (scene and target set): only the DM confirms it.
+      roll.sceneId = sceneOf(room, creature.id) ?? roll.sceneId
+      roll.targetId = creature.id
+      if (result.passed) roll.offer = { condition: 'Invisible', targetId: creature.id, sourceId: creature.id, label: 'Hide', dmOnly: true }
       receipt = result.receipt
     } else if (kind === 'basic') {
       // Search, Study, Influence, Utilize: an ability check with the skill picked (Utilize may skip the roll).
