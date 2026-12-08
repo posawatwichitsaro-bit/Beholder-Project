@@ -84,7 +84,8 @@ export function ActionOptions({ def, actor, fighting, spells, initial, confirm, 
     <button type="button" key={key} role="radio" aria-checked={pressed} className={'ab-choice' + (extra.warn ? ' bh-warn' : '')}
       disabled={extra.disabled} title={extra.warn} onClick={pick}>{extra.warn && <span aria-hidden="true">⚠ </span>}{label}</button>
 
-  const goLabel = area ? 'วางพื้นที่' : needsTarget(def) ? 'เลือกเป้า' : 'ใช้ ' + def.name
+  // From the token menu the target is already the token.
+  const goLabel = area ? 'วางพื้นที่' : needsTarget(def) && !floating ? 'เลือกเป้า' : 'ใช้ ' + def.name
   const cost = def.cost.map(item => costMarks[item].glyph + ' ' + costMarks[item].label).join(' + ') || 'ฟรี'
   return <section className={'ab-panel' + (floating ? ' ab-panel-float' : '')} role="group" aria-label={'ตัวเลือก ' + def.name} onKeyDown={keys}>
     <p className="ab-panel-title"><b>{def.name}</b><span>{cost}</span>{preview && <span className="ab-panel-preview">{preview}</span>}</p>
