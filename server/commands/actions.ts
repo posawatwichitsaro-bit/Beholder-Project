@@ -272,12 +272,10 @@ export function actionCommand(ctx: CommandContext): unknown {
         const friend = targets[0]
         const cure = options.mode === 'cure'
         const amount = cure ? 5 : number(options.amount ?? 1, 1, 200)
-        if (cure && !friend) throw new Invalid('เลือกเป้าที่จะถอน Poisoned')
-        if (cure && !hasCondition(friend, 'Poisoned')) throw new Invalid(friend.name + ' ไม่ได้ติด Poisoned')
+        // The owner's rule (8 Dec): spend any amount from the pool at any time; only a picked target is healed or cured.
         spend(creature, layOnHandsName, amount)
         charge()
-        // No target picked (QA 0.32): the pool is spent and the DM decides who it went to; HP is not touched.
-        if (!friend) return saveRoll('Lay On Hands · ' + amount + ' HP (ไม่เลือกเป้า · DM ตัดสิน)', { formula: String(amount), faces: [], modifier: amount, total: amount }, { sourceId: creature.id })
+        if (!friend) return saveRoll('Lay On Hands · ใช้ ' + amount + ' แต้ม (ไม่เลือกเป้า)', { formula: String(amount), faces: [], modifier: amount, total: amount }, { sourceId: creature.id })
         const sceneId = sceneOf(room, friend.id)
         if (cure) {
           clear(friend, 'Poisoned')

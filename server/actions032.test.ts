@@ -194,7 +194,6 @@ test('0.32 Paladin and Fighter: Lay On Hands heals from the pool or cures Poison
   assert.deepEqual(lay.options?.[0], { key: 'amount', min: 1, max: 15 })
   use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { amount: 7 } })
   assert.deepEqual([friend.hp, paladin.resources[0].used], [17, 7])
-  assert.throws(() => use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { mode: 'cure' } }), /Poisoned/)
   friend.conditions = 'Poisoned'
   use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { mode: 'cure' } })
   assert.equal(friend.conditions, '')
@@ -314,7 +313,8 @@ test('QA 0.32: healing with no target from the bar is rolled for the DM; picking
   paladin.hp = 10
   use('monk', { actionId: 'feature:layOnHands', options: { amount: 4 } })
   assert.deepEqual([paladin.hp, paladin.resources[0].used], [10, 4])
-  assert.throws(() => use('monk', { actionId: 'feature:layOnHands', options: { mode: 'cure' } }), /เลือกเป้า/)
+  use('monk', { actionId: 'feature:layOnHands', options: { mode: 'cure' } })
+  assert.deepEqual([paladin.hp, paladin.resources[0].used], [10, 9], 'the owner may spend the pool with no target at any time')
   const mend = (run(mira, { type: 'customAction', actorId: 'monk', action: { name: 'Mend', cost: 'action', heal: '5', target: 'ally' } }) as { actionId: string }).actionId
   use('monk', { actionId: mend })
   assert.equal(paladin.hp, 10)
