@@ -119,7 +119,7 @@ function OptionPicker({ aim, answer, cancel }: { aim: Aim; answer: (options: Use
     <span>{aim.def.name}:</span>
     {option.key === 'shove'
       ? option.choices.map((choice, index) => <button type="button" key={choice} ref={index === 0 ? first : undefined} onClick={() => answer({ shove: choice })}>{choice === 'prone' ? 'ล้ม (Prone)' : 'ผลัก 5 ฟุต'}</button>)
-      : option.choices.map((choice, index) => <button type="button" key={choice} ref={index === 0 ? first : undefined} onClick={() => answer({ skill: choice })}>{choice}</button>)}
+      : option.key === 'skill' && option.choices.map((choice, index) => <button type="button" key={choice} ref={index === 0 ? first : undefined} onClick={() => answer({ skill: choice })}>{choice}</button>)}
     {option.key === 'skill' && aim.def.id === 'basic:utilize' && <button type="button" onClick={() => answer({})}>ไม่ทอย</button>}
     <button type="button" aria-label="ยกเลิก" onClick={cancel}><X size={14} aria-hidden="true" /></button>
   </section>

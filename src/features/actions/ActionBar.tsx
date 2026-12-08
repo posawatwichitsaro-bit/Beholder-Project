@@ -141,7 +141,7 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
       <span>{picking.def.name}:</span>
       {option.key === 'shove'
         ? option.choices.map(choice => <button type="button" key={choice} onClick={() => go(picking.def, { shove: choice, ...(picking.mode ? { rollMode: picking.mode } : {}) })}>{choice === 'prone' ? 'ล้ม (Prone)' : 'ผลัก 5 ฟุต'}</button>)
-        : option.choices.map(choice => <button type="button" key={choice} onClick={() => go(picking.def, { skill: choice, ...(picking.mode ? { rollMode: picking.mode } : {}) })}>{choice}</button>)}
+        : option.key === 'skill' && option.choices.map(choice => <button type="button" key={choice} onClick={() => go(picking.def, { skill: choice, ...(picking.mode ? { rollMode: picking.mode } : {}) })}>{choice}</button>)}
       {option.key === 'skill' && picking.def.id === 'basic:utilize' && <button type="button" onClick={() => go(picking.def, {})}>ไม่ทอย</button>}
       <button type="button" aria-label="ยกเลิก" onClick={() => setPicking(undefined)}><X size={14} aria-hidden="true" /></button>
     </div>}

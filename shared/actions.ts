@@ -13,6 +13,11 @@ import { hasCondition, incapacitating } from './effects.ts'
 import { parseSlots } from './conditions.ts'
 import { feetMoved, speedNow } from './movement.ts'
 import type { RollMode } from './advantage.ts'
+import type { AreaKind } from './area.ts'
+import { spellActions } from './spellActions.ts'
+import type { SpellLookup } from './spellActions.ts'
+import { classActions, situationalActions, steadyAimCondition } from './classActions.ts'
+import { monsterActions } from './monsterActions.ts'
 
 /**
  * 0.31 Action model (Context/RELEASE_0.31_PLAN.md section 2): every button a creature can press, built from its
@@ -32,7 +37,26 @@ export type ActionStep =
   | { kind: 'effect'; condition: string; on: 'self' | 'target' }
   | { kind: 'note'; text: string }
   | { kind: 'open'; panel: 'spells' }
-export type ActionOption = { key: 'shove'; choices: ('prone' | 'push')[] } | { key: 'skill'; choices: Skill[] }
+/** 0.32: one spell slot the caster could spend (the picker lists every one; `left` 0 still shows, with a warning). */
+export type SlotChoice = { level: number; pact: boolean; left: number; max: number }
+export type ActionOption =
+  | { key: 'shove'; choices: ('prone' | 'push')[] }
+  | { key: 'skill'; choices: Skill[] }
+  /** 0.32 spells: the slot to cast with (upcast). Default = the lowest with a slot left. Sent as options.slotLevel + options.pact. */
+  | { key: 'slot'; choices: SlotChoice[] }
+  /** 0.32 Lay On Hands: how many HP from the pool. Sent as options.amount. */
+  | { key: 'amount'; min: number; max: number }
+  /** 0.32 Patient Defense / Step of the Wind (free or with Focus), Lay On Hands (heal or cure). Sent as options.mode. */
+  | { key: 'mode'; choices: { id: string; label: string; focus?: number }[] }
+/** 0.32: what the bar needs to show and cast a spell. */
+export type SpellInfo = {
+  id: string; level: number; castingTime: string; range: string; duration: string
+  concentration: boolean; ritual: boolean; description: string; higherLevels?: string
+  /** Area spells: the template the board draws (shared/area.ts); the cast sends `area` instead of targets. */
+  area?: { kind: AreaKind; squares: number; label: string }
+  /** Darts, rays or beams: base count at the spell's own level, plus perSlot for each slot above (see beamsAt). */
+  beams?: { base: number; perSlot: number }
+}
 export type ActionDef = {
   id: string; name: string; label?: string; source: ActionSource
   cost: ActionCost[]; consumes: Consume[]
@@ -41,10 +65,23 @@ export type ActionDef = {
   steps: ActionStep[]
   mastery?: WeaponMastery
   options?: ActionOption[]
+  /** 0.32: targetIds may repeat — one entry per beam or strike (Magic Missile, Eldritch Blast, Flurry of Blows). */
+  repeatTargets?: boolean
+  spell?: SpellInfo
+  /** 0.32 monsters: the stat block's full text, and its use limit ("Recharge 5–6", "3/Day"), shown not tracked. */
+  text?: string; recharge?: string
 }
 export type ActionWarning = { code: 'cost' | 'resource' | 'slot' | 'range' | 'condition' | 'target' | 'turn'; text: string }
 export type ActionState = { actor: Actor; scene?: Scene; encumbrance?: boolean; actors?: Pick<Actor, 'id' | 'size'>[] }
-export type UseActionOptions = { rollMode?: RollMode; shove?: 'prone' | 'push'; skill?: Skill; cover?: 0 | 2 | 5; inspiration?: boolean }
+export type UseActionOptions = {
+  rollMode?: RollMode; shove?: 'prone' | 'push'; skill?: Skill; cover?: 0 | 2 | 5; inspiration?: boolean
+  /** 0.32 spells: the slot picked (omit for the default); ritual casts take no slot (not in a fight). */
+  slotLevel?: number; pact?: boolean; ritual?: boolean
+  /** 0.32: Lay On Hands HP; a 'mode' option's id. */
+  amount?: number; mode?: string
+}
+/** 0.32: what else the list needs: the spell catalog (spells), and the room's creatures (situational: who I grapple). */
+export type ActionContext = { spells?: SpellLookup; actors?: Actor[] }
 
 /** A creature's own action on its sheet (homebrew, or what the table has no button for yet). */
 export type CustomAction = {
@@ -139,8 +176,8 @@ export function customDef(actor: Pick<Sheet, 'spellAttack' | 'spellDC'>, custom:
   }
 }
 
-/** Every action this creature has right now, in Action Bar order (basic, weapons, features, custom). */
-export function actionsFor(actor: Actor): ActionDef[] {
+/** Every action this creature has right now, in Action Bar order (basic, weapons, spells, features, monster, situational, custom). */
+export function actionsFor(actor: Actor, context: ActionContext = {}): ActionDef[] {
   const weapons = actor.attacks ?? []
   const mainKind = weapons.find(attack => attack.bonus === actor.attack && attack.damage === actor.damage)?.damageKind
   const main: ActionDef = {
@@ -156,11 +193,14 @@ export function actionsFor(actor: Actor): ActionDef[] {
   return [
     ...basicActions(actor),
     main, ...weapons.map((weapon, index) => weaponAction(actor, weapon, index)), ...offHand,
-    ...featureActions(actor),
+    ...spellActions(actor, context.spells),
+    ...featureActions(actor), ...classActions(actor),
+    ...(actor.kind === 'monster' ? monsterActions(actor) : []),
+    ...situationalActions(actor, context.actors),
     ...(actor.customActions ?? []).map(custom => customDef(actor, custom))
   ]
 }
-export const findAction = (actor: Actor, actionId: string) => actionsFor(actor).find(action => action.id === actionId)
+export const findAction = (actor: Actor, actionId: string, context: ActionContext = {}) => actionsFor(actor, context).find(action => action.id === actionId)
 
 /** The Turn use this creature has in the scene's fight (fresh when none). */
 export function useOf(combat: Combat | undefined, actorId: string): TurnUse { return { ...freshUse(), ...combat?.uses?.[actorId] } }
@@ -199,6 +239,8 @@ export function actionWarnings(def: ActionDef, state: ActionState, targetIds: st
     if (consume.kind === 'resource') {
       const resource = actor.resources?.find(entry => entry.name === consume.name)
       if (!resource || resource.max - resource.used < consume.amount) warnings.push({ code: 'resource', text: '⚠ ' + consume.name + ' หมดแล้ว' })
+    } else if (def.spell) {
+      if (!slotsLeft(actor).some(slot => slot.level >= def.spell!.level)) warnings.push({ code: 'slot', text: '⚠ ไม่มีช่องเวทระดับ ' + def.spell.level + '+ เหลือ' })
     } else if (!slotsLeft(actor).some(slot => slot.level === consume.level && Boolean(slot.pact) === Boolean(consume.pact))) {
       warnings.push({ code: 'slot', text: '⚠ ไม่มีช่องเวทระดับ ' + consume.level + ' เหลือ' })
     }
@@ -216,6 +258,14 @@ export function actionWarnings(def: ActionDef, state: ActionState, targetIds: st
       }
     }
   }
+  // 0.32 class rules: Action Surge's extra Action can't be the Magic action; Steady Aim needs no movement; Reckless comes first.
+  if (fighting && myTurn && def.spell && def.cost.includes('action') && use.extraActions > 0 && actionCount(use, attacksPerAction(actor)).used >= 1) {
+    warnings.push({ code: 'cost', text: '⚠ Action จาก Action Surge ใช้ร่ายเวทไม่ได้' })
+  }
+  if (def.id === 'feature:actionSurge' && fighting && use.extraActions > 0) warnings.push({ code: 'turn', text: '⚠ ใช้ Action Surge แล้วในเทิร์นนี้' })
+  if (def.id === 'feature:steadyAim' && scene && feetMoved(scene, actor.id) > 0) warnings.push({ code: 'condition', text: '⚠ เดินแล้วในเทิร์นนี้' })
+  if (def.id === 'feature:steadyAim' && actor.effects?.some(effect => effect.condition === steadyAimCondition)) warnings.push({ code: 'condition', text: '⚠ ใช้ Steady Aim อยู่แล้ว' })
+  if (def.id === 'feature:reckless' && fighting && use.weaponAttacks > 0) warnings.push({ code: 'turn', text: '⚠ ต้องประกาศก่อนโจมตีครั้งแรกของเทิร์น' })
   if ((def.target === 'enemy' || def.target === 'ally' || def.target === 'creature') && targetIds.length > (def.maxTargets ?? 1)) {
     warnings.push({ code: 'target', text: '⚠ เลือกเป้าได้ ' + (def.maxTargets ?? 1) + ' ตัว' })
   }
@@ -248,7 +298,7 @@ export const groupLabels: Record<ActionSource, string> = {
 const groupOrder: ActionSource[] = ['weapon', 'basic', 'spell', 'feature', 'monster', 'item', 'situational', 'custom']
 
 /** Everything the Action Bar shows for one creature. */
-export function actionBar(actor: Actor, view: { scene?: Scene; encumbrance?: boolean }): ActionBarModel {
+export function actionBar(actor: Actor, view: { scene?: Scene; encumbrance?: boolean } & ActionContext): ActionBarModel {
   const combat = view.scene?.combat
   const fighting = inFight(combat, actor.id)
   const use = useOf(combat, actor.id)
@@ -266,7 +316,7 @@ export function actionBar(actor: Actor, view: { scene?: Scene; encumbrance?: boo
     disengaged: use.disengaged
   }
   const state = { actor, scene: view.scene, encumbrance: view.encumbrance }
-  const actions = actionsFor(actor).map(def => ({ ...def, warnings: actionWarnings(def, state) }))
+  const actions = actionsFor(actor, { spells: view.spells, actors: view.actors }).map(def => ({ ...def, warnings: actionWarnings(def, state) }))
   const groups = groupOrder.flatMap(source => {
     const list = actions.filter(def => def.source === source)
     return list.length ? [{ source, label: groupLabels[source], actions: list }] : []
