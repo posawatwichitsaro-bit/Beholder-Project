@@ -1,8 +1,8 @@
 import { abilities, damageKinds } from '../../shared/model.ts'
-import type { Ability, Actor, DamageKind, KnownSpell, Token } from '../../shared/model.ts'
+import type { Ability, Actor, DamageKind, KnownSpell, Scene, Token } from '../../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../../shared/area.ts'
 import type { Area } from '../../shared/area.ts'
-import { d20, heal, Invalid, parseDice, rollDice } from '../rules.ts'
+import { d20, die, heal, Invalid, parseDice, rollDice } from '../rules.ts'
 import { center } from '../cover.ts'
 import { bonusForCheck } from '../../shared/characterStats.ts'
 import { formatSlots, parseSlots } from '../../shared/conditions.ts'
@@ -14,8 +14,9 @@ import { isHuntersMark, markCondition, markedBy } from '../../shared/combatActio
 
 /** SRD spells that change AC while they last (0.20). */
 const acSpells: Record<string, number> = { 'Shield': 5, 'Shield of Faith': 2, 'Haste': 2 }
-import type { TurnUse } from '../../shared/economy.ts'
-import { freshUse } from '../../shared/economy.ts'
+import { chargeUse } from '../../shared/economy.ts'
+import type { Spell } from '../../shared/spells.ts'
+import { spellCost } from '../../shared/spellActions.ts'
 import { serverSpell } from '../spellCatalog.ts'
 import { scaledDice } from '../../shared/spells.ts'
 import { Conflict, id, text, number, record, get, modifier, damageKind, sceneOf, addLog, unhandled } from '../commandKit.ts'
@@ -89,110 +90,12 @@ export function spellCommand(ctx: CommandContext): unknown {
       const slotLevel = spell.level === 0 || ritual ? spell.level : number(command.slotLevel ?? spell.level, 1, 9)
       if (slotLevel < spell.level) throw new Invalid(spell.name + ' ต้องใช้ช่องเวทระดับ ' + spell.level + ' ขึ้นไป')
       const where = command.sceneId ? active() : undefined
-      const placed = (creature: Actor) => Boolean(where?.tokens.some(token => token.actorId === creature.id))
       // Targets: picked ones, or everyone in the drawn area (dead ones are left out).
-      let area: Area | undefined
-      let targets: Actor[]
-      if (command.area !== undefined) {
-        if (!where || !spell.area) throw new Invalid('เวทนี้ไม่ใช่เวทพื้นที่')
-        const input = record(command.area)
-        const point = (value: unknown) => { const item = record(value); return { x: number(item.x, -1000, 1000, .5), y: number(item.y, -1000, 1000, .5) } }
-        if (typeof input.kind !== 'string' || !Object.hasOwn(areaLabels, input.kind)) throw new Invalid('เลือกรูปทรงพื้นที่')
-        area = { kind: input.kind as Area['kind'], from: point(input.from), to: point(input.to) }
-        if (!validArea(area) || Math.hypot(area.from.x - area.to.x, area.from.y - area.to.y) > 200) throw new Invalid('ขนาดพื้นที่ไม่ถูกต้อง')
-        const outline = areaOutline(area)
-        targets = where.tokens.flatMap(token => {
-          const creature = get(room.actors, token.actorId)
-          return creature.life !== 'dead' && areaContains(outline, center(token, creature)) ? [creature] : []
-        })
-      } else {
-        const ids = Array.isArray(command.targetIds) ? command.targetIds : []
-        if (ids.length > 12) throw new Invalid('เลือกเป้าหมายได้สูงสุด 12 ตัว')
-        targets = [...new Set(ids)].map(key => get(room.actors, key))
-      }
-      if (spell.healing && !targets.length && !area) targets = [caster]
-      const marking = isHuntersMark(spell.name)
-      if (marking && targets.length > 1) throw new Invalid('Hunter’s Mark ใส่ได้ทีละตัว')
-      if (marking && targets.some(creature => creature.id === caster.id)) throw new Invalid('เลือกเป้าหมายอื่น')
-      const needsTarget = Boolean(spell.attack || spell.save)
-      if (needsTarget && !area && !targets.length) throw new Invalid('เลือกเป้าหมายของ ' + spell.name)
-      if ((needsTarget || spell.damage) && targets.length) {
-        if (!where || !placed(caster)) throw new Invalid('วาง Token ของผู้ร่ายในฉากก่อน')
-        for (const creature of targets) if (!placed(creature)) throw new Invalid(creature.name + ' ไม่อยู่ในฉากนี้')
-      }
-      // Check the slot before anything happens, then spend it.
-      if (slotLevel > 0 && !ritual) spendSlot(caster, slotLevel, pact)
-      const label = spell.name + (ritual ? ' (Ritual)' : slotLevel > spell.level ? ' (ช่องระดับ ' + slotLevel + ')' : '')
+      const ids = Array.isArray(command.targetIds) ? [...new Set(command.targetIds)] : []
+      const { area, targets } = spellTargets(ctx, spell, where, command.area, ids)
       const fight = where?.combat?.order.some(entry => entry.actorId === caster.id) ? where : room.scenes.find(item => item.combat?.order.some(entry => entry.actorId === caster.id))
-      if (fight?.combat && !ritual) {
-        if (/Bonus Action/i.test(spell.castingTime)) {
-          const use: TurnUse = { ...freshUse(), ...fight.combat.uses?.[caster.id] }
-          use.bonus++
-          fight.combat.uses = { ...fight.combat.uses, [caster.id]: use }
-        } else if (/Reaction/i.test(spell.castingTime)) {
-          fight.combat.uses = { ...fight.combat.uses, [caster.id]: { ...freshUse(), ...fight.combat.uses?.[caster.id], reaction: true } }
-        } else if (/Action/i.test(spell.castingTime)) noteUse(fight, caster.id, 'spell')
-      }
-      if (spell.concentration) concentrate(caster, spell.name)
-      // 0.30: Hunter's Mark marks its target (tied to Concentration); a new cast moves the caster's mark.
-      if (marking) {
-        for (const creature of room.actors) if (markedBy(caster.id, creature)) creature.effects = creature.effects!.filter(effect => !(effect.condition === markCondition && effect.sourceId === caster.id))
-        for (const creature of targets) creature.effects = [...(creature.effects ?? []), { id: id(), condition: markCondition, sourceId: caster.id, sourceLabel: spell.name, concentration: true }]
-      }
-      // 0.20: spells that change AC put it on for you (Shield on the caster; the others on the creature touched, else the caster).
-      const acBonus = acSpells[spell.name]
-      if (acBonus) {
-        const wearers = spell.name === 'Shield' || !targets.length ? [caster] : targets
-        for (const wearer of wearers) {
-          wearer.effects = [...(wearer.effects ?? []).filter(effect => !(effect.ac && effect.sourceLabel === spell.name)), {
-            id: id(), condition: 'AC', ac: acBonus, sourceId: caster.id, sourceLabel: spell.name,
-            ...(spell.concentration ? { concentration: true } : { ends: { at: 'start' as const, actorId: caster.id, turns: 1 } })
-          }]
-        }
-      }
-      const level = characterLevel(caster)
-      const damage = scaledDice(spell, spell.damage, slotLevel, level)
-      const damageKind = spell.damageType && Object.hasOwn(damageKinds, spell.damageType) ? spell.damageType as DamageKind : undefined
-      const sceneId = where?.id ?? sceneOf(room, caster.id)
-      addLog(room, { kind: 'combat', sceneId, text: caster.name + ' ร่าย ' + label + (ritual ? ' · ใช้เวลาเพิ่ม 10 นาที' : '') })
-      if (area && where) where.areaEffect = { area, kind: damageKind ?? 'force', at: Date.now() }
-      if (spell.attack && where) {
-        let receipt = {}
-        for (const victim of targets) receipt = attackRoll(where, caster, victim, { spell: true, formula: damage ?? '0', damageKind, label: spell.name })
-        return receipt
-      }
-      if (spell.save && where) {
-        let receipt = {}
-        for (const victim of targets) {
-          receipt = saveRoll('Spell · ' + label, { total: caster.spellDC, faces: [], formula: spell.save + ' Save DC', modifier: 0 }, {
-            sceneId: where.id, sourceId: caster.id, targetId: victim.id,
-            cast: { ability: spell.save, dc: caster.spellDC, targetId: victim.id, damage, half: spell.half === true, spell: spell.name,
-              ...(spell.condition ? { condition: spell.condition } : {}), ...(spell.concentration ? { concentration: true } : {}), ...(damageKind ? { damageKind } : {}) }
-          })
-        }
-        if (!targets.length) addLog(room, { kind: 'combat', sceneId, text: 'ไม่มีใครอยู่ในพื้นที่ของ ' + spell.name })
-        return receipt
-      }
-      if (spell.healing) {
-        // Healing lands at once (Q5); the caster's player may undo it.
-        const dice = scaledDice(spell, spell.healing, slotLevel, level) as string
-        const bonus = spell.healingAddsModifier ? Math.max(0, caster.spellAttack - caster.proficiency) : 0
-        let receipt = {}
-        for (const creature of targets) {
-          const result = rollDice(dice)
-          const amount = Math.max(0, result.total + bonus)
-          const before = creature.hp
-          heal(creature, amount)
-          addLog(room, { kind: 'hp', sceneId, text: creature.name + ' ฟื้น ' + (creature.hp - before) + ' HP จาก ' + spell.name })
-          receipt = saveRoll('Healing · ' + spell.name + ' · ' + creature.name, { ...result, modifier: result.modifier + bonus, total: amount, formula: dice + (bonus ? '+' + bonus : '') }, { sceneId, sourceId: caster.id, targetId: creature.id })
-        }
-        return { ...receipt, healed: targets.map(creature => creature.id) }
-      }
-      if (damage && targets.length && !marking) {
-        // Damage without an attack or save (Magic Missile): rolled for the DM to apply.
-        return saveRoll('Damage · ' + spell.name + ' · ' + targets[0].name, rollDice(damage), { sceneId, sourceId: caster.id, targetId: targets[0].id, applied: false, damageKind })
-      }
-      return {}
+      return castSpell(ctx, caster, spell, { slotLevel, pact, ritual, targets, area, where,
+        charge: () => { if (fight?.combat && !ritual) chargeUse(fight.combat, caster.id, spellCost(spell.castingTime), true) } })
     }
     case 'spellSave': {
       const target = active()
@@ -233,4 +136,133 @@ export function spellCommand(ctx: CommandContext): unknown {
     }
   }
   return unhandled
+}
+
+/**
+ * 0.32: one cast, shared by the sheet's `cast` command and `useAction` (spell:<id>). Checks targets, spends the slot,
+ * counts the cast (`charge`), starts Concentration, then rolls attacks (one per beam), asks for saves, heals, or
+ * rolls damage for the DM. `loose`: the Action Bar may cast with no target (the DM decides; principle 5).
+ */
+export function castSpell(ctx: CommandContext, caster: Actor, spell: Spell, how: {
+  slotLevel: number; pact: boolean; ritual: boolean; targets: Actor[]; area?: Area; where?: Scene; charge: () => void; loose?: boolean
+}) {
+  const { room, attackRoll, saveRoll, concentrate, pendingDamage, decide, inspired } = ctx
+  const { slotLevel, pact, ritual, area, where } = how
+  let targets = how.targets
+  const placed = (creature: Actor) => Boolean(where?.tokens.some(token => token.actorId === creature.id))
+  if (spell.healing && !targets.length && !area) targets = [caster]
+  const marking = isHuntersMark(spell.name)
+  if (marking && new Set(targets.map(creature => creature.id)).size > 1) throw new Invalid('Hunter’s Mark ใส่ได้ทีละตัว')
+  if (marking && targets.some(creature => creature.id === caster.id)) throw new Invalid('เลือกเป้าหมายอื่น')
+  const needsTarget = Boolean(spell.attack || spell.save)
+  if (needsTarget && !area && !targets.length && !how.loose) throw new Invalid('เลือกเป้าหมายของ ' + spell.name)
+  if ((needsTarget || spell.damage) && targets.length) {
+    if (!where || !placed(caster)) throw new Invalid('วาง Token ของผู้ร่ายในฉากก่อน')
+    for (const creature of targets) if (!placed(creature)) throw new Invalid(creature.name + ' ไม่อยู่ในฉากนี้')
+  }
+  // Check the slot before anything happens, then spend it.
+  if (slotLevel > 0 && !ritual) spendSlot(caster, slotLevel, pact)
+  const label = spell.name + (ritual ? ' (Ritual)' : slotLevel > spell.level ? ' (ช่องระดับ ' + slotLevel + ')' : '')
+  how.charge()
+  if (spell.concentration) concentrate(caster, spell.name)
+  // 0.30: Hunter's Mark marks its target (tied to Concentration); a new cast moves the caster's mark.
+  if (marking) {
+    for (const creature of room.actors) if (markedBy(caster.id, creature)) creature.effects = creature.effects!.filter(effect => !(effect.condition === markCondition && effect.sourceId === caster.id))
+    for (const creature of targets) creature.effects = [...(creature.effects ?? []), { id: id(), condition: markCondition, sourceId: caster.id, sourceLabel: spell.name, concentration: true }]
+  }
+  // 0.20: spells that change AC put it on for you (Shield on the caster; the others on the creature touched, else the caster).
+  const acBonus = acSpells[spell.name]
+  if (acBonus) {
+    const wearers = spell.name === 'Shield' || !targets.length ? [caster] : targets
+    for (const wearer of wearers) {
+      wearer.effects = [...(wearer.effects ?? []).filter(effect => !(effect.ac && effect.sourceLabel === spell.name)), {
+        id: id(), condition: 'AC', ac: acBonus, sourceId: caster.id, sourceLabel: spell.name,
+        ...(spell.concentration ? { concentration: true } : { ends: { at: 'start' as const, actorId: caster.id, turns: 1 } })
+      }]
+    }
+  }
+  const level = characterLevel(caster)
+  const damage = scaledDice(spell, spell.damage, slotLevel, level)
+  const damageKind = spell.damageType && Object.hasOwn(damageKinds, spell.damageType) ? spell.damageType as DamageKind : undefined
+  const sceneId = where?.id ?? sceneOf(room, caster.id)
+  addLog(room, { kind: 'combat', sceneId, text: caster.name + ' ร่าย ' + label + (ritual ? ' · ใช้เวลาเพิ่ม 10 นาที' : '') })
+  if (area && where) where.areaEffect = { area, kind: damageKind ?? 'force', at: Date.now() }
+  if (spell.attack && !targets.length) {
+    // No target (Action Bar): the attack and damage are rolled for the DM to judge.
+    const mode = decide({ advantage: [], disadvantage: [] })
+    const hit = inspired(caster, d20(caster.spellAttack + d20Penalty(caster), mode.advantage, mode.disadvantage))
+    saveRoll(spell.name + ' · ' + caster.name + ' (ไม่เลือกเป้า)' + mode.note, hit, { sourceId: caster.id, outcome: hit.natural === 20 ? 'คริติคัล' : hit.natural === 1 ? 'พลาด' : undefined })
+    return damage ? saveRoll('Damage · ' + spell.name, rollDice(damage, die, hit.natural === 20), { sourceId: caster.id }) : {}
+  }
+  if (spell.attack && where) {
+    let receipt = {}
+    // One attack per target entry: a beam spell lists a creature once per beam.
+    for (const victim of targets) receipt = attackRoll(where, caster, victim, { spell: true, formula: damage ?? '0', damageKind, label: spell.name })
+    return receipt
+  }
+  if (spell.save && where) {
+    let receipt = {}
+    for (const victim of targets) {
+      receipt = saveRoll('Spell · ' + label, { total: caster.spellDC, faces: [], formula: spell.save + ' Save DC', modifier: 0 }, {
+        sceneId: where.id, sourceId: caster.id, targetId: victim.id,
+        cast: { ability: spell.save, dc: caster.spellDC, targetId: victim.id, damage, half: spell.half === true, spell: spell.name,
+          ...(spell.condition ? { condition: spell.condition } : {}), ...(spell.concentration ? { concentration: true } : {}), ...(damageKind ? { damageKind } : {}) }
+      })
+    }
+    if (!targets.length && area) addLog(room, { kind: 'combat', sceneId, text: 'ไม่มีใครอยู่ในพื้นที่ของ ' + spell.name })
+    if (!targets.length && !area) receipt = saveRoll('Spell · ' + label + ' · ' + spell.save + ' Save DC ' + caster.spellDC + ' (ไม่เลือกเป้า)',
+      { total: caster.spellDC, faces: [], formula: spell.save + ' Save DC', modifier: 0 }, { sourceId: caster.id })
+    return receipt
+  }
+  if (spell.save && !targets.length) {
+    return saveRoll('Spell · ' + label + ' · ' + spell.save + ' Save DC ' + caster.spellDC + ' (ไม่เลือกเป้า)', { total: caster.spellDC, faces: [], formula: spell.save + ' Save DC', modifier: 0 }, { sourceId: caster.id })
+  }
+  if (spell.healing) {
+    // Healing lands at once (Q5); the caster's player may undo it.
+    const dice = scaledDice(spell, spell.healing, slotLevel, level) as string
+    const bonus = spell.healingAddsModifier ? Math.max(0, caster.spellAttack - caster.proficiency) : 0
+    let receipt = {}
+    targets = [...new Set(targets)]
+    for (const creature of targets) {
+      const result = rollDice(dice)
+      const amount = Math.max(0, result.total + bonus)
+      const before = creature.hp
+      heal(creature, amount)
+      addLog(room, { kind: 'hp', sceneId, text: creature.name + ' ฟื้น ' + (creature.hp - before) + ' HP จาก ' + spell.name })
+      receipt = saveRoll('Healing · ' + spell.name + ' · ' + creature.name, { ...result, modifier: result.modifier + bonus, total: amount, formula: dice + (bonus ? '+' + bonus : '') }, { sceneId, sourceId: caster.id, targetId: creature.id })
+    }
+    return { ...receipt, healed: targets.map(creature => creature.id) }
+  }
+  if (damage && targets.length && !marking && where) {
+    // Damage without an attack or save (Magic Missile): one Pending Damage per dart, for the DM to apply.
+    let receipt = {}
+    for (const victim of targets) receipt = pendingDamage(where, victim, 'Damage · ' + spell.name + ' · ' + victim.name, rollDice(damage), { sourceId: caster.id, ...(damageKind ? { damageKind } : {}) })
+    return receipt
+  }
+  if (damage && !marking && how.loose && !targets.length) return saveRoll('Damage · ' + spell.name + ' (ไม่เลือกเป้า)', rollDice(damage), { sourceId: caster.id, ...(damageKind ? { damageKind } : {}) })
+  if (damage && targets.length && !marking) {
+    // Damage without an attack or save (Magic Missile): rolled for the DM to apply.
+    return saveRoll('Damage · ' + spell.name + ' · ' + targets[0].name, rollDice(damage), { sceneId, sourceId: caster.id, targetId: targets[0].id, applied: false, damageKind })
+  }
+  return {}
+}
+
+/** A cast's targets: the creatures picked (repeats kept: one per beam), or everyone alive in the drawn area. */
+export function spellTargets(ctx: CommandContext, spell: Spell, where: Scene | undefined, areaInput: unknown, ids: unknown[]): { area?: Area; targets: Actor[] } {
+  const { room } = ctx
+  if (areaInput !== undefined) {
+    if (!where || !spell.area) throw new Invalid('เวทนี้ไม่ใช่เวทพื้นที่')
+    const input = record(areaInput)
+    const point = (value: unknown) => { const item = record(value); return { x: number(item.x, -1000, 1000, .5), y: number(item.y, -1000, 1000, .5) } }
+    if (typeof input.kind !== 'string' || !Object.hasOwn(areaLabels, input.kind)) throw new Invalid('เลือกรูปทรงพื้นที่')
+    const area: Area = { kind: input.kind as Area['kind'], from: point(input.from), to: point(input.to) }
+    if (!validArea(area) || Math.hypot(area.from.x - area.to.x, area.from.y - area.to.y) > 200) throw new Invalid('ขนาดพื้นที่ไม่ถูกต้อง')
+    const outline = areaOutline(area)
+    return { area, targets: where.tokens.flatMap(token => {
+      const creature = get(room.actors, token.actorId)
+      return creature.life !== 'dead' && areaContains(outline, center(token, creature)) ? [creature] : []
+    }) }
+  }
+  if (ids.length > 12) throw new Invalid('เลือกเป้าหมายได้สูงสุด 12 ตัว')
+  return { targets: ids.map(key => get(room.actors, key)) }
 }

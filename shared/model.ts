@@ -263,6 +263,8 @@ export type Roll = {
   at?: number
   /** The DM took this roll back (0.12 undo): it stays in the log, struck through. */
   undone?: boolean
+  /** 0.32: an ability check by this creature (against `dc` when known), for Tactical Mind; `tactical` once it was used. */
+  check?: { actorId: string; dc?: number; tactical?: boolean }
 }
 /**
  * One line of the Adventure Log besides rolls: chat, scene changes, combat

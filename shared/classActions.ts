@@ -11,8 +11,8 @@ import type { ActionDef, ActionStep } from './actions.ts'
  */
 export const focusName = 'Focus Points'
 export const layOnHandsName = 'Lay On Hands'
-export const recklessCondition = 'Reckless'
-export const steadyAimCondition = 'Steady Aim'
+export { recklessCondition, steadyAimCondition } from './advantage.ts'
+import { recklessCondition, steadyAimCondition } from './advantage.ts'
 
 /** Martial Arts die: d6, d8 at Monk 5, d10 at 11, d12 at 17. */
 export const martialDie = (monkLevel: number) => monkLevel >= 17 ? 12 : monkLevel >= 11 ? 10 : monkLevel >= 5 ? 8 : 6

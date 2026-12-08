@@ -82,7 +82,7 @@ export function spellAction(actor: Pick<Actor, 'classLevel' | 'spellAttack' | 's
     source: 'spell', cost: [spellCost(spell.castingTime)],
     consumes: spell.level > 0 ? [{ kind: 'slot', level: slotLevel }] : [],
     ...(spellRange(spell.range) ? { range: spellRange(spell.range) } : {}),
-    target, ...(beams ? { maxTargets: beams } : spell.healing || spell.save || spell.attack ? { maxTargets: 12 } : {}),
+    target, ...(beams ? { maxTargets: beams, repeatTargets: true } : spell.healing || spell.save || spell.attack ? { maxTargets: 12 } : {}),
     steps,
     ...(choices.length ? { options: [{ key: 'slot' as const, choices }] } : {}),
     spell: {
