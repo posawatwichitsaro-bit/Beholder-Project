@@ -886,6 +886,9 @@ test('0.06: dice pool, signed quick HP, box selection, encounter end, and a mova
   await quick.fill('-5')
   await quick.press('Enter')
   await waitInPage(page, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Rat')?.hp === 15, path)
+  // 0.32: the field clears once the command's answer reaches the page, which can come after the server already shows
+  // the new HP; typing before that lost the "3" (the flaky 0.06 case). Wait for the cleared field.
+  await page.waitForFunction(() => (document.querySelector('input[aria-label="ปรับ HP ของ Rat"]') as HTMLInputElement | null)?.value === '')
   await quick.fill('3')
   await quick.press('Enter')
   await waitInPage(page, async url => (await (await fetch(url)).json()).actors.find((actor: { name: string }) => actor.name === 'Rat')?.hp === 18, path)
