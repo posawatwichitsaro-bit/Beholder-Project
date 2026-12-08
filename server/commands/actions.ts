@@ -91,6 +91,8 @@ export function actionCommand(ctx: CommandContext): unknown {
     const [kind, raw] = def.id.split(':')
     // Cunning Action is Dash, Disengage or Hide for a Bonus Action: the same steps, charged as the def says.
     const key = kind === 'feature' && raw.startsWith('cunning') ? raw.slice(7).toLowerCase() : raw
+    /** The basic actions' own steps: a basic action, or Cunning Action's Dash/Disengage/Hide (never a stat block entry that shares a name). */
+    const basicLike = kind === 'basic' || (kind === 'feature' && raw.startsWith('cunning'))
     if (kind === 'weapon' || kind === 'offhand') {
       const step = def.steps[0] as Extract<ActionDef['steps'][number], { kind: 'attack' }>
       const weapon = step.weaponIndex === undefined ? undefined : creature.attacks?.[step.weaponIndex]
@@ -102,7 +104,7 @@ export function actionCommand(ctx: CommandContext): unknown {
           spell: false, weapon, weaponIndex: step.weaponIndex, offHand: step.offHand, label, formula: step.damage, damageKind: step.damageKind, before: () => charge()
         }) as Record<string, unknown>
       }
-    } else if (key === 'grapple' || key === 'shove') {
+    } else if (basicLike && (key === 'grapple' || key === 'shove')) {
       const victim = targets[0]
       charge()
       if (!victim) log(creature, creature.name + ' ใช้ ' + unarmedLabels[key] + ' (ไม่เลือกเป้า · DM ตัดสิน)')
@@ -121,11 +123,11 @@ export function actionCommand(ctx: CommandContext): unknown {
             ...(key === 'grapple' ? { condition: 'Grappled' } : push ? {} : { condition: 'Prone' }) }
         })
       }
-    } else if (key === 'dodge') {
+    } else if (basicLike && key === 'dodge') {
       charge()
       putOn(creature, { condition: dodgeCondition, sourceId: creature.id, sourceLabel: 'Dodge', ends: { at: 'start', actorId: creature.id, turns: 1 } })
       log(creature, creature.name + ' ใช้ Dodge จนถึงต้นเทิร์นถัดไป')
-    } else if (key === 'help') {
+    } else if (basicLike && key === 'help') {
       const friend = targets[0]
       if (friend?.id === creature.id) throw new Invalid('Help ให้คนอื่นเท่านั้น')
       charge()
@@ -133,13 +135,13 @@ export function actionCommand(ctx: CommandContext): unknown {
         putOn(friend, { condition: helpCondition, sourceId: creature.id, sourceLabel: 'Help · ' + creature.name, ends: { at: 'start', actorId: creature.id, turns: 1 } })
         log(creature, creature.name + ' ใช้ Help ให้ ' + friend.name + ' (Advantage ครั้งถัดไป)')
       } else log(creature, creature.name + ' ใช้ Help (ไม่เลือกเป้า · DM ตัดสิน)')
-    } else if (key === 'dash') {
+    } else if (basicLike && key === 'dash') {
       charge(use => { use.dashes = (use.dashes ?? 0) + 1 })
       log(creature, creature.name + ' ใช้ Dash · ระยะเดินเพิ่ม ' + creature.speed + ' ft')
-    } else if (key === 'disengage') {
+    } else if (basicLike && key === 'disengage') {
       charge(use => { use.disengaged = true })
       log(creature, creature.name + ' ใช้ Disengage')
-    } else if (key === 'hide') {
+    } else if (basicLike && key === 'hide') {
       charge()
       // Stealth DC 15: a success offers Invisible for the DM to confirm on the card.
       const result = check(creature, 'Stealth', 'DEX', 'Hide · Stealth', 15)
