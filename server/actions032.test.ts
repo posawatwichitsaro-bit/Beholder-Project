@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { blankSheet } from '../shared/model.ts'
+import type { Actor, Member, Room, Roll } from '../shared/model.ts'
+import { applyCommand } from './commands.ts'
+import { actionBar, actionsFor, actionWarnings, findAction } from '../shared/actions.ts'
+import { beamsAt, slotChoices } from '../shared/spellActions.ts'
+import { monsterActions, statBlockEntries } from '../shared/monsterActions.ts'
+import { serverSpell } from './spellCatalog.ts'
+import { parseSlots } from '../shared/conditions.ts'
+
+const spell = (slug: string) => 'srd-5.2.1:spell:' + slug
+const dm: Member = { id: 'dm', name: 'DM', role: 'dm' }
+const mira: Member = { id: 'm', name: 'Mira', role: 'player' }
+const context = (room: Room) => ({ spells: (key: string) => serverSpell(key), actors: room.actors })
+
+/** Mira's caster and martial friends, and two goblins next to them. */
+function table() {
+  const wizard: Actor = { ...blankSheet(), id: 'wiz', ownerId: 'm', name: 'Wizard', classLevel: 'Wizard 5', proficiency: 3, spellAttack: 99, spellDC: 40,
+    slots: 'L1 4/4, L2 3/3, L3 2/2', hp: 30, maxHp: 30,
+    spellbook: [{ id: spell('fire-bolt') }, { id: spell('magic-missile'), prepared: true }, { id: spell('fireball'), prepared: true },
+      { id: spell('hold-person'), prepared: true }, { id: spell('detect-magic'), prepared: true }, { id: spell('shield') }, { id: spell('cure-wounds'), always: true }] }
+  const monk: Actor = { ...blankSheet(), id: 'monk', ownerId: 'm', name: 'Monk', classLevel: 'Monk 5', proficiency: 3, speed: 40, hp: 30, maxHp: 30,
+    abilities: { ...blankSheet().abilities, STR: 10, DEX: 18, WIS: 14 }, resources: [{ name: 'Focus Points', max: 5, used: 0, short: 'all' }] }
+  const rogue: Actor = { ...blankSheet(), id: 'rog', ownerId: 'm', name: 'Rogue', classLevel: 'Rogue 3', proficiency: 2, speed: 30, hp: 20, maxHp: 20,
+    attacks: [{ name: 'Shortbow', bonus: 99, damage: '1d6+3', damageKind: 'piercing', notes: 'Ammunition (Range 80/320)', ranged: true }] }
+  const goblin = (id: string, x: number): Actor => ({ ...blankSheet('monster'), id, ownerId: 'dm', name: id, hp: 200, maxHp: 200, ac: 1 })
+  const room: Room = { id: 'r', name: 'R', invite: 'i', revision: 0, activeSceneId: 's', members: [dm, mira], templates: [], rolls: [],
+    actors: [wizard, monk, rogue, goblin('g1', 1), goblin('g2', 2)],
+    scenes: [{ id: 's', name: 'S', cell: 48, originX: 0, originY: 0, tokens: [
+      { id: 't1', actorId: 'wiz', x: 0, y: 0 }, { id: 't2', actorId: 'monk', x: 0, y: 1 }, { id: 't3', actorId: 'rog', x: 0, y: 2 },
+      { id: 't4', actorId: 'g1', x: 1, y: 1 }, { id: 't5', actorId: 'g2', x: 1, y: 2 }] }] }
+  const run = (who: Member, body: Record<string, unknown>) => applyCommand(room, who, { sceneId: 's', ...body }) as Record<string, unknown>
+  const use = (actorId: string, body: Record<string, unknown>) =>
+    run(mira, { type: 'useAction', actorId, ...body }) as { actionId: string; rollIds: string[]; warnings: { code: string; text: string }[] }
+  const fight = (first: string) => {
+    run(dm, { type: 'combat', participants: ['wiz', 'monk', 'rog', 'g1', 'g2'] })
+    const combat = room.scenes[0].combat!
+    while (combat.order[combat.turn].actorId !== first) run(dm, { type: 'next' })
+    return combat
+  }
+  return { room, run, use, fight, wizard: () => room.actors[0], monk: () => room.actors[1], rogue: () => room.actors[2] }
+}
+const rollOf = (room: Room, key: string) => room.rolls.find(roll => roll.id === key) as Roll
+const slotsLeft = (actor: Actor, level: number) => parseSlots(actor.slots)!.find(slot => slot.level === level)!.left
+
+test('0.32: the bar lists cantrips and prepared spells with their cost, slot choices and beams', () => {
+  const { room, wizard } = table()
+  const ids = actionsFor(wizard(), context(room)).filter(def => def.source === 'spell').map(def => def.id)
+  for (const key of ['fire-bolt', 'magic-missile', 'fireball', 'hold-person', 'detect-magic', 'cure-wounds']) assert.ok(ids.includes('spell:' + spell(key)), key)
+  assert.ok(!ids.includes('spell:' + spell('shield')), 'a level 1 spell not prepared stays off the bar')
+  assert.deepEqual(actionsFor(wizard()).filter(def => def.source === 'spell'), [], 'no catalog, no spells (the client loads it first)')
+  const missile = findAction(wizard(), 'spell:' + spell('magic-missile'), context(room))!
+  assert.deepEqual(missile.cost, ['action'])
+  assert.equal(missile.maxTargets, 3)
+  assert.ok(missile.repeatTargets)
+  assert.equal(beamsAt(missile, 3), 5, 'one more dart per slot level above 1')
+  assert.deepEqual(missile.options?.[0], { key: 'slot', choices: slotChoices(wizard(), 1) })
+  assert.equal(slotChoices(wizard(), 2).length, 2, 'level 2 and 3 slots')
+  const fireball = findAction(wizard(), 'spell:' + spell('fireball'), context(room))!
+  assert.equal(fireball.target, 'none')
+  assert.equal(fireball.spell?.area?.kind, 'circle')
+  const bolt = findAction(wizard(), 'spell:' + spell('fire-bolt'), context(room))!
+  assert.equal((bolt.steps[0] as { damage: string }).damage, '2d10', 'cantrip scales at character level 5')
+  assert.deepEqual(bolt.consumes, [])
+  // Pact Magic offers only its own level.
+  const warlock: Actor = { ...wizard(), classLevel: 'Warlock 5', slots: '', pactSlots: 'L3 2/2', spellbook: [{ id: spell('eldritch-blast') }, { id: spell('hex'), prepared: true }] }
+  assert.deepEqual(slotChoices(warlock, 1), [{ level: 3, pact: true, left: 2, max: 2 }])
+  const blast = findAction(warlock, 'spell:' + spell('eldritch-blast'), context(room))!
+  assert.equal(blast.maxTargets, 2, 'two beams at level 5')
+  assert.deepEqual(findAction(warlock, 'spell:' + spell('hex'), context(room))!.cost, ['bonus'])
+})
+
+test('0.32: casting from the bar picks the slot, scales the dice, spends it and counts the cast once', () => {
+  const { room, use, fight, wizard } = table()
+  const combat = fight('wiz')
+  const receipt = use('wiz', { actionId: 'spell:' + spell('hold-person'), targetIds: ['g1'], options: { slotLevel: 3 } })
+  assert.equal(slotsLeft(wizard(), 3), 1)
+  assert.equal(slotsLeft(wizard(), 2), 3)
+  assert.equal(combat.uses?.wiz?.spellActions, 1)
+  const card = rollOf(room, receipt.rollIds[0])
+  assert.equal(card.cast?.condition, 'Paralyzed')
+  assert.ok(wizard().effects?.some(effect => effect.condition === 'Concentration'), 'Concentration starts')
+  assert.equal(actionBar(wizard(), { scene: room.scenes[0], ...context(room) }).header.concentration?.label, 'Hold Person')
+  // Default slot: the lowest left.
+  use('wiz', { actionId: 'spell:' + spell('magic-missile'), targetIds: ['g1'] })
+  assert.equal(slotsLeft(wizard(), 1), 3)
+  // A slot the sheet doesn't have is refused before anything is spent.
+  assert.throws(() => use('wiz', { actionId: 'spell:' + spell('fireball'), options: { slotLevel: 3, pact: true } }), /Pact/)
+  assert.throws(() => use('wiz', { actionId: 'spell:' + spell('fireball'), options: { slotLevel: 2 } }))
+})
+
+test('0.32: Magic Missile throws one dart per target entry (the same goblin twice), up to its darts', () => {
+  const { room, use, wizard } = table()
+  const receipt = use('wiz', { actionId: 'spell:' + spell('magic-missile'), targetIds: ['g1', 'g1', 'g2'] })
+  const darts = receipt.rollIds.map(key => rollOf(room, key)).filter(roll => roll.applied === false)
+  assert.equal(darts.length, 3)
+  assert.deepEqual(darts.map(roll => roll.targetId), ['g1', 'g1', 'g2'])
+  assert.ok(darts.every(roll => roll.formula.startsWith('1d4') && roll.damageKind === 'force'))
+  assert.throws(() => use('wiz', { actionId: 'spell:' + spell('magic-missile'), targetIds: ['g1', 'g1', 'g1', 'g2'] }), /3 ลูก/)
+  const four = use('wiz', { actionId: 'spell:' + spell('magic-missile'), targetIds: ['g1', 'g1', 'g1', 'g2'], options: { slotLevel: 2 } })
+  assert.equal(four.rollIds.filter(key => rollOf(room, key).applied === false).length, 4, 'a level 2 slot gives four darts')
+  assert.equal(slotsLeft(wizard(), 2), 2)
+})
+
+test('0.32: area spells take everyone in the drawn area; no target is still a roll for the DM; rituals skip the slot outside a fight', () => {
+  const { room, run, use, wizard } = table()
+  const area = { kind: 'circle', from: { x: 1.5, y: 1.5 }, to: { x: 1.5, y: 2.5 } }
+  const receipt = use('wiz', { actionId: 'spell:' + spell('fireball'), area })
+  const saves = receipt.rollIds.map(key => rollOf(room, key)).filter(roll => roll.cast)
+  assert.deepEqual(saves.map(roll => roll.targetId).sort(), ['g1', 'g2', 'monk', 'rog'].filter(id => saves.some(roll => roll.targetId === id)).sort())
+  assert.ok(saves.some(roll => roll.targetId === 'g1') && saves.every(roll => roll.cast?.damage === '8d6'))
+  const loose = use('wiz', { actionId: 'spell:' + spell('fire-bolt') })
+  assert.match(rollOf(room, loose.rollIds[0]).label, /ไม่เลือกเป้า/)
+  const before = wizard().slots
+  use('wiz', { actionId: 'spell:' + spell('detect-magic'), options: { ritual: true } })
+  assert.equal(wizard().slots, before, 'a ritual takes no slot')
+  run(dm, { type: 'combat', participants: ['wiz', 'g1'] })
+  assert.throws(() => use('wiz', { actionId: 'spell:' + spell('detect-magic'), options: { ritual: true } }), /Ritual/)
+})
+
+test('0.32: one undo takes a cast back — slot, count, Concentration and its rolls', () => {
+  const { room, run, use, fight, wizard } = table()
+  const combat = fight('wiz')
+  const receipt = use('wiz', { actionId: 'spell:' + spell('hold-person'), targetIds: ['g1'] })
+  run(mira, { type: 'undo' })
+  assert.equal(slotsLeft(wizard(), 2), 3)
+  assert.equal(combat.uses?.wiz?.spellActions ?? 0, 0)
+  assert.ok(!wizard().effects?.some(effect => effect.condition === 'Concentration'))
+  assert.ok(rollOf(room, receipt.rollIds[0]).undone)
+  run(mira, { type: 'redo' })
+  assert.equal(slotsLeft(wizard(), 2), 2)
+  // End Concentration shows up only while concentrating, and ends it.
+  assert.ok(findAction(wizard(), 'situational:endConcentration', context(room)))
+  use('wiz', { actionId: 'situational:endConcentration' })
+  assert.ok(!wizard().effects?.some(effect => effect.condition === 'Concentration'))
+  assert.ok(!findAction(wizard(), 'situational:endConcentration', context(room)))
+})
+
+test('0.32 Monk: Martial Arts, Flurry of Blows (Focus, the same target twice), Patient Defense and Step of the Wind, Stunning Strike', () => {
+  const { room, use, fight, monk } = table()
+  const combat = fight('monk')
+  const art = findAction(monk(), 'feature:martialArts')!
+  assert.deepEqual(art.steps[0], { kind: 'attack', bonus: 7, damage: '1d8+4', damageKind: 'bludgeoning' }, 'DEX and the Martial Arts die at level 5')
+  const flurry = use('monk', { actionId: 'feature:flurry', targetIds: ['g1', 'g1'] })
+  assert.equal(flurry.rollIds.filter(key => / · Monk/.test(rollOf(room, key).label) && rollOf(room, key).label.startsWith('Flurry')).length, 2, 'two strikes')
+  assert.equal(monk().resources![0].used, 1)
+  assert.equal(combat.uses?.monk?.bonus, 1, 'one Bonus Action for both strikes')
+  use('monk', { actionId: 'feature:patientDefense', options: { mode: 'focus' } })
+  assert.ok(combat.uses?.monk?.disengaged)
+  assert.ok(monk().effects?.some(effect => effect.condition === 'Dodging'))
+  assert.equal(monk().resources![0].used, 2)
+  use('monk', { actionId: 'feature:stepOfTheWind' })
+  assert.equal(combat.uses?.monk?.dashes, 1)
+  assert.equal(monk().resources![0].used, 2, 'the free Step of the Wind costs no Focus')
+  const stun = use('monk', { actionId: 'feature:stunningStrike', targetIds: ['g1'] })
+  const card = rollOf(room, stun.rollIds[0])
+  assert.deepEqual([card.cast?.ability, card.cast?.dc, card.cast?.condition], ['CON', 13, 'Stunned'])
+  assert.equal(monk().resources![0].used, 3)
+})
+
+test('0.32 Rogue and Barbarian: Cunning Action costs a Bonus Action, Steady Aim and Reckless Attack give Advantage', () => {
+  const { room, use, fight, rogue } = table()
+  const combat = fight('rog')
+  use('rog', { actionId: 'feature:cunningDisengage' })
+  assert.deepEqual([combat.uses?.rog?.bonus, combat.uses?.rog?.disengaged, combat.uses?.rog?.manualActions ?? 0], [1, true, 0])
+  const aim = findAction(rogue(), 'feature:steadyAim')!
+  assert.ok(!actionWarnings(aim, { actor: rogue(), scene: room.scenes[0] }).some(warning => warning.code === 'condition'), 'not moved yet')
+  use('rog', { actionId: 'feature:steadyAim' })
+  assert.equal(actionBar(rogue(), { scene: room.scenes[0] }).header.movement?.left, 0, 'Speed 0 for the rest of the turn')
+  const shot = use('rog', { actionId: 'weapon:0', targetIds: ['g1'] })
+  assert.match(rollOf(room, shot.rollIds[0]).label, /Steady Aim/)
+  assert.ok(!rogue().effects?.some(effect => effect.condition === 'Steady Aim'), 'one attack only')
+  // Reckless: a Barbarian's Strength attack gets Advantage, and so do attacks against it.
+  const barbarian = rogue()
+  barbarian.classLevel = 'Barbarian 2'
+  barbarian.attacks = [{ name: 'Greataxe', bonus: 99, damage: '1d12+3', damageKind: 'slashing', notes: 'Heavy, Two-Handed' }]
+  combat.uses = {}
+  use('rog', { actionId: 'feature:reckless' })
+  const swing = use('rog', { actionId: 'weapon:0', targetIds: ['g1'] })
+  assert.match(rollOf(room, swing.rollIds[0]).label, /Reckless Attack/)
+  assert.ok(actionWarnings(findAction(barbarian, 'feature:reckless')!, { actor: barbarian, scene: room.scenes[0] }).some(warning => /ก่อนโจมตี/.test(warning.text)))
+})
+
+test('0.32 Paladin and Fighter: Lay On Hands heals from the pool or cures Poisoned; Action Surge; Tactical Mind', () => {
+  const { room, run, use, fight, monk, rogue } = table()
+  const paladin = rogue()
+  paladin.classLevel = 'Paladin 3'
+  paladin.resources = [{ name: 'Lay On Hands', max: 15, used: 0, short: 'none' }]
+  const friend = monk()
+  friend.hp = 10
+  const lay = findAction(paladin, 'feature:layOnHands')!
+  assert.deepEqual(lay.options?.[0], { key: 'amount', min: 1, max: 15 })
+  use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { amount: 7 } })
+  assert.deepEqual([friend.hp, paladin.resources[0].used], [17, 7])
+  assert.throws(() => use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { mode: 'cure' } }), /Poisoned/)
+  friend.conditions = 'Poisoned'
+  use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { mode: 'cure' } })
+  assert.equal(friend.conditions, '')
+  assert.equal(paladin.resources[0].used, 12)
+  assert.throws(() => use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { amount: 4 } }), /เหลือ/)
+  run(mira, { type: 'undo' })
+  assert.deepEqual([friend.conditions, paladin.resources[0].used], ['Poisoned', 7], 'undo gives the cure back')
+  // Fighter: Action Surge adds an Action; a spell on it is warned about.
+  const fighter = rogue()
+  fighter.classLevel = 'Fighter 2'
+  fighter.resources = [{ name: 'Second Wind', max: 2, used: 0, short: 'one' }, { name: 'Action Surge', max: 1, used: 0, short: 'all' }]
+  const combat = fight('rog')
+  use('rog', { actionId: 'basic:dodge' })
+  use('rog', { actionId: 'feature:actionSurge' })
+  assert.deepEqual([combat.uses?.rog?.extraActions, fighter.resources[1].used], [1, 1])
+  assert.ok(actionWarnings(findAction(fighter, 'feature:actionSurge')!, { actor: fighter, scene: room.scenes[0] }).length)
+  // Tactical Mind: +1d10 on the latest check; with a DC, Second Wind goes only on a success.
+  assert.throws(() => use('rog', { actionId: 'feature:tacticalMind' }), /Ability Check/)
+  fighter.abilities = { ...fighter.abilities, DEX: 1 }
+  const hide = use('rog', { actionId: 'basic:hide' })
+  const check = rollOf(room, hide.rollIds[0])
+  assert.equal(check.check?.dc, 15)
+  if (check.total < 15) {
+    const tactical = use('rog', { actionId: 'feature:tacticalMind' })
+    const added = rollOf(room, tactical.rollIds[0])
+    assert.equal(fighter.resources[0].used, check.total + added.total >= 15 ? 1 : 0)
+    assert.throws(() => use('rog', { actionId: 'feature:tacticalMind' }), /แล้ว/)
+    run(mira, { type: 'undo' })
+    assert.ok(!check.check?.tactical, 'undo frees the check again')
+  }
+})
+
+test('0.32 situational: stand up, release and escape a grapple appear only when they apply', () => {
+  const { room, run, use, fight, monk, rogue } = table()
+  const combat = fight('monk')
+  assert.ok(!actionsFor(monk(), context(room)).some(def => def.source === 'situational'))
+  monk().conditions = 'Prone'
+  use('monk', { actionId: 'situational:standUp' })
+  assert.equal(monk().conditions, '')
+  assert.equal(combat.moved?.feet, 20, 'half of 40 ft')
+  rogue().effects = [{ id: 'e', condition: 'Grappled', sourceId: 'monk' }]
+  assert.ok(findAction(monk(), 'situational:releaseGrapple', context(room)))
+  assert.ok(findAction(rogue(), 'situational:escapeGrapple', context(room)))
+  use('monk', { actionId: 'situational:releaseGrapple' })
+  assert.deepEqual(rogue().effects, [])
+  rogue().effects = [{ id: 'e', condition: 'Grappled', sourceId: 'monk' }]
+  run(dm, { type: 'next' })
+  const escape = use('rog', { actionId: 'situational:escapeGrapple', options: { skill: 'Acrobatics' } })
+  const roll = rollOf(room, escape.rollIds[0])
+  assert.match(roll.label, /Acrobatics DC 11/, 'DC 8 + STR + PB of the Monk who holds it')
+  assert.equal(rogue().effects?.length ?? 0, roll.total >= 11 ? 0 : 1)
+})
+
+test('0.32 monsters: stat block actions beside the weapons — Multiattack, a breath weapon as a save, legendary actions', () => {
+  const catalog = JSON.parse(readFileSync(new URL('../public/data/srd-monsters.json', import.meta.url), 'utf8'))
+  const dragon = (catalog.monsters ?? catalog).find((monster: { name: string }) => monster.name === 'Adult Red Dragon')
+  const entries = statBlockEntries(dragon.statBlock)
+  assert.ok(entries.some(entry => entry.name === 'Fire Breath' && entry.limit === 'Recharge 5–6'))
+  const actor: Actor = { ...blankSheet('monster'), id: 'drg', ownerId: 'dm', name: 'Dragon', attacks: dragon.attacks, monsterReference: { statBlock: dragon.statBlock } }
+  const defs = monsterActions(actor)
+  assert.ok(!defs.some(def => def.name === 'Rend'), 'weapon attacks stay weapons')
+  assert.match(defs.find(def => def.id === 'monster:multiattack')!.label!, /3 ครั้ง/)
+  const breath = defs.find(def => def.id === 'monster:fire-breath')!
+  assert.deepEqual(breath.steps[0], { kind: 'save', abilities: ['DEX'], dc: 21, damage: '17d6', damageKind: 'fire', half: true })
+  assert.equal(breath.recharge, 'Recharge 5–6')
+  assert.deepEqual(defs.find(def => def.name === 'Pounce')?.cost, ['free'], 'legendary actions cost no Action')
+  // Every SRD stat block with a save action reads into a save step.
+  const monsters = (catalog.monsters ?? catalog) as { statBlock: string; attacks: Actor['attacks'] }[]
+  const saves = monsters.flatMap(monster => monsterActions({ kind: 'monster', attacks: monster.attacks, monsterReference: { statBlock: monster.statBlock } }))
+    .filter(def => def.steps[0].kind === 'save')
+  assert.ok(saves.length > 100, 'read ' + saves.length)
+  // The DM uses one: save cards on each target.
+  const { room, run } = table()
+  room.actors.push({ ...actor, hp: 200, maxHp: 200 })
+  room.scenes[0].tokens.push({ id: 't9', actorId: 'drg', x: 4, y: 4 })
+  const receipt = run(dm, { type: 'useAction', actorId: 'drg', actionId: 'monster:fire-breath', targetIds: ['wiz', 'monk'] }) as { rollIds: string[] }
+  assert.deepEqual(receipt.rollIds.map(key => rollOf(room, key).cast?.dc), [21, 21])
+})
