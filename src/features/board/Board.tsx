@@ -478,7 +478,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     if (origin) {
       const center = { x: origin.x + span(origin) / 2, y: origin.y + span(origin) / 2 }
       const near = targeting.normal ?? targeting.reach
-      if (targeting.long) areas.push({ shape: { center, radius: targeting.long / 5 + span(origin) / 2 }, color: '#8a6532' })
+      if (targeting.long && targeting.long !== near) areas.push({ shape: { center, radius: targeting.long / 5 + span(origin) / 2 }, color: '#8a6532' })
       if (near) areas.push({ shape: { center, radius: near / 5 + span(origin) / 2 }, color: '#e0b878' })
     }
     pixi.current!.setOverlay({
@@ -910,7 +910,8 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
   }, [])
-  const hoverToken = hover && !menu && !draft ? scene.tokens.find(token => token.id === hover.tokenId) : undefined
+  // 0.32: no card while picking targets — it would sit over the creatures being clicked.
+  const hoverToken = hover && !menu && !draft && !targeting ? scene.tokens.find(token => token.id === hover.tokenId) : undefined
   const canCondition = Boolean(command && barSheet && (dm || controlsActor(barSheet, room.me.id)))
   function toggleCondition(name: string) {
     if (!barSheet || !command) return
