@@ -2045,6 +2045,165 @@ test('0.31: on a phone, lifting the finger from a long press keeps the token men
   assert.deepEqual(sent.length, 1)
 })
 
+/** 0.32: the screen point of a grid square's centre on a page's board (camera and zoom from the canvas). */
+async function squareAt(page: Page, x: number, y: number) {
+  const canvas = page.locator(boardCanvas + '[data-renderer=pixi]')
+  await canvas.waitFor()
+  const frame = (await canvas.boundingBox())!
+  const [cx, cy] = (await canvas.getAttribute('data-camera'))!.split(',').map(Number)
+  const zoom = Number(await canvas.getAttribute('data-zoom'))
+  return { x: frame.x + cx + (x + .5) * 48 * zoom, y: frame.y + cy + (y + .5) * 48 * zoom }
+}
+const useActionSent = (page: Page) => page.waitForRequest(request => request.url().endsWith('/commands') && request.postDataJSON()?.type === 'useAction')
+
+test('0.32: a wizard casts from the Action Bar: upcast Magic Missile with darts on one goblin, Fireball placed on the board, Concentration ended from the chip', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const mira = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.32 spells', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Tower', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Goblin A', hp: 60, maxHp: 60 }, x: 5, y: 2 })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Goblin B', hp: 60, maxHp: 60 }, x: 6, y: 4 })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  const spell = (slug: string) => 'srd-5.2.1:spell:' + slug
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra', classLevel: 'Wizard 5', proficiency: 3, hp: 30, maxHp: 30, spellDC: 15, spellAttack: 7,
+    slots: 'L1 4/4, L2 3/3, L3 2/2', spellbook: [{ id: spell('fire-bolt') }, { id: spell('magic-missile'), prepared: true }, { id: spell('fireball'), prepared: true },
+      { id: spell('hold-person'), prepared: true }, { id: spell('detect-magic'), prepared: true }] } })
+  const snapshot = await state()
+  const lyra = snapshot.actors.find(actor => actor.name === 'Lyra')!
+  const [goblinA, goblinB] = ['Goblin A', 'Goblin B'].map(name => snapshot.actors.find(actor => actor.name === name)!)
+  await command(mira, { type: 'place', sceneId, actorId: lyra.id, role: 'character', x: 1, y: 2 })
+  await mira.goto(base + '/room/' + room.id)
+  const lyraAt = await squareAt(mira, 1, 2)
+  await mira.mouse.click(lyraAt.x, lyraAt.y)
+  const bar = mira.getByRole('region', exact('Action Bar ของ Lyra'))
+  const spells = bar.getByRole('group', exact('เวท'))
+  // The spell group: cantrip and prepared spells with a level badge, and Concentration / Ritual marks.
+  await spells.getByRole('button', exact('Magic Missile')).waitFor()
+  assert.match(await spells.getByRole('button', exact('Hold Person')).innerText(), /2\s*Hold Person\s*◎/)
+  assert.match(await spells.getByRole('button', exact('Detect Magic')).innerText(), /Ⓡ/)
+
+  // Magic Missile at level 3: five darts; clicking the same goblin again sends another dart.
+  await spells.getByRole('button', exact('Magic Missile')).click()
+  const panel = bar.getByRole('group', exact('ตัวเลือก Magic Missile'))
+  await panel.getByRole('radio', { name: /^L3 · เหลือ 2\/2/ }).click()
+  await panel.getByText('5 ลูก', { exact: false }).waitFor()
+  await panel.getByRole('button', exact('เลือกเป้า')).click()
+  const hud = mira.getByRole('region', exact('เลือกเป้า · Magic Missile'))
+  await hud.getByText('ลูก 0/5').waitFor()
+  const aAt = await squareAt(mira, 5, 2)
+  const bAt = await squareAt(mira, 6, 4)
+  for (const at of [aAt, aAt, bAt, aAt, bAt]) { await mira.mouse.click(at.x, at.y); await mira.waitForTimeout(250) }
+  await hud.getByText('ลูก 5/5').waitFor()
+  await hud.getByText('×3').waitFor()
+  const missile = useActionSent(mira)
+  await mira.keyboard.press('Enter')
+  const missileBody = (await missile).postDataJSON()
+  assert.equal(missileBody.actionId, 'spell:' + spell('magic-missile'))
+  assert.deepEqual(missileBody.options, { slotLevel: 3 })
+  assert.deepEqual([...missileBody.targetIds].sort(), [goblinA.id, goblinA.id, goblinA.id, goblinB.id, goblinB.id].sort())
+  await waitInPage(mira, async arg => /L3 1\/2/.test((await (await fetch(arg.path)).json()).actors.find((actor: { id: string }) => actor.id === arg.id).slots), { path, id: lyra.id })
+
+  // Fireball: the slot panel, then its 20-ft sphere is dragged onto the board; the area goes out instead of targets.
+  await spells.getByRole('button', exact('Fireball')).click()
+  await bar.getByRole('group', exact('ตัวเลือก Fireball')).getByRole('button', exact('วางพื้นที่')).click()
+  await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
+  const fireball = useActionSent(mira)
+  await mira.mouse.move(bAt.x, bAt.y)
+  await mira.mouse.down()
+  await mira.mouse.move(bAt.x + 48, bAt.y, { steps: 5 })
+  await mira.mouse.up()
+  const fireballBody = (await fireball).postDataJSON()
+  assert.equal(fireballBody.actionId, 'spell:' + spell('fireball'))
+  assert.ok(fireballBody.area?.kind && fireballBody.area.from && fireballBody.area.to, JSON.stringify(fireballBody))
+  assert.equal(fireballBody.targetIds, undefined)
+  await waitInPage(mira, async arg => /L3 0\/2/.test((await (await fetch(arg.path)).json()).actors.find((actor: { id: string }) => actor.id === arg.id).slots), { path, id: lyra.id })
+
+  // Hold Person keeps Concentration; the ◎ chip's X ends it through the Action system.
+  await spells.getByRole('button', exact('Hold Person')).click()
+  await bar.getByRole('group', exact('ตัวเลือก Hold Person')).getByRole('button', exact('เลือกเป้า')).click()
+  await mira.mouse.click(aAt.x, aAt.y)
+  await mira.getByRole('region', exact('เลือกเป้า · Hold Person')).getByRole('button', exact('ยืนยัน')).click()
+  const end = bar.getByRole('button', exact('จบสมาธิ Hold Person'))
+  await end.waitFor()
+  const ended = useActionSent(mira)
+  await end.click()
+  assert.equal((await ended).postDataJSON().actionId, 'situational:endConcentration')
+  await end.waitFor({ state: 'detached' })
+  assert.ok(!(await state()).actors.find(actor => actor.id === lyra.id)!.effects?.some(effect => effect.condition === 'Concentration'))
+})
+
+test('0.32: on a phone the token menu asks Lay On Hands\' points and mode in one panel, and a long Dice History stops below the turn banner', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const mira = await seat(browser, { viewport: { width: 390, height: 844 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.32 phone', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  await command(dm, { type: 'scene', name: 'Chapel', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 30, maxHp: 30 }, x: 5, y: 5 })
+  assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira', role: 'player' } })).status(), 200)
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Paladin 5', proficiency: 3, hp: 40, maxHp: 40,
+    resources: [{ name: 'Lay On Hands', max: 25, used: 0, short: 'none' }] } })
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Squire', hp: 5, maxHp: 20 } })
+  const snapshot = await state()
+  const [galen, squire, ghoul] = ['Galen', 'Squire', 'Ghoul'].map(name => snapshot.actors.find(actor => actor.name === name)!)
+  await command(mira, { type: 'place', sceneId, actorId: galen.id, role: 'character', x: 2, y: 5 })
+  await command(mira, { type: 'place', sceneId, actorId: squire.id, role: 'companion', x: 3, y: 5 })
+  await command(dm, { type: 'combat', sceneId, participants: [galen.id, squire.id, ghoul.id] })
+  for (let i = 0; i < 3 && (await state()).scenes[0].combat!.order[(await state()).scenes[0].combat!.turn].actorId !== galen.id; i++) await command(dm, { type: 'next', sceneId })
+  for (let i = 0; i < 14; i++) await command(mira, { type: 'roll', formula: '1d20' })
+  await mira.goto(base + '/room/' + room.id)
+  const banner = mira.locator('.turn-banner')
+  await banner.waitFor()
+  const toggle = mira.locator('.action-bar-toggle[aria-expanded=true]')
+  if (await toggle.count()) await toggle.click()
+
+  // The token menu on the Squire: Lay On Hands asks its points and its mode together, then goes at the Squire.
+  const squireAt = await squareAt(mira, 3, 5)
+  await mira.mouse.click(squireAt.x, squireAt.y, { button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', { name: /^Lay On Hands · ▲ Bonus/ }).click()
+  const panel = mira.getByRole('group', exact('ตัวเลือก Lay On Hands'))
+  await panel.getByRole('radio', { name: /ฟื้น HP/ }).waitFor()
+  assert.equal(await panel.getByRole('radio', { name: /ฟื้น HP/ }).getAttribute('aria-checked'), 'true')
+  await panel.getByLabel(/จำนวนแต้ม/).fill('7')
+  const box = (await panel.boundingBox())!
+  assert.ok(box.x >= 0 && box.x + box.width <= 390, 'the panel fits the phone width')
+  const healed = useActionSent(mira)
+  await panel.getByRole('button', exact('ใช้ Lay On Hands')).click()
+  const body = (await healed).postDataJSON()
+  assert.equal(body.actionId, 'feature:layOnHands')
+  assert.deepEqual(body.targetIds, [squire.id])
+  assert.deepEqual(body.options, { amount: 7, mode: 'heal' })
+  await waitInPage(mira, async arg => (await (await fetch(arg.path)).json()).actors.find((actor: { id: string }) => actor.id === arg.id).hp === 12, { path, id: squire.id })
+
+  // A long Dice History (Codex QA 0.31, 3b): the menu scrolls instead of climbing over the turn banner, End Turn stays pressable.
+  await mira.locator('.dice-bar').getByRole('button', exact('เปิดเมนูลูกเต๋า')).click()
+  const menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
+  await menu.waitFor()
+  await menu.getByRole('tab', exact('ประวัติ')).click()
+  await mira.waitForTimeout(300)
+  const [menuBox, bannerBox] = [(await menu.boundingBox())!, (await banner.boundingBox())!]
+  assert.ok(menuBox.y >= bannerBox.y + bannerBox.height, 'dice menu top ' + menuBox.y + ' is above the banner bottom ' + (bannerBox.y + bannerBox.height))
+  const endTurn = banner.getByRole('button', exact('จบเทิร์น'))
+  assert.equal(await endTurn.evaluate(element => { const r = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }), true)
+  assert.equal(await mira.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+})
+
 async function startTable(page: Page, name: string) {
   const field = page.getByLabel('ชื่อห้อง')
   const write = page.getByRole('button', exact('เขียนเรื่องใหม่'))

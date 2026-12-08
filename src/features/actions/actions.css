@@ -55,8 +55,6 @@
 .ab-add .ab-name { grid-row: span 2; }
 .ab-edit { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
   border: 1px solid #9c7744; border-radius: 50%; background: var(--bh-wood-dark); color: #f1d49a; }
-.ab-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid #c9a46640; font-size: var(--bh-text-sm); }
-.table .ab-options button { padding: 3px 10px; border: 1px solid #9c7744; border-radius: 999px; background: var(--bh-wood-light); color: #fbefd8; }
 
 /* Collapsed: just the name row (the header resources come back when it opens). */
 .action-bar.collapsed { padding-bottom: 6px; }
@@ -156,11 +154,6 @@
 }
 /* No target: the DM rules on it; said as a line of its own, not a faint footnote. */
 .action-result-judge { padding: 3px 8px; border-radius: 8px; border: 1px dashed var(--bh-ink-muted); color: var(--bh-ink); font-size: var(--bh-text-sm); }
-/* 0.31 QA: the option choice for an action picked from the token menu (above the bar, below dialogs). */
-.table .ab-options-float {
-  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px);
-  padding: 8px 12px; border: 1px solid #9c7744; border-radius: 12px; background: var(--bh-wood-dark, #3a2614); color: #fbefd8; box-shadow: 0 6px 20px #0008;
-}
 
 /* ---------- 0.31 QA round 2 ---------- */
 @media (min-width: 641px) {
@@ -178,3 +171,41 @@
   /* The phone result card reads at the top and stops before an open sheet (40% of the screen down), scrolling if long. */
   .table .action-result { max-height: max(120px, calc(40% - 120px)); overflow: auto; }
 }
+
+/* ---------- 0.32: one option panel for every action (slot, Ritual, points, mode, skill, Shove) ---------- */
+.ab-panel { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid #c9a46640; font-size: var(--bh-text-sm); max-width: 640px; }
+.ab-panel p { margin: 0; }
+.ab-panel-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.ab-panel-title b { font: 700 15px var(--bh-font-heading); color: #f1d49a; }
+.ab-panel-title span { font-size: var(--bh-text-xs); color: #d9c6a6; }
+.ab-panel-preview { flex-basis: 100%; color: #fbefd8 !important; font-size: var(--bh-text-sm) !important; }
+.ab-panel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.ab-panel-label { min-width: 64px; font: 600 11.5px var(--bh-font-heading); letter-spacing: .04em; color: #cdb99a; }
+.table .ab-choice { min-height: 32px; padding: 3px 10px; border: 1px solid #9c7744; border-radius: 999px; background: var(--bh-wood-light); color: #fbefd8; }
+/* Picked: filled brass with a check, so it reads without colour too. */
+.table .ab-choice[aria-checked=true] { background: linear-gradient(180deg, #f1d49a, #c9a466); color: #2a1a0e; border-color: #8a6532; font-weight: 700; }
+.ab-choice[aria-checked=true]::before { content: '✓ '; }
+.ab-panel-note { font-size: var(--bh-text-xs); color: #e9d8b8; }
+.ab-panel-amount input { width: 84px; min-height: 32px; }
+.ab-panel-amount input[aria-invalid] { border-color: var(--bh-hp-warn); }
+.ab-panel-hint { font-size: var(--bh-text-xs); color: #d9c6a6; }
+.ab-panel-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.table .ab-panel-actions button { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 5px 14px; border: 1px solid #9c7744; border-radius: 999px; background: var(--bh-wood-light); color: #fbefd8; }
+.table .ab-panel-actions .primary { background: linear-gradient(180deg, #f1d49a, #c9a466); color: #2a1a0e; border-color: #8a6532; font-weight: 700; }
+.table .ab-panel-actions .primary:disabled { opacity: .55; }
+/* From the token menu: the same panel floats over the board (above the bar, below dialogs). */
+.table .ab-panel-float {
+  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 4; width: max-content; max-width: min(640px, calc(100% - 32px));
+  padding: 10px 12px; border: 1px solid var(--bh-brass); border-radius: 14px; background: var(--bh-wood); color: #fbefd8; box-shadow: var(--bh-wood-bevel), 0 8px 22px #000a;
+}
+@media (max-width: 640px) {
+  .table .ab-panel-float { left: 8px; right: 8px; bottom: 140px; transform: none; width: auto; max-height: calc(100% - 260px); overflow-y: auto; }
+  .table .ab-choice { min-height: 40px; }
+}
+/* Spell buttons: the level as a badge (C = Cantrip), ◎ Concentration and Ⓡ Ritual after the name. */
+.ab-level { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 4px; padding: 0 4px; border-radius: 9px;
+  background: #4b3470; border: 1px solid #c4a6f0; color: #f1e6ff; font: 700 11px var(--bh-font-body); vertical-align: 1px; }
+.ab-mark { color: #c4a6f0; font-weight: 700; }
+.ab-action[data-source='spell'] .ab-cost { color: #c4a6f0; }
+.ab-action[data-source='monster'] .ab-cost { color: #f0a37a; }
+.aim-times { color: #ffd08a; }

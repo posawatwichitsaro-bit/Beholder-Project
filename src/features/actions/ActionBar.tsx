@@ -4,20 +4,16 @@ import { ChevronDown, ChevronUp, Pencil, Plus, X } from 'lucide-react'
 import type { Actor, Scene } from '../../../shared/model.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { rollMenuProps } from '../../ui/RollMenu.tsx'
-import type { ActionBarModel, ActionCost, CustomAction, UseActionOptions } from '../../../shared/actions.ts'
+import type { ActionBarModel, CustomAction, UseActionOptions } from '../../../shared/actions.ts'
+import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { BarAction } from './types.ts'
 import { CustomActionForm } from './CustomActionForm.tsx'
+import { ActionOptions, asksOptions } from './ActionOptions.tsx'
 import { readPref, writePref } from './prefs.ts'
+import { costMarks } from './costMarks.ts'
 import { econGlyph, econText } from '../combat/economyText.ts'
 
-/** Symbol and word for each cost, so a cost never rests on colour alone. */
-export const costMarks: Record<ActionCost, { glyph: string; label: string }> = {
-  action: { glyph: '●', label: 'Action' },
-  attack: { glyph: '●', label: 'Attack' },
-  bonus: { glyph: '▲', label: 'Bonus' },
-  reaction: { glyph: '⟲', label: 'Reaction' },
-  free: { glyph: '○', label: 'ฟรี' }
-}
+export { costMarks }
 
 export function rangeText(range: BarAction['range']) {
   if (!range) return ''
@@ -26,6 +22,12 @@ export function rangeText(range: BarAction['range']) {
 }
 
 const needsTarget = (def: BarAction) => def.target === 'enemy' || def.target === 'ally' || def.target === 'creature'
+/** 0.32: what a button spends, shortly ("ช่อง L1+", "Focus Points 1"). */
+const spendText = (def: BarAction) => def.consumes.map(item => item.kind === 'resource' ? item.name + ' ' + item.amount
+  : 'ช่อง L' + (def.spell ? def.spell.level + '+' : item.level))
+/** The longer text a button shows on hover: its line, a spell's description, a monster's stat block entry. */
+const detailText = (def: BarAction) => [def.recharge, def.label, def.text && def.text !== def.label ? def.text : '',
+  def.spell?.description ? (def.spell.description.length > 280 ? def.spell.description.slice(0, 280) + '…' : def.spell.description) : ''].filter(Boolean).join('\n')
 const rolls = (def: BarAction) => def.steps.some(step => step.kind === 'attack' || step.kind === 'check' || step.kind === 'save')
 
 /**
@@ -34,11 +36,14 @@ const rolls = (def: BarAction) => def.steps.some(step => step.kind === 'attack' 
  * they come from, each showing its cost, what it spends, its range and mastery before it is pressed.
  * A button the rules say not to press now keeps working: it only turns to the warning style with the reason.
  */
-export function ActionBar({ actor, model, scene, dm, choose, endConcentration, saveCustom, deleteCustom, phone }: {
+export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentration, saveCustom, deleteCustom, phone }: {
   actor: Actor; model: ActionBarModel; scene?: Scene; dm: boolean
+  /** The spell catalog (0.32): the option panel shows a spell's dice at the picked slot. */
+  spells?: SpellLookup
   /** Pressed: a targeted action goes to the board's targeting mode, the rest run at once. */
   choose: (def: BarAction, options: UseActionOptions) => void
-  endConcentration: (effectId: string) => void
+  /** The ◎ chip's X: situational:endConcentration. */
+  endConcentration: () => void
   saveCustom: (action: CustomAction) => void
   deleteCustom: (id: string) => void
   /** Phones: a bottom sheet with a pull-tab instead of a bar over the board. */
@@ -64,13 +69,13 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
   const customs = actor.customActions ?? []
 
   function press(def: BarAction, mode?: RollMode) {
-    // Shove / Search…: pick the option first (one tap), then go on.
-    if (def.options?.length) { setPicking({ def, mode }); return }
+    // 0.32: anything with a choice (slot, Ritual, points, mode, skill, Shove) asks it in the one option panel first.
+    if (asksOptions(def, header.inCombat)) { setPicking({ def, mode }); return }
     go(def, mode ? { rollMode: mode } : {})
   }
   function go(def: BarAction, options: UseActionOptions) {
     setPicking(undefined)
-    if (phone && needsTarget(def)) setCollapsed(true)
+    if (phone && (needsTarget(def) || def.spell?.area)) setCollapsed(true)
     choose(def, options)
   }
 
@@ -94,15 +99,16 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
       title={item.name + ' เหลือ ' + (item.max - item.used) + '/' + item.max}>{item.name} {item.max - item.used}/{item.max}</span>)}
     {header.concentration && <span className="ab-res ab-conc" title="กำลังรักษาสมาธิ">
       ◎ {header.concentration.label}
-      <button type="button" aria-label={'จบสมาธิ ' + header.concentration.label} onClick={() => endConcentration(header.concentration!.effectId)}><X size={12} aria-hidden="true" /></button>
+      <button type="button" aria-label={'จบสมาธิ ' + header.concentration.label} onClick={endConcentration}><X size={12} aria-hidden="true" /></button>
     </span>}
   </div>
 
   const button = (def: BarAction) => {
     const warn = def.warnings.length > 0
-    const meta = [rangeText(def.range), def.mastery, ...def.consumes.map(item => item.kind === 'resource' ? item.name + ' ' + item.amount : 'ช่อง L' + item.level)].filter(Boolean)
+    const meta = [rangeText(def.range), def.mastery, def.recharge, ...spendText(def)].filter(Boolean)
     const reasons = def.warnings.map(item => item.text).join(' · ')
-    const title = [def.label, warn ? reasons : '', rolls(def) ? 'คลิกขวาหรือกดค้าง: เลือก Advantage / Disadvantage' : ''].filter(Boolean).join('\n')
+    const title = [detailText(def), warn ? reasons : '', rolls(def) ? 'คลิกขวาหรือกดค้าง: เลือก Advantage / Disadvantage' : ''].filter(Boolean).join('\n')
+    const spell = def.spell
     const custom = def.source === 'custom' ? customs.find(item => 'custom:' + item.id === def.id) : undefined
     return <li key={def.id} className="ab-item">
       <button type="button" className={'ab-action' + (warn ? ' bh-warn' : '')} data-source={def.source}
@@ -110,14 +116,17 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
         {...(rolls(def) ? rollMenuProps(mode => press(def, mode), { title: def.name }) : {})}
         onClick={() => press(def)}>
         <span className="ab-cost" aria-hidden="true">{def.cost.length ? def.cost.map(cost => costMarks[cost].glyph).join('') : '○'}</span>
-        <span className="ab-name">{warn && <span aria-hidden="true">⚠ </span>}{def.name}</span>
+        <span className="ab-name">{warn && <span aria-hidden="true">⚠ </span>}
+          {spell && <span className="ab-level" title={spell.level ? 'เวทระดับ ' + spell.level : 'Cantrip'}>{spell.level || 'C'}</span>}
+          {def.name}
+          {spell?.concentration && <span className="ab-mark" title="Concentration"> ◎</span>}
+          {spell?.ritual && <span className="ab-mark" title="Ritual"> Ⓡ</span>}</span>
         <span className="ab-meta">{def.cost.map(cost => costMarks[cost].label).join(' + ') || 'ฟรี'}{meta.length ? ' · ' + meta.join(' · ') : ''}</span>
       </button>
       {custom && <button type="button" className="ab-edit" aria-label={'แก้ ' + custom.name} onClick={() => setEditing(custom)}><Pencil size={12} aria-hidden="true" /></button>}
     </li>
   }
 
-  const option = picking?.def.options?.[0]
   return <><section ref={section} className={'action-bar' + (phone ? ' sheet' : '') + (collapsed ? ' collapsed' : '')} aria-label={'Action Bar ของ ' + actor.name}
     style={{ '--ab-groups': model.groups.length } as CSSProperties}>
     <header className="action-bar-top">
@@ -137,14 +146,8 @@ export function ActionBar({ actor, model, scene, dm, choose, endConcentration, s
           <Plus size={14} aria-hidden="true" /><span className="ab-name">สร้าง Action</span></button></li></ul>
       </div>
     </div>}
-    {picking && option && <div className="ab-options" role="group" aria-label={'ตัวเลือก ' + picking.def.name}>
-      <span>{picking.def.name}:</span>
-      {option.key === 'shove'
-        ? option.choices.map(choice => <button type="button" key={choice} onClick={() => go(picking.def, { shove: choice, ...(picking.mode ? { rollMode: picking.mode } : {}) })}>{choice === 'prone' ? 'ล้ม (Prone)' : 'ผลัก 5 ฟุต'}</button>)
-        : option.key === 'skill' && option.choices.map(choice => <button type="button" key={choice} onClick={() => go(picking.def, { skill: choice, ...(picking.mode ? { rollMode: picking.mode } : {}) })}>{choice}</button>)}
-      {option.key === 'skill' && picking.def.id === 'basic:utilize' && <button type="button" onClick={() => go(picking.def, {})}>ไม่ทอย</button>}
-      <button type="button" aria-label="ยกเลิก" onClick={() => setPicking(undefined)}><X size={14} aria-hidden="true" /></button>
-    </div>}
+    {picking && !collapsed && <ActionOptions key={picking.def.id} def={picking.def} actor={actor} fighting={header.inCombat} spells={spells}
+      initial={picking.mode ? { rollMode: picking.mode } : {}} confirm={options => go(picking.def, options)} cancel={() => setPicking(undefined)} />}
   </section>
     {/* Outside the bar: the bar is transformed and low in the stack, a dialog must not be. */}
     {editing && <CustomActionForm actor={actor} initial={editing === 'new' ? undefined : editing} dm={dm} scene={scene}

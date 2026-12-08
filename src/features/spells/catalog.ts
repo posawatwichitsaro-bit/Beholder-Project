@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { catalogSpells } from '../../../shared/spells.ts'
 import type { Spell } from '../../../shared/spells.ts'
+import type { SpellLookup } from '../../../shared/spellActions.ts'
 
 let loading: Promise<Spell[]> | undefined
 /** The SRD 5.2.1 spells (~400 KB), fetched once when a sheet first shows its spells. */
@@ -27,3 +28,23 @@ export function useSpellCatalog() {
 }
 
 export const levelName = (level: number) => level === 0 ? 'Cantrip' : 'ระดับ ' + level
+
+let lookup: SpellLookup | undefined
+/**
+ * 0.32: the catalog as an id lookup for the Action Bar (shared/spellActions.ts). Fetched only once a creature
+ * with a spellbook needs it; until it lands (or if it fails) the bar simply has no spell buttons.
+ */
+export function useSpellLookup(enabled: boolean): SpellLookup | undefined {
+  const [ready, setReady] = useState<SpellLookup | undefined>(() => lookup)
+  useEffect(() => {
+    if (!enabled || ready) return
+    let active = true
+    loadSpellCatalog().then(list => {
+      const byId = new Map(list.map(spell => [spell.id, spell]))
+      lookup ??= id => byId.get(id)
+      if (active) setReady(() => lookup)
+    }).catch(() => { /* the Spells tab shows the error and its retry */ })
+    return () => { active = false }
+  }, [enabled, ready])
+  return ready
+}
