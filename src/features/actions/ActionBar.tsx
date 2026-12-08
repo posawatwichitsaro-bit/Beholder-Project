@@ -57,7 +57,8 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   useLayoutEffect(() => {
     const element = section.current
     const table = element?.closest<HTMLElement>('.table')
-    if (!element || !table || phone) return
+    // 0.32 QA: on phones too — the pending-save card stands above the sheet instead of over its buttons.
+    if (!element || !table) return
     const measure = () => table.style.setProperty('--ab-height', element.offsetHeight + 'px')
     measure()
     const observer = new ResizeObserver(measure)
