@@ -60,7 +60,8 @@ export function ActionOptions({ def, actor, fighting, spells, initial, confirm, 
   const spell = def.spell && spells?.(def.spell.id)
   const preview = stepsText(spell && picked ? spellAction(actor, spell, slotLevel).steps : def.steps)
   const beams = def.spell?.beams ? beamsAt(def, ritual ? spellLevel : slotLevel) : undefined
-  const upcast = def.spell?.higherLevels && !ritual && slotLevel > spellLevel && !(spell && scalesCleanly(spell))
+  // Darts and beams already say their count; other upcasts the dice can't show are read out as the spell words them.
+  const upcast = def.spell?.higherLevels && !def.spell.beams && !ritual && slotLevel > spellLevel && !(spell && scalesCleanly(spell))
   const ritualOffer = Boolean(def.spell?.ritual && !fighting)
   const area = def.spell?.area && def.target === 'none'
   const amountBad = amountOption && !cure && !(amount >= amountOption.min && amount <= amountOption.max)
