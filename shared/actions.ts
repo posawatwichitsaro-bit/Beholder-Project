@@ -81,7 +81,15 @@ export type UseActionOptions = {
   amount?: number; mode?: string
 }
 /** 0.32: what else the list needs: the spell catalog (spells), and the room's creatures (situational: who I grapple). */
-export type ActionContext = { spells?: SpellLookup; actors?: Actor[] }
+export type ActionContext = { spells?: SpellLookup; actors?: Pick<Actor, 'id' | 'effects'>[] }
+/**
+ * QA 0.32: the creatures whose effects a viewer may read — its own sheets plus the public view of the rest
+ * (a player has no sheet for the DM's monsters, but their visible effects are in publicActors).
+ */
+export function knownCreatures(view: { actors: Pick<Actor, 'id' | 'effects'>[]; publicActors?: Pick<Actor, 'id' | 'effects'>[] }): Pick<Actor, 'id' | 'effects'>[] {
+  const ids = new Set(view.actors.map(creature => creature.id))
+  return [...view.actors, ...(view.publicActors ?? []).filter(creature => !ids.has(creature.id))]
+}
 
 /** A creature's own action on its sheet (homebrew, or what the table has no button for yet). */
 export type CustomAction = {

@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Roll } from '../shared/model.ts'
-import { applyCommand } from './commands.ts'
-import { actionBar, actionsFor, actionWarnings, findAction } from '../shared/actions.ts'
+import { applyCommand, snapshot } from './commands.ts'
+import { actionBar, actionsFor, actionWarnings, findAction, knownCreatures } from '../shared/actions.ts'
 import { beamsAt, slotChoices } from '../shared/spellActions.ts'
 import { monsterActions, statBlockEntries } from '../shared/monsterActions.ts'
 import { serverSpell } from './spellCatalog.ts'
@@ -272,4 +272,53 @@ test('0.32 monsters: stat block actions beside the weapons — Multiattack, a br
   room.scenes[0].tokens.push({ id: 't9', actorId: 'drg', x: 4, y: 4 })
   const receipt = run(dm, { type: 'useAction', actorId: 'drg', actionId: 'monster:fire-breath', targetIds: ['wiz', 'monk'] }) as { rollIds: string[] }
   assert.deepEqual(receipt.rollIds.map(key => rollOf(room, key).cast?.dc), [21, 21])
+})
+
+test('QA 0.32: a player sees Release Grapple while holding the DM\'s monster — from the public view, without its sheet', () => {
+  const { room, run } = table()
+  room.actors[3].effects = [{ id: 'e', condition: 'Grappled', sourceId: 'monk' }]
+  const view = snapshot(room, mira)
+  assert.ok(!view.actors.some(actor => actor.id === 'g1'), 'the player has no sheet for the goblin')
+  const monk = view.actors.find(actor => actor.id === 'monk')!
+  assert.ok(!findAction(monk, 'situational:releaseGrapple', { actors: view.actors }), 'own sheets alone miss it (the QA bug)')
+  assert.ok(findAction(monk, 'situational:releaseGrapple', { actors: knownCreatures(view) }))
+  assert.deepEqual(knownCreatures(view).filter(creature => creature.id === 'g1').map(creature => Object.keys(creature).includes('dmNotes')), [false], 'public data only')
+  // A hidden effect stays hidden, so it gives no button either.
+  room.actors[3].effects = [{ id: 'e', condition: 'Grappled', sourceId: 'monk', hidden: true }]
+  assert.ok(!findAction(monk, 'situational:releaseGrapple', { actors: knownCreatures(snapshot(room, mira)) }))
+})
+
+test('QA 0.32: healing with no target from the bar is rolled for the DM; picking yourself or the sheet cast still heals', () => {
+  const { room, run, use, fight, wizard, monk } = table()
+  const combat = fight('wiz')
+  wizard().hp = 5
+  const cure = 'spell:' + spell('cure-wounds')
+  const loose = use('wiz', { actionId: cure })
+  assert.equal(wizard().hp, 5, 'no HP changes without a target')
+  const roll = rollOf(room, loose.rollIds[0])
+  assert.match(roll.label, /ไม่เลือกเป้า · DM ตัดสิน/)
+  assert.ok(roll.total > 0 && !roll.targetId)
+  assert.equal(slotsLeft(wizard(), 1), 3, 'the slot is spent as for any cast')
+  assert.equal(combat.uses?.wiz?.spellActions, 1)
+  run(mira, { type: 'undo' })
+  assert.deepEqual([slotsLeft(wizard(), 1), combat.uses?.wiz?.spellActions ?? 0, rollOf(room, loose.rollIds[0]).undone], [4, 0, true], 'one undo takes it back')
+  use('wiz', { actionId: cure, targetIds: ['wiz'] })
+  assert.ok(wizard().hp > 5, 'picking yourself heals')
+  wizard().hp = 5
+  run(mira, { type: 'cast', actorId: 'wiz', spellId: spell('cure-wounds'), slotLevel: 1 })
+  assert.ok(wizard().hp > 5, 'the sheet cast keeps healing its caster by default')
+  // Lay On Hands and a custom heal for an ally: the same rule.
+  const paladin = monk()
+  paladin.classLevel = 'Paladin 3'
+  paladin.resources = [{ name: 'Lay On Hands', max: 15, used: 0, short: 'none' }]
+  paladin.hp = 10
+  use('monk', { actionId: 'feature:layOnHands', options: { amount: 4 } })
+  assert.deepEqual([paladin.hp, paladin.resources[0].used], [10, 4])
+  assert.throws(() => use('monk', { actionId: 'feature:layOnHands', options: { mode: 'cure' } }), /เลือกเป้า/)
+  const mend = (run(mira, { type: 'customAction', actorId: 'monk', action: { name: 'Mend', cost: 'action', heal: '5', target: 'ally' } }) as { actionId: string }).actionId
+  use('monk', { actionId: mend })
+  assert.equal(paladin.hp, 10)
+  const self = (run(mira, { type: 'customAction', actorId: 'monk', action: { name: 'Breathe', cost: 'bonus', heal: '5', target: 'self' } }) as { actionId: string }).actionId
+  use('monk', { actionId: self })
+  assert.equal(paladin.hp, 15, 'a self heal lands')
 })

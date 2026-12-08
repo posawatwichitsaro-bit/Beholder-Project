@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Crosshair, X } from 'lucide-react'
 import type { Actor, Roll, Scene, Snapshot } from '../../../shared/model.ts'
 import { controlsActor, sizes } from '../../../shared/model.ts'
-import { actionBar, actionsAgainst, actionWarnings, hitPercent } from '../../../shared/actions.ts'
+import { actionBar, actionsAgainst, actionWarnings, hitPercent, knownCreatures } from '../../../shared/actions.ts'
 import type { ActionWarning, CustomAction, UseActionOptions } from '../../../shared/actions.ts'
 import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { Area } from '../../../shared/area.ts'
@@ -55,7 +55,7 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
   }, [])
   const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
   const spells = useSpellLookup(hasSpells(actor))
-  const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: room.actors }) : undefined, [actor, scene, encumbrance, spells, room.actors])
+  const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
   // An action fired from the token menu that has an option (Shove, Search's skill…): the same choice as the bar, asked first.
   const [asking, setAsking] = useState<Aim>()
@@ -243,7 +243,7 @@ export function tokenMenuActions(room: Snapshot, scene: Scene | undefined, actor
   if (!actor || !target || !scene?.tokens.some(token => token.actorId === actor.id)) return []
   // The other side is the enemy: a monster acting on its turn attacks the party, a character attacks monsters.
   const kind = target.id === actor.id ? 'self' : (target.kind === 'monster') !== (actor.kind === 'monster') ? 'enemy' : 'ally'
-  const model = actionBar(actor, { scene, encumbrance: room.settings?.encumbrance !== false, spells, actors: room.actors })
+  const model = actionBar(actor, { scene, encumbrance: room.settings?.encumbrance !== false, spells, actors: knownCreatures(room) })
   // 0.31 QA: Magic is listed too (on your own token); it opens the Spells tab like the bar.
   return actionsAgainst(model, kind).map(def => {
     const opens = def.steps.some(step => step.kind === 'open')

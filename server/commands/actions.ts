@@ -269,12 +269,15 @@ export function actionCommand(ctx: CommandContext): unknown {
         return {}
       }
       case 'layOnHands': {
-        const friend = targets[0] ?? creature
+        const friend = targets[0]
         const cure = options.mode === 'cure'
         const amount = cure ? 5 : number(options.amount ?? 1, 1, 200)
+        if (cure && !friend) throw new Invalid('เลือกเป้าที่จะถอน Poisoned')
         if (cure && !hasCondition(friend, 'Poisoned')) throw new Invalid(friend.name + ' ไม่ได้ติด Poisoned')
         spend(creature, layOnHandsName, amount)
         charge()
+        // No target picked (QA 0.32): the pool is spent and the DM decides who it went to; HP is not touched.
+        if (!friend) return saveRoll('Lay On Hands · ' + amount + ' HP (ไม่เลือกเป้า · DM ตัดสิน)', { formula: String(amount), faces: [], modifier: amount, total: amount }, { sourceId: creature.id })
         const sceneId = sceneOf(room, friend.id)
         if (cure) {
           clear(friend, 'Poisoned')
@@ -424,6 +427,11 @@ export function actionCommand(ctx: CommandContext): unknown {
         if (!targets.length || !where) receipt = saveRoll('Damage · ' + def.name, rollDice(step.formula), { sourceId: creature.id })
         for (const victim of where ? targets : []) receipt = pendingDamage(where!, victim, def.name + ' · ' + victim.name, rollDice(step.formula), { sourceId: creature.id, damageKind: step.damageKind }) as Record<string, unknown>
       } else if (step.kind === 'heal') {
+        // A heal aimed at someone else with no target picked is rolled for the DM (QA 0.32); a self heal lands on the creature.
+        if (!targets.length && def.target !== 'self' && def.target !== 'none') {
+          receipt = saveRoll('Healing · ' + def.name + ' (ไม่เลือกเป้า · DM ตัดสิน)', rollDice(step.formula), { sourceId: creature.id })
+          continue
+        }
         for (const friend of targets.length ? targets : [creature]) {
           const result = rollDice(step.formula)
           const before = friend.hp

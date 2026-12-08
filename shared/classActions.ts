@@ -74,7 +74,7 @@ export function classActions(actor: Actor): ActionDef[] {
 }
 
 /** Actions that only make sense right now: stand up, move Hunter's Mark, release or escape a grapple, end Concentration. */
-export function situationalActions(actor: Actor, others: Actor[] = []): ActionDef[] {
+export function situationalActions(actor: Actor, others: Pick<Actor, 'id' | 'effects'>[] = []): ActionDef[] {
   const list: ActionDef[] = []
   const situational = (key: string, name: string, label: string, cost: ActionDef['cost'][number], target: ActionDef['target'], extra: Partial<ActionDef> = {}): ActionDef =>
     ({ id: 'situational:' + key, name, label, source: 'situational', cost: [cost], consumes: [], target, steps: [{ kind: 'note', text: name }], ...extra })

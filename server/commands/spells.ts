@@ -150,7 +150,8 @@ export function castSpell(ctx: CommandContext, caster: Actor, spell: Spell, how:
   const { slotLevel, pact, ritual, area, where } = how
   let targets = how.targets
   const placed = (creature: Actor) => Boolean(where?.tokens.some(token => token.actorId === creature.id))
-  if (spell.healing && !targets.length && !area) targets = [caster]
+  // The sheet's cast heals the caster when no one is picked; the Action Bar's "no target" leaves it to the DM (principle 5, QA 0.32).
+  if (spell.healing && !targets.length && !area && !how.loose) targets = [caster]
   const marking = isHuntersMark(spell.name)
   if (marking && new Set(targets.map(creature => creature.id)).size > 1) throw new Invalid('Hunter’s Mark ใส่ได้ทีละตัว')
   if (marking && targets.some(creature => creature.id === caster.id)) throw new Invalid('เลือกเป้าหมายอื่น')
@@ -223,6 +224,10 @@ export function castSpell(ctx: CommandContext, caster: Actor, spell: Spell, how:
     const bonus = spell.healingAddsModifier ? Math.max(0, caster.spellAttack - caster.proficiency) : 0
     let receipt = {}
     targets = [...new Set(targets)]
+    if (!targets.length) {
+      const result = rollDice(dice)
+      return saveRoll('Healing · ' + spell.name + ' (ไม่เลือกเป้า · DM ตัดสิน)', { ...result, modifier: result.modifier + bonus, total: Math.max(0, result.total + bonus), formula: dice + (bonus ? '+' + bonus : '') }, { sceneId, sourceId: caster.id })
+    }
     for (const creature of targets) {
       const result = rollDice(dice)
       const amount = Math.max(0, result.total + bonus)
