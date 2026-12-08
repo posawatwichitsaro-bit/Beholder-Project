@@ -209,3 +209,17 @@
 .ab-action[data-source='spell'] .ab-cost { color: #c4a6f0; }
 .ab-action[data-source='monster'] .ab-cost { color: #f0a37a; }
 .aim-times { color: #ffd08a; }
+
+/* ---------- 0.32 QA: the pending-save card (Concentration…) stands above the bar, never over its buttons ---------- */
+@media (min-width: 641px) {
+  .table:has(.action-bar) .pending-saves {
+    bottom: calc(150px + var(--ab-height, 0px) + 8px);
+    max-height: max(120px, calc(100% - 150px - var(--ab-height, 0px) - 90px)); overflow: auto;
+  }
+}
+@media (max-width: 640px) {
+  /* An open sheet starts at the bottom edge; the tucked pull-tab sits at 140px. */
+  .table:has(.action-bar.sheet:not(.collapsed)) .pending-saves { bottom: calc(var(--ab-height, 0px) + 8px); }
+  .table:has(.action-bar.sheet.collapsed) .pending-saves { bottom: calc(140px + var(--ab-height, 0px) + 8px); }
+  .table:has(.action-bar.sheet) .pending-saves { max-height: max(120px, calc(100% - var(--ab-height, 0px) - 160px)); overflow: auto; }
+}

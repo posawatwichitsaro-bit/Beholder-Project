@@ -2204,6 +2204,56 @@ test('0.32: on a phone the token menu asks Lay On Hands\' points and mode in one
   assert.equal(await mira.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 })
 
+test('0.32 QA: a waiting Concentration save stands above the Action Bar, so its targeting button and the save both take a mouse click', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Release 0.32 pending save', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  const layouts = [{ width: 1280, height: 800 }, { width: 390, height: 844 }]
+  for (const viewport of layouts) {
+    const mira = await seat(browser, { viewport })
+    assert.equal((await mira.request.post(base + '/api/join', { data: { invite: room.invite, name: 'Mira ' + viewport.width, role: 'player' } })).status(), 200)
+    if (!(await state()).scenes.length) await command(dm, { type: 'scene', name: 'Shrine', cell: 48, originX: 0, originY: 0 })
+    const sceneId = (await state()).scenes[0].id
+    const name = 'Ilsa ' + viewport.width
+    await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name, classLevel: 'Cleric 3', proficiency: 2, hp: 24, maxHp: 24, spellDC: 13, spellAttack: 5,
+      slots: 'L1 4/4, L2 2/2', spellbook: [{ id: 'srd-5.2.1:spell:detect-magic', prepared: true }, { id: 'srd-5.2.1:spell:cure-wounds', prepared: true }] } })
+    const ilsa = (await state()).actors.find(actor => actor.name === name)!
+    await command(mira, { type: 'place', sceneId, actorId: ilsa.id, role: 'character', x: 2, y: viewport.width < 600 ? 2 : 4 })
+    // Detect Magic as a Ritual keeps Concentration; 12 damage then asks for a CON save the player still has to roll.
+    await command(mira, { type: 'useAction', sceneId, actorId: ilsa.id, actionId: 'spell:srd-5.2.1:spell:detect-magic', options: { ritual: true } })
+    await command(dm, { type: 'adjustHp', sceneId, actorId: ilsa.id, amount: 12, mode: 'damage' })
+    await mira.goto(base + '/room/' + room.id)
+    const waiting = mira.getByRole('region', exact('รอทอยเซฟ'))
+    await waiting.getByText(/CON save DC 10 · Concentration/).waitFor()
+    const at = await squareAt(mira, 2, viewport.width < 600 ? 2 : 4)
+    await mira.mouse.click(at.x, at.y)
+    const bar = mira.getByRole('region', exact('Action Bar ของ ' + name))
+    const open = bar.locator('.action-bar-toggle[aria-expanded=false]')
+    if (await open.count()) await open.click()
+    await bar.getByRole('group', exact('เวท')).getByRole('button', exact('Cure Wounds')).click()
+    const panel = bar.getByRole('group', exact('ตัวเลือก Cure Wounds'))
+    await panel.waitFor()
+    // Not a pixel of the card over the bar; a real mouse click (Playwright refuses one that another element would take).
+    const [card, sheet] = [(await waiting.boundingBox())!, (await bar.boundingBox())!]
+    assert.ok(card.y + card.height <= sheet.y || card.x >= sheet.x + sheet.width || card.x + card.width <= sheet.x,
+      viewport.width + ': the save card ' + JSON.stringify(card) + ' covers the bar ' + JSON.stringify(sheet))
+    await panel.getByRole('button', exact('เลือกเป้า')).click({ timeout: 5000 })
+    await mira.getByRole('region', exact('เลือกเป้า · Cure Wounds')).waitFor()
+    await mira.keyboard.press('Escape')
+    // The save itself stays reachable: by mouse here (keyboard: it is an ordinary button in the tab order).
+    await waiting.getByRole('button', exact('ทอย')).click({ timeout: 5000 })
+    await waiting.waitFor({ state: 'detached' })
+    await mira.close()
+  }
+})
+
 async function startTable(page: Page, name: string) {
   const field = page.getByLabel('ชื่อห้อง')
   const write = page.getByRole('button', exact('เขียนเรื่องใหม่'))
