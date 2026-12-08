@@ -4,6 +4,11 @@ import type { Actor, Roll, Scene, Snapshot } from '../../../shared/model.ts'
 import { controlsActor, sizes } from '../../../shared/model.ts'
 import { actionBar, actionsAgainst, actionWarnings, hitPercent } from '../../../shared/actions.ts'
 import type { ActionWarning, CustomAction, UseActionOptions } from '../../../shared/actions.ts'
+import type { SpellLookup } from '../../../shared/spellActions.ts'
+import type { Area } from '../../../shared/area.ts'
+import type { DrawArea } from '../spells/Spellbook.tsx'
+import { useSpellLookup } from '../spells/catalog.ts'
+import { ActionOptions, asksOptions } from './ActionOptions.tsx'
 import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
@@ -11,13 +16,16 @@ import { sendCommand } from '../../state/useCommand.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
 import type { BarAction } from './types.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
+import { aimPick, maxTargets, needsTarget, withOptions } from './aim.ts'
+import type { Aim } from './aim.ts'
 
-/** The board's targeting mode while an action waits for its targets (Board reads it). */
-export type Aim = {
-  actorId: string; def: BarAction; options: UseActionOptions; picked: string[]
-  /** 0.31 QA: its option (Shove, the skill) was already chosen; from the token menu it is asked first. */
-  asked?: boolean
-}
+export { aimPick, maxTargets, withOptions }
+export type { Aim }
+
+const inFight = (scene: Scene | undefined, actorId: string) => Boolean(scene?.combat?.order.some(entry => entry.actorId === actorId))
+
+/** Every action whose list needs the spell catalog: a creature with spells in its book. */
+export const hasSpells = (actor: Actor | undefined) => Boolean(actor?.spellbook?.length)
 type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean }
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
@@ -26,13 +34,15 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
  * The 0.31 Action flow around the board: the Action Bar for the creature you run, the targeting
  * HUD while you pick, and one result card afterwards. Everything goes out as one `useAction`.
  */
-export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, fireRef }: {
+export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, fireRef, drawArea }: {
   room: Snapshot; scene?: Scene; selectedId?: string
   aim?: Aim; setAim: (aim: Aim | undefined) => void
   /** Filled in here: the token menu fires an action at a token through it. */
   fireRef: { current?: (aim: Aim) => void }
   /** basic:magic: open the acting creature's spells. */
   openSpells: (actorId: string) => void
+  /** 0.32 area spells: the board's template placement (the sheet's Fireball flow); the cast goes out once placed. */
+  drawArea?: DrawArea
 }) {
   const dm = room.me.role === 'dm'
   const encumbrance = useEncumbrance(room)
@@ -44,39 +54,59 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
     return () => query.removeEventListener('change', change)
   }, [])
   const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
-  const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance }) : undefined, [actor, scene, encumbrance])
+  const spells = useSpellLookup(hasSpells(actor))
+  const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: room.actors }) : undefined, [actor, scene, encumbrance, spells, room.actors])
   const [result, setResult] = useState<Result>()
   // An action fired from the token menu that has an option (Shove, Search's skill…): the same choice as the bar, asked first.
   const [asking, setAsking] = useState<Aim>()
 
-  function send(actorId: string, def: BarAction, options: UseActionOptions, targetIds: string[]) {
+  function send(actorId: string, def: BarAction, options: UseActionOptions, targetIds: string[], area?: Area) {
     const at = Date.now()
     // Used on no one although it takes a target: nothing lands by itself, the DM rules on what happens.
-    const untargeted = !targetIds.length && (def.target === 'enemy' || def.target === 'ally' || def.target === 'creature')
+    const untargeted = !targetIds.length && needsTarget(def)
     setResult({ actorId, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted })
-    void sendCommand({ type: 'useAction', sceneId: scene?.id, actorId, actionId: def.id, ...(targetIds.length ? { targetIds } : {}), ...(Object.keys(options).length ? { options } : {}) },
+    void sendCommand({ type: 'useAction', sceneId: scene?.id, actorId, actionId: def.id, ...(targetIds.length ? { targetIds } : {}),
+      ...(area ? { area } : {}), ...(Object.keys(options).length ? { options } : {}) },
       undefined, receipt => {
         setResult({ actorId, name: def.name, at, targetIds, untargeted, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
           warnings: (receipt.warnings as ActionWarning[] | undefined) ?? [], open: receipt.open as 'spells' | undefined })
         if (receipt.open === 'spells') openSpells(actorId)
       })
   }
+  /**
+   * One way out for every action once its options are set (bar or token menu): an area spell places its
+   * template on the board, an action with targets waits for them (unless the token menu already gave one),
+   * the rest go at once.
+   */
+  function proceed(next: Aim, fromMenu: boolean) {
+    const def = withOptions(next.def, next.options)
+    if (def.steps.some(step => step.kind === 'open')) { openSpells(next.actorId); return }
+    const placing = def.spell?.area && def.target === 'none' && !next.options.ritual
+    const onBoard = scene?.tokens.some(token => token.actorId === next.actorId)
+    if (placing && drawArea && onBoard) {
+      drawArea({ kind: def.spell!.area!.kind, squares: def.spell!.area!.squares, label: def.spell!.area!.label }, area => send(next.actorId, def, next.options, [], area))
+      return
+    }
+    if (needsTarget(def) && !fromMenu) { setAim({ ...next, def, picked: [] }); return }
+    // From the token menu: every dart or strike at that creature (unpick in the HUD is for the bar's flow).
+    const picked = fromMenu && def.repeatTargets && next.picked.length === 1 ? Array.from({ length: maxTargets(def) }, () => next.picked[0]) : next.picked
+    send(next.actorId, def, next.options, def.target === 'self' && !picked.length ? [next.actorId] : picked)
+  }
   function choose(def: BarAction, options: UseActionOptions) {
     if (!actor) return
-    if (def.steps.some(step => step.kind === 'open')) { openSpells(actor.id); return }
-    if (def.target === 'enemy' || def.target === 'ally' || def.target === 'creature') setAim({ actorId: actor.id, def, options, picked: [] })
-    else send(actor.id, def, options, def.target === 'self' ? [actor.id] : [])
+    proceed({ actorId: actor.id, def, options, picked: [] }, false)
   }
 
   fireRef.current = next => {
-    if (next.def.options?.length && !next.asked) { setAsking(next); return }
-    send(next.actorId, next.def, next.options, next.picked)
+    if (asksOptions(next.def, inFight(scene, next.actorId)) && !next.asked) { setAsking(next); return }
+    proceed(next, true)
   }
   const answer = (options: UseActionOptions) => {
     if (!asking) return
     setAsking(undefined)
-    send(asking.actorId, asking.def, { ...asking.options, ...options }, asking.picked)
+    proceed({ ...asking, options: { ...asking.options, ...options }, asked: true }, true)
   }
+  const endConcentration = model?.groups.flatMap(group => group.actions).find(def => def.id === 'situational:endConcentration')
   // Targeting keys: one listener, reading the latest state through a ref (AGENTS rule for window keys).
   const latest = useRef({ aim, confirm: () => {}, cancel: () => {} })
   latest.current = {
@@ -97,32 +127,22 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
   }, [])
 
   return <>
-    {actor && model && !aim && <ActionBar key={actor.id} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose}
-      endConcentration={effectId => void sendCommand({ type: 'removeEffect', actorId: actor.id, effectId })}
+    {actor && model && !aim && <ActionBar key={actor.id} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose} spells={spells}
+      endConcentration={() => endConcentration ? send(actor.id, endConcentration, {}, [actor.id])
+        : model.header.concentration && void sendCommand({ type: 'removeEffect', actorId: actor.id, effectId: model.header.concentration.effectId })}
       saveCustom={(action: CustomAction) => void sendCommand({ type: 'customAction', actorId: actor.id, action })}
       deleteCustom={id => void sendCommand({ type: 'customAction', actorId: actor.id, deleteId: id })} />}
     {aim && <TargetingHud room={room} scene={scene} aim={aim} dm={dm} encumbrance={encumbrance}
       confirm={() => latest.current.confirm()} cancel={() => setAim(undefined)}
-      unpick={id => setAim({ ...aim, picked: aim.picked.filter(item => item !== id) })}
+      unpick={id => { const at = aim.picked.lastIndexOf(id); setAim({ ...aim, picked: aim.picked.filter((_, index) => index !== at) }) }}
       noTarget={() => { setAim(undefined); send(aim.actorId, aim.def, aim.options, []) }} />}
-    {asking && <OptionPicker aim={asking} answer={answer} cancel={() => setAsking(undefined)} />}
+    {asking && (() => {
+      const who = room.actors.find(item => item.id === asking.actorId)
+      return who && <ActionOptions key={asking.def.id} floating def={asking.def} actor={who} fighting={inFight(scene, who.id)} spells={spells}
+        initial={asking.options} confirm={answer} cancel={() => setAsking(undefined)} />
+    })()}
     {result && !aim && <ResultCard room={room} result={result} dm={dm} close={() => setResult(undefined)} />}
   </>
-}
-
-/** The bar's option choice for an action fired from the token menu (Shove preselects Prone). */
-function OptionPicker({ aim, answer, cancel }: { aim: Aim; answer: (options: UseActionOptions) => void; cancel: () => void }) {
-  const option = aim.def.options![0]
-  const first = useRef<HTMLButtonElement>(null)
-  useEffect(() => { first.current?.focus() }, [])
-  return <section className="ab-options ab-options-float" role="group" aria-label={'ตัวเลือก ' + aim.def.name}>
-    <span>{aim.def.name}:</span>
-    {option.key === 'shove'
-      ? option.choices.map((choice, index) => <button type="button" key={choice} ref={index === 0 ? first : undefined} onClick={() => answer({ shove: choice })}>{choice === 'prone' ? 'ล้ม (Prone)' : 'ผลัก 5 ฟุต'}</button>)
-      : option.key === 'skill' && option.choices.map((choice, index) => <button type="button" key={choice} ref={index === 0 ? first : undefined} onClick={() => answer({ skill: choice })}>{choice}</button>)}
-    {option.key === 'skill' && aim.def.id === 'basic:utilize' && <button type="button" onClick={() => answer({})}>ไม่ทอย</button>}
-    <button type="button" aria-label="ยกเลิก" onClick={cancel}><X size={14} aria-hidden="true" /></button>
-  </section>
 }
 
 /** A creature this seat runs and that stands in the scene (DM: any), else undefined. */
@@ -131,18 +151,6 @@ export function barActor(room: Snapshot, scene: Scene | undefined, id: string | 
   return room.actors.find(actor => actor.id === id && (room.me.role === 'dm' || controlsActor(actor, room.me.id)))
 }
 
-/** How many targets one use takes. */
-export const maxTargets = (def: BarAction) => def.target === 'none' || def.target === 'self' ? 0 : def.maxTargets ?? 1
-
-/** What a click on a token does in targeting mode (Board calls it). */
-export function aimPick(aim: Aim, actorId: string): Aim {
-  if (actorId === aim.actorId && aim.def.target !== 'ally' && aim.def.target !== 'creature') return aim
-  const max = maxTargets(aim.def)
-  if (aim.picked.includes(actorId) && max <= 1) return { ...aim, picked: [] }
-  // Several darts may land on the same creature; a single-target action swaps its target.
-  const picked = max <= 1 ? [actorId] : [...aim.picked, actorId].slice(-max)
-  return { ...aim, picked }
-}
 
 /** The note at the hovered token: DM gets the hit chance, everyone the Advantage reasons. */
 export function aimNote(room: Snapshot, scene: Scene | undefined, aim: Aim, targetId: string): string | undefined {
@@ -169,13 +177,19 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
   const actor = room.actors.find(item => item.id === aim.actorId)
   const warnings = actor ? actionWarnings(aim.def, { actor, scene, encumbrance, actors: room.publicActors }, aim.picked) : []
   const name = (id: string) => room.publicActors.find(item => item.id === id)?.name ?? '?'
+  // 0.32: darts and strikes are counted per creature ("Goblin ×2"); the X takes one away.
+  const repeat = Boolean(aim.def.repeatTargets)
+  const unit = aim.def.spell ? 'ลูก' : 'ครั้ง'
+  const chips = repeat ? [...new Set(aim.picked)].map(id => ({ id, count: aim.picked.filter(item => item === id).length })) : aim.picked.map(id => ({ id, count: 1 }))
   return <section className="aim-hud" role="region" aria-label={'เลือกเป้า · ' + aim.def.name}>
     <p className="aim-hud-title"><Crosshair size={16} aria-hidden="true" /> <b>{aim.def.name}</b>
-      <span className="aim-count" aria-live="polite">เป้า {aim.picked.length}/{max}</span></p>
-    <p className="aim-hud-help">คลิก Token บนกระดานเพื่อเลือกเป้า · Enter ยืนยัน · Esc ยกเลิก</p>
-    {aim.picked.length > 0 && <ul className="aim-picked">{aim.picked.map((id, index) => <li key={id + index}>
-      <span>{name(id)}{dm && aimNote(room, scene, aim, id)?.includes('%') ? ' · ' + aimNote(room, scene, aim, id)!.split(' · ')[0] : ''}</span>
-      <button type="button" aria-label={'เอา ' + name(id) + ' ออก'} onClick={() => unpick(id)}><X size={12} aria-hidden="true" /></button></li>)}</ul>}
+      <span className="aim-count" aria-live="polite">{repeat ? unit + ' ' : 'เป้า '}{aim.picked.length}/{max}</span></p>
+    <p className="aim-hud-help">{repeat
+      ? 'คลิก Token เพื่อส่ง 1 ' + unit + ' · คลิกตัวเดิมซ้ำเพื่อเพิ่ม' + unit + 'ที่ตัวนั้น · Enter ยืนยัน · Esc ยกเลิก'
+      : 'คลิก Token บนกระดานเพื่อเลือกเป้า · Enter ยืนยัน · Esc ยกเลิก'}</p>
+    {chips.length > 0 && <ul className="aim-picked">{chips.map(({ id, count }) => <li key={id}>
+      <span>{name(id)}{count > 1 && <b className="aim-times"> ×{count}</b>}{dm && aimNote(room, scene, aim, id)?.includes('%') ? ' · ' + aimNote(room, scene, aim, id)!.split(' · ')[0] : ''}</span>
+      <button type="button" aria-label={(count > 1 ? 'เอา 1 ' + unit + 'ออกจาก ' : 'เอา ') + name(id) + (count > 1 ? '' : ' ออก')} onClick={() => unpick(id)}><X size={12} aria-hidden="true" /></button></li>)}</ul>}
     {warnings.length > 0 && <p className="aim-warn" role="status">{warnings.map(item => item.text).join(' · ')}</p>}
     <div className="aim-actions">
       <button type="button" className={'primary' + (warnings.length ? ' bh-warn' : '')} onClick={confirm} disabled={!aim.picked.length}><Check size={14} aria-hidden="true" /> ยืนยัน</button>
@@ -223,13 +237,13 @@ function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Resul
  * Picking one fires it at that token straight away (the result card shows as usual).
  */
 export function tokenMenuActions(room: Snapshot, scene: Scene | undefined, actorId: string | undefined, tokenActorId: string, fire: (aim: Aim) => void,
-  openSpells?: (actorId: string) => void) {
+  openSpells?: (actorId: string) => void, spells?: SpellLookup) {
   const actor = actorId ? room.actors.find(item => item.id === actorId) : undefined
   const target = room.publicActors.find(item => item.id === tokenActorId)
   if (!actor || !target || !scene?.tokens.some(token => token.actorId === actor.id)) return []
   // The other side is the enemy: a monster acting on its turn attacks the party, a character attacks monsters.
   const kind = target.id === actor.id ? 'self' : (target.kind === 'monster') !== (actor.kind === 'monster') ? 'enemy' : 'ally'
-  const model = actionBar(actor, { scene, encumbrance: room.settings?.encumbrance !== false })
+  const model = actionBar(actor, { scene, encumbrance: room.settings?.encumbrance !== false, spells, actors: room.actors })
   // 0.31 QA: Magic is listed too (on your own token); it opens the Spells tab like the bar.
   return actionsAgainst(model, kind).map(def => {
     const opens = def.steps.some(step => step.kind === 'open')
