@@ -110,8 +110,9 @@ html { font-size: calc(100% * var(--bh-ui-scale)); }
   transition-duration: 1ms !important; scroll-behavior: auto !important;
 }
 
-/* Cormorant's default old-style figures make "14" read like "I4"; numbers must read at a glance. */
-body { font-variant-numeric: lining-nums; }
+/* Cormorant's default old-style figures make "14" read like "I4"; numbers must read at a glance.
+   `font:` shorthands and `tabular-nums` both reset font-variant-numeric, so the feature is set on every element instead. */
+*, ::before, ::after, ::placeholder { font-feature-settings: 'lnum' !important; }
 
 @media (prefers-reduced-motion: reduce) {
   :root { --bh-fast: 0ms; --bh-medium: 0ms; --bh-slow: 0ms; }

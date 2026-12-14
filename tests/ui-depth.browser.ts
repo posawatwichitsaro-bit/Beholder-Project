@@ -171,7 +171,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
     const sceneId = (await state()).scenes[0].id
     await command({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', hp: 32, maxHp: 40, ac: 17, speed: 30 } })
     const hero = (await state()).actors[0]
-    await command({ type: 'place', sceneId, actorId: hero.id, role: 'character', x: 4, y: 4 })
+    await command({ type: 'place', sceneId, actorId: hero.id, role: 'character', x: phone ? 4 : 11, y: 4 })
     await command({ type: 'combat', sceneId, participants: [hero.id] })
     await page.goto(base + '/room/' + room.id)
     await page.locator('.initiative-vitals').waitFor()
@@ -194,6 +194,25 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
     const plate = page.locator('.action-wheel-plate .selection-bar-move')
     await plate.waitFor({ state: 'attached' })
     assert.ok(await contrastWith(plate, [214, 190, 150]) >= 4.5, 'movement left reads on paper')
+    // 0.32.1: beside an open sheet the whole plate shows, also over the Action Bar, and leaves the sheet alone.
+    if (!phone) {
+      const whole = page.locator('.action-wheel-plate')
+      const box = (await whole.boundingBox())!
+      const dock = (await page.locator('.hud-dock').boundingBox())!
+      assert.ok(box.x + box.width <= dock.x, 'plate ends before the sheet')
+      const hidden = await whole.evaluate(element => {
+        const { left, top, right, bottom } = element.getBoundingClientRect()
+        const inset = 4
+        return [[left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset]]
+          .filter(([x, y]) => !element.contains(document.elementFromPoint(x, y))).length
+      })
+      assert.equal(hidden, 0, 'no corner of the plate is covered')
+      await page.locator('.action-wheel-plate input[name=hp]').fill('-2')
+      await page.keyboard.press('Enter')
+      await sheet.locator('.sheet-hp-text', { hasText: '30' }).waitFor()
+    }
+    // Numbers in the display face use lining figures, also where a `font` shorthand resets the body's setting.
+    assert.match(await sheet.locator('.sheet-hp-text').evaluate(element => getComputedStyle(element).fontFeatureSettings), /lnum/)
     assert.deepEqual(problems, [])
   })
 }

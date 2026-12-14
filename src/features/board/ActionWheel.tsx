@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Activity, ChevronRight, Circle, Copy, Hand, Heart, HeartPulse, LogOut, ScrollText, Search, Shield, Sparkles, Swords, Users } from 'lucide-react'
 import type { Odds, RollMode } from '../../../shared/advantage.ts'
@@ -76,8 +76,15 @@ export function ActionWheel({ center, radius, bounds, title, actions, info, extr
   // Keep the whole wheel (and the plate under it) inside the board.
   const x = Math.max(reach + 4, Math.min(bounds.x - reach - 4, center.x))
   const y = Math.max(reach + 4, Math.min(bounds.y - reach - 110, center.y))
+  // The plate hangs under the wheel; with no room left above the dice bar it goes over the wheel instead (0.32.1).
+  const plate = useRef<HTMLDivElement>(null)
+  const [plateHeight, setPlateHeight] = useState(0)
+  useLayoutEffect(() => setPlateHeight(plate.current?.offsetHeight ?? 0))
+  const floor = bounds.y - (bounds.x > 760 ? 88 : 8)
+  const above = y + ring + 36 + plateHeight > floor && y - ring - 36 - plateHeight > 64
   return <div className="action-wheel" role="toolbar" aria-label={title}
-    style={{ left: x, top: y, '--ring': ring + 'px', '--hub': radius * 2 + 10 + 'px' } as CSSProperties}>
+    style={{ left: x, top: y, '--ring': ring + 'px', '--hub': radius * 2 + 10 + 'px',
+      '--wheel-x': x + 'px', '--board-width': bounds.x + 'px' } as CSSProperties}>
     <span className="action-wheel-hub" aria-hidden="true" />
     <span className="action-wheel-track" aria-hidden="true" />
     {shown.map((action, index) => {
@@ -90,7 +97,7 @@ export function ActionWheel({ center, radius, bounds, title, actions, info, extr
         <Icon size={20} aria-hidden="true" /><span>{shortLabel(action.label)}</span>
       </button>
     })}
-    <div className="action-wheel-plate" style={{ top: 'calc(50% + ' + (ring + 36) + 'px)' }}>
+    <div className="action-wheel-plate" ref={plate} style={{ [above ? 'bottom' : 'top']: 'calc(50% + ' + (ring + 36) + 'px)' }}>
       {info}
       {pages.length > 1 && <button type="button" className="action-wheel-page" aria-label="หน้าถัดไปของคำสั่ง"
         title="คำสั่งหน้าถัดไป" onClick={() => setPage((page + 1) % pages.length)}>
