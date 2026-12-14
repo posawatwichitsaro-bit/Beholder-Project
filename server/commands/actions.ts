@@ -271,7 +271,7 @@ export function actionCommand(ctx: CommandContext): unknown {
       case 'layOnHands': {
         const friend = targets[0]
         const cure = options.mode === 'cure'
-        const amount = cure ? 5 : number(options.amount ?? 1, 1, 200)
+        const amount = cure ? 5 : number(options.amount ?? 1, 1, 999)
         // The owner's rule (8 Dec): spend any amount from the pool at any time; only a picked target is healed or cured.
         spend(creature, layOnHandsName, amount)
         charge()
