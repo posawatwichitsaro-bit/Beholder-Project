@@ -1,4 +1,5 @@
 @import "./table.css";
+@import "./surfaces.css";
 
 /*
  * 0.24 · Carved wood and readable fields (Grimoire, medieval fantasy).
@@ -23,7 +24,7 @@
   --bh-field: #f7eedb;
   --bh-field-ink: #2a1a0e;
   --bh-field-line: #a8865a;
-  --bh-field-hint: #8a6f50;
+  --bh-field-hint: #715336;
 }
 
 /* ---------- 1. Text fields: parchment inlay, dark ink, always readable ---------- */
@@ -47,7 +48,7 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .manage-search input::placeholder { color: var(--bh-text-muted); }
 
 /* ---------- 2. Walnut planks for the dark surfaces ---------- */
-.bh-panel[data-surface='leather'], .entry form, .lobby-form {
+.bh-panel[data-surface='leather'], .entry form {
   background: var(--bh-wood);
   box-shadow: var(--bh-wood-bevel), var(--bh-shadow-2);
 }
@@ -56,7 +57,7 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 /* The lobby's own dark fields follow the same parchment inlay. */
 .lobby .lobby-form input { background-color: var(--bh-field); color: var(--bh-field-ink); border-color: var(--bh-field-line); }
 /* The empty-board card is a carved sign. */
-.empty .bh-empty { background: var(--bh-wood); border: 1px solid var(--bh-brass); box-shadow: var(--bh-wood-bevel), 0 10px 30px #000a; }
+.empty .bh-empty { background: var(--hud-frame); border: 1px solid var(--hud-edge); box-shadow: var(--hud-float); }
 
 /* Board tools: a narrow walnut column on the left edge of the map, icons only (names in the tooltip). */
 .table .board-tools,

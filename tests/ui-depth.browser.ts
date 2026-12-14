@@ -112,6 +112,13 @@ for (const [width, height] of [[1280, 800], [1920, 1080], [390, 844]]) {
     await press(player.locator('.dice-expand'))
     await press(player.getByRole('tab', { name: 'ประวัติ', exact: true }))
     await player.locator('.dice-history li').first().waitFor()
+    const menu = (await player.locator('.dice-menu').boundingBox())!
+    for (const result of await player.locator('.roll-feed li:visible').all()) {
+      const box = await result.boundingBox()
+      if (box && box.y < menu.y + menu.height && box.y + box.height > menu.y) {
+        assert.ok(box.x >= menu.x + menu.width + 8, 'floating rolls clear the open history by at least 8px')
+      }
+    }
     await shot(player, 'history')
     await press(player.locator('.dice-expand'))
     if (!phone) {

@@ -355,3 +355,16 @@
   border: 1px solid var(--hud-edge); border-radius: var(--hud-radius);
   box-shadow: var(--hud-raise);
 }
+
+/* Keep the live roll feed clear of the open ledger. On narrow boards the
+   ledger already displays the same results and has priority. */
+.table:has(.dice-bar.open .dice-history) .roll-feed { visibility: hidden; }
+@media (min-width: 1180px) {
+  .table:not(.with-combat):not(:has(> .hud-dock:not([hidden]))):has(.edge-bottom.open .dice-history) .roll-feed {
+    visibility: visible;
+    width: calc((100% - var(--hud-rail) - 620px) / 2 - 4 * var(--hud-gap));
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .roll-feed li { max-width: 100%; }
+  .roll-feed li span { overflow: hidden; text-overflow: ellipsis; }
+}

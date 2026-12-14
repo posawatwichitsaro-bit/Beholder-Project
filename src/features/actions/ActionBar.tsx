@@ -1,8 +1,7 @@
-import { Footprints } from 'lucide-react'
 import { useState } from 'react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
 import type { CSSProperties } from 'react'
-import { ChevronDown, ChevronUp, Pencil, Plus, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Footprints, Pencil, Plus, X } from 'lucide-react'
 import type { Actor, Scene } from '../../../shared/model.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { rollMenuProps } from '../../ui/RollMenu.tsx'
@@ -55,7 +54,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   const [collapsed, setCollapsed] = useState(() => readPref('collapsed', phone))
   const [picking, setPicking] = useState<{ def: BarAction; mode?: RollMode }>()
   const [editing, setEditing] = useState<CustomAction | 'new'>()
-  const section = useHudHeight<HTMLElement>('--ab-height')
+  const section = useHudHeight<HTMLElement>('--ab-height', true, collapsed ? 'collapsed' : picking?.def.id)
   const toggle = () => setCollapsed(value => { writePref('collapsed', !value); return !value })
   const { header } = model
   const customs = actor.customActions ?? []
