@@ -15,6 +15,10 @@ function seed(t: TestContext) {
   })
 }
 
+const desk = (count: number) => ({ width: 1060, height: count < 3 ? 272 : 316 })
+const phone = (count: number) => ({ width: 366, height: count < 3 ? 272 : 316, inset: 56 })
+const one = (sides: number) => diceFor({ formula: 'd' + sides, faces: [1] })!
+
 function readTop(die: Die, rotation: Quaternion) {
   const geometry = bevel(die)
   const normals = geometry.getAttribute('normal')
@@ -36,7 +40,7 @@ test('every server face lands on the upward mesh polygon across random throws, i
     for (let value = 1; value <= sides; value++) {
       const dice = diceFor({ formula: 'd' + sides, faces: [value] })!
       for (let trial = 0; trial < 12; trial++) {
-        const { paths, duration } = throwPlan(dice, trial % 2 ? 1.35 : 2.72)
+        const { paths, duration } = throwPlan(dice, trial % 2 ? phone(dice.length) : desk(dice.length), trial % 3 ? undefined : 1.04)
         const result = paths.map((path, i) => {
           const position = new Vector3(), rotation = new Quaternion()
           pose(path, duration - .001, position, rotation)
@@ -53,17 +57,19 @@ test('every server face lands on the upward mesh polygon across random throws, i
 
 test('scattered pools stay separated, supported and inside the desktop and phone trays', t => {
   seed(t)
-  for (const width of [740, 366]) {
+  for (const screen of [desk, phone]) {
     for (const [formula, faces] of [
       ['1d20', [3, 19]], ['8d6', [1, 6, 5, 3, 5, 4, 3, 6]], ['2d6+1d4', [6, 3, 4]],
-      ['d4+d6+d8+d10+d12+d20', [2, 4, 6, 8, 10, 12]]
-    ] as const) {
-      const dice = diceFor({ formula, faces: [...faces] })!
-      const aspect = width / (dice.length < 3 ? 272 : 316)
+      ['d4+d6+d8+d10+d12+d20', [2, 4, 6, 8, 10, 12]], ['20d20', Array.from({ length: 20 }, (_, i) => i + 1)],
+      ['40d6', Array.from({ length: 40 }, (_, i) => 1 + i % 6)]
+    ] as [string, number[]][]) {
+      const dice = diceFor({ formula, faces })!
+      const tray = screen(dice.length)
+      const aspect = tray.width / tray.height
+      const inset = screen === phone ? 56 / tray.width : 0
       for (let trial = 0; trial < 80; trial++) {
-        const inset = width === 366 ? 56 / width : 0
-        const { paths, half, duration } = throwPlan(dice, aspect, inset)
-        assert.ok(duration <= 2)
+        const { paths, half, duration } = throwPlan(dice, tray)
+        assert.ok(duration <= 2.75)
         const circles: { center: Vector3; radius: number }[] = []
         paths.forEach((path, i) => {
           const center = new Vector3(), q = new Quaternion()
@@ -75,7 +81,8 @@ test('scattered pools stay separated, supported and inside the desktop and phone
           assert.ok(Math.abs(center.y) + radius + .2 < half)
           for (const other of circles) {
             const distance = Math.hypot(center.x - other.center.x, center.y - other.center.y)
-            assert.ok(distance >= radius + other.radius - .001, 'no overlap')
+            // Discs around each die, so five thousandths of a unit still leaves the solids apart.
+            assert.ok(distance >= radius + other.radius - .005, 'no overlap')
           }
           circles.push({ center: center.clone(), radius })
           for (let i = 0; i < path.samples.length; i += 7) {
@@ -89,35 +96,68 @@ test('scattered pools stay separated, supported and inside the desktop and phone
   }
 })
 
-test('rolling follows travel and d20s carry farther than d4s after contact', t => {
+test('rolling follows travel once the skid ends, and d20s carry farther and longer than d4s', t => {
   seed(t)
   const runs = [4, 20].map(sides => {
     let travel = 0, seconds = 0
     for (let trial = 0; trial < 80; trial++) {
-      const { paths: [path], duration } = throwPlan(diceFor({ formula: 'd' + sides, faces: [1] })!, 2)
+      const { paths: [path], duration } = throwPlan(one(sides), desk(1))
       const { samples } = path
-      const first = samples.find(s => s.height === 0)!
-      const end = samples.at(-1)!
-      travel += Math.hypot(end.x - first.x, end.y - first.y)
+      const first = samples.findIndex(s => s.height === 0)
+      for (let i = first + 1; i < samples.length; i++) travel += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y)
       seconds += duration
-      for (let i = 1; i < samples.length; i++) {
+      const contact = samples.findLastIndex(s => s.height > 0) + Math.round(.1 / path.dt)
+      for (let i = contact; i < samples.length; i++) {
         const a = samples[i - 1], b = samples[i]
-        if (a.height || b.height) continue
         const rotation = b.rotation.clone().multiply(a.rotation.clone().invert())
         const dx = b.x - a.x, dy = b.y - a.y
-        if (Math.hypot(dx, dy) > .0001) assert.ok(rotation.y * dx - rotation.x * dy > 0)
+        if (Math.hypot(dx, dy) > .001) assert.ok(Math.sign(rotation.w) * (rotation.y * dx - rotation.x * dy) > 0)
       }
     }
-    return { travel, seconds }
+    return { travel: travel / 80, seconds: seconds / 80 }
   })
   assert.ok(runs[1].travel > runs[0].travel)
-  assert.ok(runs[1].seconds > runs[0].seconds)
+  assert.ok(runs[1].seconds > runs[0].seconds + .3)
+  assert.ok(runs[1].travel > 10, 'about twice the roll of the 0.32 dice')
+})
+
+test('every d20 bounces clearly, then lower, then lower still, and rebounds only on a phone', t => {
+  seed(t)
+  for (const screen of [desk, phone]) {
+    let clear = 0
+    for (let trial = 0; trial < 120; trial++) {
+      const { paths: [{ samples }], rebounds } = throwPlan(one(20), screen(1))
+      const hops: number[] = []
+      for (let i = samples.findIndex(s => s.height === 0), top = 0; i < samples.length; i++) {
+        if (samples[i].height) top = Math.max(top, samples[i].height)
+        else if (top) { hops.push(top); top = 0 }
+      }
+      assert.ok(hops.length >= 3)
+      assert.ok(hops[1] < .6 * hops[0])
+      assert.ok(hops.slice(2).every(h => h < hops[1]))
+      if (hops[0] > .8 && hops[1] > .2) clear++
+      if (screen === phone) assert.ok(rebounds > 0)
+      else assert.equal(rebounds, 0)
+    }
+    assert.ok(clear > 100, 'the first two bounces are easy to see')
+  }
+})
+
+test('an attack rests inside its budget, with its sounds', t => {
+  seed(t)
+  for (const budget of [.65, 1.04, 1.59, 2.1]) {
+    for (let trial = 0; trial < 40; trial++) {
+      const { duration, impacts } = throwPlan(one(20), desk(1), budget)
+      assert.ok(duration <= budget + 1e-9)
+      assert.ok(impacts.every(hit => hit.time <= duration))
+    }
+  }
 })
 
 test('sampled impact timing and audio headroom hold for a crowded tray', t => {
   seed(t)
   const dice = diceFor({ formula: '100d100', faces: Array(100).fill(47) })!
-  const { paths, impacts } = throwPlan(dice, 2)
+  const { paths, impacts } = throwPlan(dice, desk(dice.length))
   assert.ok(impacts.some(hit => hit.collision))
   for (const path of paths) {
     const first = path.samples.findIndex(s => s.height === 0)

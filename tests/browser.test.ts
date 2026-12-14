@@ -1236,10 +1236,10 @@ test('0.10: dice tumble in 3D and land on the rolled faces; reduced motion keeps
     await new Promise(resolve => setTimeout(resolve, 200))
     dice.renderer.forceContextRestore()
   })
-  await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 5000 })
+  await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 8000 })
   await command({ type: 'roll', formula: '1d20' })
   await page.locator('.dice-reveal-3d[data-dice="1"]').waitFor()
-  await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 5000 })
+  await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 8000 })
 
   // Reduced motion: the flat die, no 3D tray.
   await openPanel(page, 'ตั้งค่าการแสดงผล')
@@ -1248,6 +1248,112 @@ test('0.10: dice tumble in 3D and land on the rolled faces; reduced motion keeps
   await page.locator('.dice-reveal-die').waitFor()
   assert.equal(await page.locator('.dice-reveal-3d').count(), 0)
   assert.deepEqual(errors.filter(message => !/WebGL context|CONTEXT_LOST/i.test(message)), [])
+})
+
+/** Timestamps of what the table shows for each roll: the moving dice, the big total, the small label and the strike. */
+async function watchRolls(page: Page) {
+  await page.evaluate(() => {
+    const marks: Record<string, number> = {}
+    Object.assign(window, { rollMarks: marks })
+    const note = (key: string) => { marks[key] ??= performance.now() }
+    const tick = () => {
+      const reveal = document.querySelector<HTMLElement>('.dice-reveal')
+      const total = reveal?.querySelector<HTMLElement>('.dice-reveal-total')?.dataset.text
+      if (reveal) note('start ' + total)
+      if (reveal?.querySelector('[data-settled]')) note('total ' + total)
+      for (const label of document.querySelectorAll('.roll-feed li strong')) note('label ' + label.textContent)
+      const board = (window as unknown as { beholderBoard?: { effectLayer: { children: unknown[] } } }).beholderBoard
+      if (board?.effectLayer.children.length) note('strike')
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  return {
+    marks: () => page.evaluate(() => (window as unknown as { rollMarks: Record<string, number> }).rollMarks),
+    clear: () => page.evaluate(() => { const marks = (window as unknown as { rollMarks: Record<string, number> }).rollMarks; for (const key of Object.keys(marks)) delete marks[key] })
+  }
+}
+
+test('dice label: the small result label waits for the dice, never loses a roll, and attacks keep their pace', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const page = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await page.request.post(base + '/api/rooms', { data: { name: 'Dice label', member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => await (await page.request.get(path)).json() as Snapshot
+  const command = async (body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+    return (await state()).rolls
+  }
+  const gone = () => page.locator('.dice-reveal, .roll-feed').first().waitFor({ state: 'detached', timeout: 20000 })
+  await command({ type: 'scene', name: 'Tavern', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command({ type: 'activate', sceneId })
+  await command({ type: 'place', sceneId, x: 4, y: 3, sheet: { ...blankSheet(), name: 'Bram', attack: 15 } })
+  await command({ type: 'place', sceneId, x: 5, y: 3, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Wolf', hp: 900, maxHp: 900 } })
+  await page.goto(base + '/room/' + room.id)
+  await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const watch = await watchRolls(page)
+
+  // One ordinary roll. A modifier makes its total unlike any other here.
+  const single = (await command({ type: 'roll', formula: '1d20+100' })).at(-1)!.total
+  await page.locator('.roll-feed li strong', { hasText: String(single) }).waitFor()
+  let marks = await watch.marks()
+  assert.ok(marks['label ' + single] - marks['start ' + single] > 1000, 'the label waits for the roll')
+  assert.ok(Math.abs(marks['label ' + single] - marks['total ' + single]) < 120, 'and comes with the big total')
+  const shown = Date.now()
+  await page.locator('.dice-reveal').waitFor({ state: 'detached' })
+  assert.ok(Date.now() - shown > 1200, 'the result stays readable after the dice stop')
+  await gone()
+
+  // Six at once: every result gets a label, and those without a turn in the tray show theirs straight away.
+  const totals: number[] = []
+  for (let i = 0; i < 6; i++) totals.push((await command({ type: 'roll', formula: '1d4+' + (200 + 10 * i) })).at(-1)!.total)
+  for (const total of totals) {
+    await page.waitForFunction(text => ('label ' + text) in (window as unknown as { rollMarks: object }).rollMarks, total, { timeout: 20000 })
+  }
+  marks = await watch.marks()
+  for (const total of totals) {
+    if (marks['start ' + total]) assert.ok(Math.abs(marks['label ' + total] - marks['total ' + total]) < 120)
+  }
+  assert.ok(totals.some(total => !marks['start ' + total]), 'some had no reveal')
+  await gone()
+
+  // An attack at every pace: the d20 rests, with its label, before the strike, which keeps its moment.
+  for (const [pace, strike] of [['normal', 1100], ['slow', 1650], ['fast', 0]] as const) {
+    await page.evaluate(value => {
+      localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs')!), attackPace: value }))
+    }, pace)
+    await page.reload()
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    const attack = await watchRolls(page)
+    // Load the dice first, so this times the pace and not the download.
+    const warm = (await command({ type: 'roll', formula: '1d4+300' })).at(-1)!.total
+    await page.locator('.roll-feed li strong', { hasText: String(warm) }).waitFor()
+    await gone()
+    await attack.clear()
+    const { scenes } = await state()
+    const before = (await state()).rolls.length
+    const rolls = await command({ type: 'sheetRoll', rollType: 'attack', sceneId, actorId: scenes[0].tokens[0].actorId, targetId: scenes[0].tokens[1].actorId })
+    const total = rolls[before].total
+    await page.waitForFunction(text => ('label ' + text) in (window as unknown as { rollMarks: object }).rollMarks && 'strike' in (window as unknown as { rollMarks: object }).rollMarks, total)
+    const times = await attack.marks()
+    const start = times['start ' + total]
+    assert.ok(Math.abs(times.strike - start - strike) < 200, pace + ': strike at ' + Math.round(times.strike - start))
+    assert.ok(times['label ' + total] - start < Math.max(strike, 700) + 120, pace + ': label at ' + Math.round(times['label ' + total] - start))
+    await gone()
+  }
+
+  // Reduced motion has no dice to wait for.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await page.locator(boardCanvas).waitFor()
+  const still = await watchRolls(page)
+  const flat = (await command({ type: 'roll', formula: '1d20+400' })).at(-1)!.total
+  await page.locator('.roll-feed li strong', { hasText: String(flat) }).waitFor()
+  marks = await still.marks()
+  assert.ok(marks['label ' + flat] - marks['start ' + flat] < 120)
 })
 
 test('0.11: movement counts against Speed, drop on a foe to attack, one-click conditions, play keys and undo', { timeout: 90000 }, async t => {

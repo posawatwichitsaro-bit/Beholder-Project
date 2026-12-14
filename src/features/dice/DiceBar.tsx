@@ -10,6 +10,7 @@ import { usePrefs } from '../../state/prefs.ts'
 import { MoveHandle, rollMenuProps, useMovable } from '../../ui/index.ts'
 import { composeFormula } from './dicePool.ts'
 import { diceOutcome } from './diceOutcome.ts'
+import { readyLabels, useWaiting } from './dice3d/waiting.ts'
 
 const sizes = [4, 6, 8, 10, 12, 20, 100] as const
 const signed = (value: number) => (value >= 0 ? '+' : '') + value
@@ -33,19 +34,27 @@ type Tab = 'dice' | 'character' | 'saved' | 'history'
 /**
  * The roll log at the side of the board (0.23 feedback): each new roll shows for a few
  * seconds and fades; the whole list stays in the Log. Rolls already there on load are not shown.
+ * A roll whose 3D dice are still moving appears when they stop, and its seconds count from there.
  */
 export function RollFeed({ rolls }: { rolls: Roll[] }) {
   const seen = useRef<Set<string> | null>(null)
+  const pending = useRef(new Map<string, Roll>())
+  const waiting = useWaiting(state => state.ids)
   const [fresh, setFresh] = useState<Roll[]>([])
   const timers = useRef<number[]>([])
   useEffect(() => {
     if (!seen.current) { seen.current = new Set(rolls.map(roll => roll.id)); return }
-    const added = rolls.filter(roll => !seen.current!.has(roll.id))
+    for (const roll of rolls) {
+      if (seen.current.has(roll.id)) continue
+      seen.current.add(roll.id)
+      pending.current.set(roll.id, roll)
+    }
+    // DiceReveal sits before this in the table, so its holds are already in the store.
+    const added = readyLabels(pending.current, rolls, useWaiting.getState().ids)
     if (!added.length) return
-    added.forEach(roll => seen.current!.add(roll.id))
     setFresh(current => [...current, ...added].slice(-4))
     timers.current.push(window.setTimeout(() => setFresh(current => current.filter(roll => !added.includes(roll))), 6000))
-  }, [rolls])
+  }, [rolls, waiting])
   useEffect(() => () => timers.current.forEach(timer => window.clearTimeout(timer)), [])
   if (!fresh.length) return null
   return <ol className="roll-feed" aria-hidden="true">{fresh.map(entry => <li key={entry.id} data-outcome={diceOutcome(entry)} data-secret={entry.privateTo ? 'true' : undefined}>
