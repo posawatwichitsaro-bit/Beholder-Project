@@ -201,6 +201,16 @@ test('0.32 Paladin and Fighter: Lay On Hands heals from the pool or cures Poison
   assert.throws(() => use('rog', { actionId: 'feature:layOnHands', targetIds: ['monk'], options: { amount: 4 } }), /เหลือ/)
   run(mira, { type: 'undo' })
   assert.deepEqual([friend.conditions, paladin.resources[0].used], ['Poisoned', 7], 'undo gives the cure back')
+  paladin.resources = [{ name: 'Lay On Hands', max: 201, used: 0, short: 'none' }]
+  friend.hp = 10
+  friend.maxHp = 250
+  const paladinHp = paladin.hp
+  for (const { targetIds, healedHp } of [{ targetIds: ['monk'], healedHp: 211 }, { targetIds: undefined, healedHp: 10 }]) {
+    use('rog', { actionId: 'feature:layOnHands', targetIds, options: { amount: 201 } })
+    assert.deepEqual([paladin.resources[0].used, friend.hp, paladin.hp], [201, healedHp, paladinHp])
+    run(mira, { type: 'undo' })
+    assert.deepEqual([paladin.resources[0].used, friend.hp, paladin.hp], [0, 10, paladinHp])
+  }
   // Fighter: Action Surge adds an Action; a spell on it is warned about.
   const fighter = rogue()
   fighter.classLevel = 'Fighter 2'
