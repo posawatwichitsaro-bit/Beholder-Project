@@ -1,4 +1,4 @@
-import type { DiceOutcome } from './diceOutcome.ts'
+import type { Die } from './dice3d/plan.ts'
 
 let context: AudioContext | undefined
 const audio = () => (context ??= new AudioContext())
@@ -46,111 +46,28 @@ function tone(ctx: AudioContext, at: number, from: number, to: number, length: n
   oscillator.stop(at + length + 0.05)
 }
 
-/** A soft room for the dice: a gentle compressor plus a short, warm reverb tail (built once from decaying noise). */
-let diceBus: AudioNode | undefined
-function bus(ctx: AudioContext) {
-  if (diceBus) return diceBus
-  const input = ctx.createGain()
-  const compressor = ctx.createDynamicsCompressor()
-  compressor.threshold.value = -20
-  compressor.ratio.value = 3
-  compressor.attack.value = 0.003
-  compressor.release.value = 0.15
-  const length = Math.floor(ctx.sampleRate * 0.45)
-  const impulse = ctx.createBuffer(2, length, ctx.sampleRate)
-  for (let channel = 0; channel < 2; channel++) {
-    const data = impulse.getChannelData(channel)
-    for (let sample = 0; sample < length; sample++) data[sample] = (Math.random() * 2 - 1) * (1 - sample / length) ** 3
-  }
-  const reverb = ctx.createConvolver()
-  reverb.buffer = impulse
-  const wet = ctx.createGain()
-  wet.gain.value = 0.22
-  const warmth = ctx.createBiquadFilter()
-  warmth.type = 'lowpass'
-  warmth.frequency.value = 5200
-  input.connect(warmth).connect(compressor).connect(ctx.destination)
-  warmth.connect(reverb).connect(wet).connect(compressor)
-  return diceBus = input
-}
-
-/** One die meeting felt over wood: a rounded low thock, a little click on top, and a soft hiss as it settles. */
-function tap(ctx: AudioContext, out: AudioNode, at: number, loudness: number, pitch: number, length = 0.11) {
-  const body = ctx.createOscillator()
-  const bodyGain = ctx.createGain()
-  body.type = 'triangle'
-  body.frequency.setValueAtTime(pitch, at)
-  body.frequency.exponentialRampToValueAtTime(pitch * 0.72, at + length)
-  bodyGain.gain.setValueAtTime(0.0001, at)
-  bodyGain.gain.exponentialRampToValueAtTime(loudness, at + 0.003)
-  bodyGain.gain.exponentialRampToValueAtTime(0.0001, at + length)
-  body.connect(bodyGain).connect(out)
-  body.start(at)
-  body.stop(at + length + 0.02)
-
-  const click = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.025), ctx.sampleRate)
-  const data = click.getChannelData(0)
-  for (let sample = 0; sample < data.length; sample++) data[sample] = (Math.random() * 2 - 1) * (1 - sample / data.length) ** 3
-  const noise = ctx.createBufferSource()
-  const filter = ctx.createBiquadFilter()
-  const noiseGain = ctx.createGain()
-  noise.buffer = click
-  filter.type = 'bandpass'
-  filter.Q.value = 2.5
-  filter.frequency.value = 2200 + Math.random() * 1400
-  noiseGain.gain.value = loudness * 0.35
-  noise.connect(filter).connect(noiseGain).connect(out)
-  noise.start(at)
-}
-
-/** A short shake in the hand before the throw: tiny, quick clicks that swell and stop. */
-function rattle(ctx: AudioContext, out: AudioNode, at: number) {
-  for (let index = 0; index < 7; index++) {
-    const when = at + index * 0.028 + Math.random() * 0.008
-    tap(ctx, out, when, 0.035 + index * 0.006, 900 + Math.random() * 500, 0.03)
-  }
-}
-
-/** A soft bell: a sine with a quiet octave, slow attack and long fade (for the result). */
-function bell(ctx: AudioContext, out: AudioNode, at: number, note: number, loudness: number, length: number) {
-  for (const [ratio, share] of [[1, 1], [2, 0.35], [3.01, 0.12]] as const) {
-    const oscillator = ctx.createOscillator()
-    const gain = ctx.createGain()
-    oscillator.type = 'sine'
-    oscillator.frequency.value = note * ratio
-    gain.gain.setValueAtTime(0.0001, at)
-    gain.gain.exponentialRampToValueAtTime(loudness * share, at + 0.012)
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + length / ratio)
-    oscillator.connect(gain).connect(out)
-    oscillator.start(at)
-    oscillator.stop(at + length + 0.05)
-  }
-}
-
-/**
- * Dice rolled into a felt tray (synthesized, no files), smoothed in 0.23: a short
- * rattle in the hand, then rounded knocks that bounce closer together and settle with
- * one soft "thock", all through a warm little room. A natural 20 rings a rising
- * three-note bell; a natural 1 sinks with a low, muffled two-note fall.
- * Silent where audio is unavailable.
- */
-export function playDiceSound(outcome: DiceOutcome) {
+/** The tray supplies its loaded synthesizer so impact timing never waits for a fetch. */
+export function playDiceSound(throwSamples?: Die[] | ((rate: number) => Float32Array<ArrayBuffer>)) {
   try {
     const ctx = audio()
-    if (ctx.state === 'suspended') void ctx.resume()
-    const out = bus(ctx)
-    const now = ctx.currentTime + 0.01
-    rattle(ctx, out, now)
-    const land = now + 0.24
-    const bounces = [0, 0.15, 0.26, 0.34, 0.4, 0.44]
-    bounces.forEach((offset, index) => tap(ctx, out, land + offset + Math.random() * 0.012, 0.3 * (1 - index / 8), 150 + Math.random() * 70 - index * 6))
-    const settle = land + 0.5
-    tap(ctx, out, settle, 0.16, 120, 0.16)
-    if (outcome === 'critical') [784, 988, 1319].forEach((note, index) => bell(ctx, out, settle + 0.12 + index * 0.09, note, 0.13, 1.4))
-    if (outcome === 'fumble') {
-      bell(ctx, out, settle + 0.12, 220, 0.12, 0.9)
-      bell(ctx, out, settle + 0.34, 165, 0.12, 1.2)
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+    const play = (samples: Float32Array<ArrayBuffer>) => {
+      const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate)
+      buffer.copyToChannel(samples, 0)
+      const source = ctx.createBufferSource()
+      source.buffer = buffer
+      source.connect(ctx.destination)
+      source.start()
     }
+    if (typeof throwSamples === 'function') play(throwSamples(ctx.sampleRate))
+    else void import('./dice3d/wood.ts').then(({ wood }) => {
+      // The flat reveal has a shorter CSS animation and no WebGL timeline.
+      const contacts = (throwSamples ?? [{ sides: 20 }]).flatMap(({ sides }) => {
+        const offset = .1 * Math.random()
+        return [.12, .35, .46, .515].map((time, i) => ({ time: time + offset, speed: 11 * .48 ** i, sides }))
+      })
+      play(wood(contacts.sort((a, b) => a.time - b.time), ctx.sampleRate))
+    }).catch(() => {})
   } catch { /* audio unavailable */ }
 }
 

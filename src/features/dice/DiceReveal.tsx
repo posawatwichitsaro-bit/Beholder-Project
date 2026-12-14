@@ -5,7 +5,6 @@ import { diceOutcome, dieOf, faceOf } from './diceOutcome.ts'
 import type { DiceOutcome } from './diceOutcome.ts'
 import { playDiceSound } from './sound.ts'
 import { diceFor } from './dice3d/plan.ts'
-import type { Die } from './dice3d/plan.ts'
 
 type Reveal = { roll: Roll; outcome: DiceOutcome; key: number }
 const shapes: Record<number, string> = {
@@ -28,6 +27,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const sound = usePrefs(state => state.sound)
   // 3D dice unless switched off or motion is reduced (the app setting or the system one).
   const dice3d = usePrefs(state => state.dice3d && !state.reduceMotion) && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [failed, setFailed] = useState<number>()
   const tray = useRef<HTMLDivElement>(null)
   const seen = useRef<Set<string> | null>(null)
   const queue = useRef<Reveal[]>([])
@@ -48,14 +48,15 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
 
   useEffect(() => {
     if (!current) return
-    if (sound) playDiceSound(current.outcome)
     // 3D dice need time to land and be read before the reveal fades.
-    const shows3d = dice3d && Boolean(diceFor(current.roll))
+    const dice = diceFor(current.roll)
+    const shows3d = dice3d && Boolean(dice)
+    if (sound && !shows3d) playDiceSound(dice)
     const timer = setTimeout(() => setCurrent(queue.current.shift()), (current.outcome === 'normal' ? 2000 : 2900) + (shows3d ? 900 : 0))
     return () => clearTimeout(timer)
   }, [current])
   // three.js loads with the first 3D roll; a slow or failed load just leaves the flat die.
-  const list = current && dice3d ? diceFor(current.roll) : undefined
+  const list = current && current.key !== failed && dice3d ? diceFor(current.roll) : undefined
   useEffect(() => {
     if (!current || !list || !tray.current) return
     let cancelled = false
@@ -63,8 +64,12 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     import('./dice3d/tray.ts').then(module => {
       if (cancelled) return
       host.dataset.ready = 'true'
-      void module.playDice(host, list as Die[], current.outcome)
-    }).catch(() => {})
+      void module.playDice(host, list, current.outcome, sound)
+    }).catch(() => {
+      if (cancelled) return
+      setFailed(current.key)
+      if (sound) playDiceSound(list)
+    })
     return () => { cancelled = true; import('./dice3d/tray.ts').then(module => module.stopDice()).catch(() => {}) }
   }, [current?.key, Boolean(list)])
 
