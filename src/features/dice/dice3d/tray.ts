@@ -59,13 +59,20 @@ function clear() {
 /** The dice get the width between the tool rail and the panels, centred like the total above them. */
 function measure(host: HTMLElement, count: number) {
   const phone = window.innerWidth <= 760
-  const height = Math.min(count < 3 ? 272 : 316, Math.max(150, window.innerHeight * .4))
+  const full = Math.min(count < 3 ? 272 : 316, Math.max(150, window.innerHeight * .4))
+  // In a fight the dice rest above the Action Bar (dice.css) and the total stays under the turn pieces (0.32.1).
+  // Where that leaves less room the whole throw is drawn smaller; its motion is the same.
+  const table = host.closest('.table')
+  const turn = [...table?.querySelectorAll('.initiative-bar, .turn-banner') ?? []]
+    .map(element => element.getBoundingClientRect().bottom).filter(bottom => bottom < window.innerHeight / 2)
+  const room = host.getBoundingClientRect().bottom - host.offsetTop - 8 - Math.max(0, ...turn)
+  const height = turn.length ? Math.min(full, Math.max(160, room)) : full
   if (phone) return { width: Math.max(1, window.innerWidth - 24), height, inset: 56 }
   const box = host.getBoundingClientRect()
   const centre = (box.left + box.right) / 2
-  const dock = host.closest('.table')?.querySelector(':scope > .hud-dock:not([hidden])')?.getBoundingClientRect()
+  const dock = table?.querySelector(':scope > .hud-dock:not([hidden])')?.getBoundingClientRect()
   const right = dock?.width ? dock.left - 12 : window.innerWidth - 118
-  return { width: Math.max(360, Math.min(1120, 2 * Math.min(centre - 78, right - centre))), height }
+  return { width: Math.max(360, Math.min(1120, 2 * Math.min(centre - 78, right - centre)) * height / full), height }
 }
 
 /** `deadline` is the moment an attack needs its dice at rest. Other throws take their natural time. */

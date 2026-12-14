@@ -63,6 +63,9 @@
   .dice-reveal[data-outcome] .dice-reveal-text::before, .dice-reveal[data-outcome] .dice-reveal-text::after { display: none; }
 }
 @media (max-width: 760px) { .dice-reveal { bottom: 120px; } .table:has(> .hud-dock:not([hidden])) .dice-reveal { left: 50%; } }
+/* 0.32.1: over the Action Bar, not on it. An open bottom sheet on a phone leaves no room, so there the dice stay put. */
+.table:has(.action-bar:not(.sheet)) .dice-reveal { bottom: calc(150px + var(--ab-height, 0px) + 8px); }
+.table:has(.action-bar.sheet.collapsed) .dice-reveal { bottom: calc(140px + var(--ab-height, 0px) + 8px); }
 
 /* ---------- Adventure Log ---------- */
 .adventure-log { display: flex; flex-direction: column; gap: 8px; min-height: 100%; }

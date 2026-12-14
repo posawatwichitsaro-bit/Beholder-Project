@@ -1395,6 +1395,12 @@ test('dice label: the small result label waits for the dice, never loses a roll,
     await page.waitForFunction(text => ('label ' + text) in (window as unknown as { rollMarks: object }).rollMarks && 'strike' in (window as unknown as { rollMarks: object }).rollMarks, total)
     const times = await attack.marks()
     const start = times['start ' + total]
+    // 0.32.1: dice and total sit between the turn pieces and the Action Bar.
+    if (pace === 'slow') assert.deepEqual(await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect()
+      const bar = box('.action-bar')!, dice = box('.dice-reveal-3d')!, text = box('.dice-reveal-text')!
+      return { bar: dice.bottom <= bar.top, turn: ['.initiative-bar', '.turn-banner'].every(name => (box(name)?.bottom ?? 0) <= text.top) }
+    }), { bar: true, turn: true })
     assert.ok(Math.abs(times.strike - start - strike) < 200, pace + ': strike at ' + Math.round(times.strike - start))
     assert.ok(times['label ' + total] - start < Math.max(strike, 700) + 120, pace + ': label at ' + Math.round(times['label ' + total] - start))
     assert.ok(Math.abs(times['history ' + total] - times['label ' + total]) < 50, pace + ': label at ' + Math.round(times['label ' + total] - start) + ', history at ' + Math.round(times['history ' + total] - start))
