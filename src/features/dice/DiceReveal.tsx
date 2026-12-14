@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Roll } from '../../../shared/model.ts'
 import { usePrefs } from '../../state/prefs.ts'
 import { diceOutcome, dieOf, faceOf } from './diceOutcome.ts'
 import type { DiceOutcome } from './diceOutcome.ts'
 import { playDiceSound } from './sound.ts'
+import { currentPace } from '../../state/pacing.ts'
+import './dice3d/reveal.css'
 import { diceFor } from './dice3d/plan.ts'
-import type { Die } from './dice3d/plan.ts'
+import { enqueue, fadeTime, hold, inAttack, landsWithHp, loadLimit, readingTime, release, rollLimit, useWaiting } from './dice3d/waiting.ts'
 
 type Reveal = { roll: Roll; outcome: DiceOutcome; key: number }
 const shapes: Record<number, string> = {
@@ -21,59 +23,117 @@ const shapes: Record<number, string> = {
  * A short dice animation for each new roll at the table (yours and others'):
  * the die tumbles, lands on its face, then shows the total. Natural 20s burst
  * gold, natural 1s shake red. Since 0.23 there is no backdrop: the dice land on
- * the map like on a tray and the total bounces up above them. Purely visual — the dice tray and log announce
+ * the map like on a tray and the total bounces up above them. While 3D dice are
+ * on their way their roll is on hold (dice3d/waiting.ts): the small label by the board
+ * and the roll's line in the lists appear with the total. Purely visual — the dice tray and log announce
  * results to screen readers — so its text lives in CSS attributes, not the DOM.
  */
 export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const sound = usePrefs(state => state.sound)
   // 3D dice unless switched off or motion is reduced (the app setting or the system one).
   const dice3d = usePrefs(state => state.dice3d && !state.reduceMotion) && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [settled, setSettled] = useState<number>()
+  const [failed, setFailed] = useState<number>()
+  const [leaving, setLeaving] = useState<number>()
+  const settledAt = useRef(0)
   const tray = useRef<HTMLDivElement>(null)
   const seen = useRef<Set<string> | null>(null)
   const queue = useRef<Reveal[]>([])
+  const [queued, setQueued] = useState(false)
   const counter = useRef(0)
   const [current, setCurrent] = useState<Reveal>()
+  const next = () => { setCurrent(queue.current.shift()); setQueued(queue.current.length > 0) }
 
-  useEffect(() => {
+  // Before the paint, so an open history never shows a new total for a frame.
+  useLayoutEffect(() => {
     // Rolls already on the table when the board opens are history, not news.
     if (!seen.current) { seen.current = new Set(rolls.map(roll => roll.id)); return }
     const fresh = rolls.filter(roll => !seen.current!.has(roll.id))
-    for (const roll of fresh) {
-      seen.current.add(roll.id)
-      queue.current.push({ roll, outcome: diceOutcome(roll), key: ++counter.current })
-    }
-    queue.current = queue.current.slice(-3)
-    if (!current && queue.current.length) setCurrent(queue.current.shift())
+    if (!fresh.length) return
+    const { queue: waiting, skipped } = enqueue(queue.current, fresh.map(roll => {
+      seen.current!.add(roll.id)
+      return { roll, outcome: diceOutcome(roll), key: ++counter.current }
+    }))
+    queue.current = waiting
+    if (dice3d) hold(waiting.filter(({ roll }) => diceFor(roll) || landsWithHp(roll)).map(({ roll }) => roll.id))
+    release(skipped.map(({ roll }) => roll.id))
+    if (current) setQueued(true)
+    else next()
   }, [rolls])
+  // Damage comes out with the HP drop on the board, wherever its dice are by then. That counts from
+  // when the hit was applied: on arrival, or later when the DM confirms it.
+  useLayoutEffect(() => {
+    const hits = rolls.filter(roll => landsWithHp(roll) && useWaiting.getState().ids.has(roll.id)).map(roll => roll.id)
+    if (hits.length) setTimeout(() => release(hits), currentPace().damage)
+  }, [rolls])
+  useEffect(() => () => release([...seen.current ?? []]), [])
 
-  useEffect(() => {
-    if (!current) return
-    if (sound) playDiceSound(current.outcome)
-    // 3D dice need time to land and be read before the reveal fades.
-    const shows3d = dice3d && Boolean(diceFor(current.roll))
-    const timer = setTimeout(() => setCurrent(queue.current.shift()), (current.outcome === 'normal' ? 2000 : 2900) + (shows3d ? 900 : 0))
-    return () => clearTimeout(timer)
-  }, [current])
   // three.js loads with the first 3D roll; a slow or failed load just leaves the flat die.
-  const list = current && dice3d ? diceFor(current.roll) : undefined
+  const list = current && current.key !== failed && dice3d ? diceFor(current.roll) : undefined
+  const attack = Boolean(current && inAttack(current.roll))
+  const rolling = Boolean(list) && settled !== current?.key
+  // The result is out with the total, or at once when no dice are on their way.
+  useEffect(() => { if (current && !rolling && !landsWithHp(current.roll)) release([current.roll.id]) }, [current, rolling])
+  const celebrate = Boolean(current && current.outcome !== 'normal')
+  // The flat die runs on its CSS clock. An attack keeps one fixed clock from the start,
+  // whatever its dice do, so it holds its place between the strike and the damage.
+  const fixed = Boolean(current) && (attack || !list)
+  useEffect(() => {
+    if (!fixed) return
+    const timer = setTimeout(next, (celebrate ? 2900 : 2000) + (list ? 900 : 0))
+    return () => clearTimeout(timer)
+  }, [current, fixed])
+  // Other 3D throws take the time they need, then stay for a reading time after they stop.
+  useEffect(() => {
+    if (!current || fixed || rolling || leaving === current.key) return
+    const left = settledAt.current + readingTime(celebrate, queued) - performance.now()
+    const timer = setTimeout(() => setLeaving(current.key), Math.max(0, left))
+    return () => clearTimeout(timer)
+  }, [current, fixed, rolling, queued])
+  useEffect(() => {
+    if (!current || leaving !== current.key) return
+    const timer = setTimeout(next, fadeTime)
+    return () => clearTimeout(timer)
+  }, [current, leaving])
+  useEffect(() => {
+    if (current && sound && !list && current.key !== failed) playDiceSound(diceFor(current.roll))
+  }, [current])
   useEffect(() => {
     if (!current || !list || !tray.current) return
     let cancelled = false
     const host = tray.current
+    // The d20 of an attack rests just before the strike. Damage dice, and throws with more rolls waiting, stay short.
+    const budget = attack ? current.roll.outcome ? currentPace().strike - 60 : 1750 : queue.current.length ? 2000 : undefined
+    const deadline = budget === undefined ? undefined : performance.now() + budget
+    const settle = () => {
+      if (cancelled) return
+      settledAt.current = performance.now()
+      setSettled(current.key)
+    }
+    const fail = () => {
+      if (cancelled) return
+      setFailed(current.key)
+      if (sound) playDiceSound(list)
+    }
+    let limit = setTimeout(fail, attack ? loadLimit / 2 : loadLimit)
     import('./dice3d/tray.ts').then(module => {
+      clearTimeout(limit)
       if (cancelled) return
       host.dataset.ready = 'true'
-      void module.playDice(host, list as Die[], current.outcome)
-    }).catch(() => {})
-    return () => { cancelled = true; import('./dice3d/tray.ts').then(module => module.stopDice()).catch(() => {}) }
+      // A hidden tab draws no frames, so the result must not depend on them.
+      limit = setTimeout(settle, rollLimit)
+      return module.playDice(host, list, current.outcome, sound, deadline)
+    }).then(settle).catch(fail).finally(() => clearTimeout(limit))
+    return () => { cancelled = true; clearTimeout(limit); import('./dice3d/tray.ts').then(module => module.stopDice()).catch(() => {}) }
   }, [current?.key, Boolean(list)])
 
   if (!current) return null
   const { roll, outcome } = current
   const sides = dieOf(roll)
   const banner = outcome === 'critical' ? 'CRITICAL!' : outcome === 'fumble' ? 'พลาดเต็ม ๆ' : ''
-  return <div key={current.key} className="dice-reveal" data-outcome={outcome} data-3d={list ? 'true' : undefined} aria-hidden="true">
-    <div className="dice-reveal-text">
+  return <div key={current.key} className="dice-reveal" data-outcome={outcome} data-3d={list ? 'true' : undefined}
+    data-stage={fixed ? undefined : leaving === current.key ? 'leaving' : 'staying'} aria-hidden="true">
+    <div className="dice-reveal-text" data-settled={settled === current.key || undefined}>
       {banner && <span className="dice-reveal-banner" data-text={banner} />}
       <span className="dice-reveal-total" data-text={String(roll.total)} />
       <span className="dice-reveal-who" data-text={roll.name + ' · ' + roll.label} />

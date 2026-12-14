@@ -1,0 +1,20 @@
+/* The text keeps its space while the dice travel. Start existing effects
+   from the final rendered frame, independently of load time and throw length. */
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled]) { visibility: hidden; }
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled])::before,
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled])::after,
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled]) > span::after { animation: none; }
+.dice-reveal[data-3d] .dice-reveal-text[data-settled] .dice-reveal-total::after { animation-delay: 0s; }
+.dice-reveal[data-3d][data-outcome=fumble] .dice-reveal-text[data-settled] .dice-reveal-total::after { animation-delay: 0s, .6s; }
+.dice-reveal[data-3d] .dice-reveal-text[data-settled] .dice-reveal-banner::after { animation-delay: .2s; }
+.dice-reveal[data-3d] .dice-reveal-text[data-settled] .dice-reveal-who::after,
+.dice-reveal[data-3d][data-outcome] .dice-reveal-text[data-settled]::before,
+.dice-reveal[data-3d][data-outcome] .dice-reveal-text[data-settled]::after { animation-delay: .05s; }
+
+/* The whole reveal leaves a reading time after the dice stop. Attacks keep the fixed clock in dice.css. */
+.dice-reveal.dice-reveal[data-3d][data-stage=staying] { animation: none; }
+.dice-reveal.dice-reveal[data-3d][data-stage=leaving] { animation: dice-out .45s ease-in forwards; }
+/* Dice come in over the side of the tray instead of appearing at a hard line. */
+.dice-reveal-3d canvas { --edge: min(28px, 3%); mask-image: linear-gradient(90deg, transparent, #000 var(--edge), #000 calc(100% - var(--edge)), transparent); }
+/* An Adventure Log line whose dice still move: only screen readers get it yet. */
+.adventure-log-list .dice-waiting { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
