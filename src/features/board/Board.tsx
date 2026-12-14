@@ -1,3 +1,4 @@
+import { Footprints } from 'lucide-react'
 import { currentPace, shownHp, useHpHold } from '../../state/pacing.ts'
 import { TransformControls, TransformHandles } from './TransformHandles.tsx'
 import type { Shape } from './TransformHandles.tsx'
@@ -45,7 +46,7 @@ import { feetMoved, moveCost, speedReasons } from '../../../shared/movement.ts'
 import { speedAllowance } from '../../../shared/actions.ts'
 import { parseConditions, srdConditions } from '../../../shared/conditions.ts'
 import { TurnChips } from '../combat/TurnChips.tsx'
-import { econGlyph, econText } from '../combat/economyText.ts'
+import { econText } from '../combat/economyText.ts'
 import type { ObjectLook, PixiBoard, TokenLook } from './pixiBoard.ts'
 
 /** A token-bar / context command. `roll` makes it a d20 roll with a right-click menu for Advantage or Disadvantage. */
@@ -1095,7 +1096,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
             {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(barActor.hp) : barActor.hp + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
             {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
-              <span aria-hidden="true">{econGlyph.move} </span>{econText.move(barBudget.speed - barBudget.used, barBudget.speed)}{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
+              <Footprints className="bh-movement" size={14} aria-hidden="true" /> {econText.move(barBudget.speed - barBudget.used, barBudget.speed)}{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
           </span>
           {/* 0.28: players get it for their own Character and Companion; reviving stays with the DM. */}
           {quickHp && barActor && (dm || (barSheet?.kind === 'pc' && barSheet.life !== 'dead' && controlsActor(barSheet, room.me.id))) && <form className="quick-hp" onSubmit={async event => {

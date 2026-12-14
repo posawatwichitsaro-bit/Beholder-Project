@@ -1,3 +1,4 @@
+import { Footprints } from 'lucide-react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
 import { shownHp, useHpHold } from '../../state/pacing.ts'
 import { feetMoved } from '../../../shared/movement.ts'
@@ -116,7 +117,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
             {active && left && <small className={'initiative-econ' + (left.action < 0 || left.bonus < 0 ? ' over' : '')} title={[econText.action(left.action, left.allowed), econText.bonus(left.bonus), econText.reaction(left.reaction)].join(' · ')}>
               <span aria-hidden="true">เหลือ {econGlyph.action}{Math.max(0, left.action)} {econGlyph.bonus}{Math.max(0, left.bonus)} {econGlyph.reaction}{left.reaction ? 0 : 1}</span>
               <span className="bh-visually-hidden">{econText.action(left.action, left.allowed)} · {econText.bonus(left.bonus)} · {econText.reaction(left.reaction)}</span></small>}
-            {active && moved && <small className={'initiative-moved' + (moved.used > moved.speed ? ' over' : '')}><span aria-hidden="true">{econGlyph.move} </span>{econText.move(moved.speed - moved.used, moved.speed)}</small>}
+            {active && moved && <small className={'initiative-moved' + (moved.used > moved.speed ? ' over' : '')}><Footprints className="bh-movement" size={14} aria-hidden="true" /> {econText.move(moved.speed - moved.used, moved.speed)}</small>}
             {(actor.conditions || actor.effects?.length) ? <ConditionBadges creature={actor} max={2} size={11} /> : null}
             <b className="initiative-score">{initiative}</b>
           </button>

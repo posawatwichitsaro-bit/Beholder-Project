@@ -346,3 +346,12 @@
 /* 0.31 QA: on a phone the open dice menu is what the player is using, so it goes over the turn banner
    (its tabs stay readable); closing the menu brings the banner back on top. Riders and dialogs stay above. */
 @media (max-width: 640px) { .table .dice-bar.open { z-index: 4; } }
+
+/* A live result can outlast the switch to the history tab. Keep the entire
+   reveal behind the open ledger and give the caption its own dark backing. */
+.table .dice-bar.open:has(.dice-history) { z-index: 4; }
+.dice-reveal-text {
+  background: #160e0cf5; padding: var(--bh-space-1) var(--bh-space-3);
+  border: 1px solid var(--hud-edge); border-radius: var(--hud-radius);
+  box-shadow: var(--hud-raise);
+}

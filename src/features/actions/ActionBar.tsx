@@ -1,3 +1,4 @@
+import { Footprints } from 'lucide-react'
 import { useState } from 'react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
 import type { CSSProperties } from 'react'
@@ -79,7 +80,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
       <span className="ab-res" data-spent={header.reaction.used || undefined} title="คืนเมื่อเริ่มเทิร์นของตัวเอง">
         <i aria-hidden="true">{econGlyph.reaction}</i> {econText.reaction(Boolean(header.reaction.used))}</span>
       {header.movement && <span className="ab-res" data-over={header.movement.left < 0 || undefined} title="ระยะเดินที่เหลือในเทิร์นนี้">
-        <i aria-hidden="true">{econGlyph.move}</i> {econText.move(header.movement.left, header.movement.speed)}</span>}
+        <Footprints className="bh-movement" size={14} aria-hidden="true" /> {econText.move(header.movement.left, header.movement.speed)}</span>}
       {header.disengaged && <span className="ab-res" title="ใช้ Disengage แล้วในเทิร์นนี้">Disengage</span>}
     </>}
     {!header.inCombat && <span className="ab-res ab-free" title="นอกการต่อสู้ไม่นับต้นทุน">นอกการต่อสู้ · ไม่นับต้นทุน</span>}
