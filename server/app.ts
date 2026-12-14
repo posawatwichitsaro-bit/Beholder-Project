@@ -21,6 +21,7 @@ import { createAuthThrottle } from './authThrottle.ts'
 import { accountRoutes } from './account.ts'
 import { accountCookie, activeProfile, profileSecret } from './profiles.ts'
 import { adoptStoredFiles, encodeImage, fileRoutes, ownerKey, saveFile } from './files.ts'
+import { clientRoutes, sendLargeJson } from './static.ts'
 import type { FileKind } from '../shared/storage.ts'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -42,7 +43,7 @@ function imageType(bytes: Buffer) {
     : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : ''
 }
 
-export async function createApp(database: Database, assetDirectory: string) {
+export async function createApp(database: Database, assetDirectory: string, dist = 'dist') {
   const assets = resolve(assetDirectory)
   await mkdir(assets, { recursive: true })
   await adoptStoredFiles(database, assets)
@@ -233,12 +234,12 @@ export async function createApp(database: Database, assetDirectory: string) {
     })
     if (secret) setSeat(req, res, room, secret)
     if (changed) publish(room)
-    res.json(snapshot(room, member))
+    await sendLargeJson(req, res, snapshot(room, member))
   })
   app.get('/api/rooms/:id', async (req, res) => {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
     const room = await roomBy(database.query, req.params.id)
-    res.json(snapshot(room, memberOf(room, id)))
+    await sendLargeJson(req, res, snapshot(room, memberOf(room, id)))
   })
   app.get('/api/rooms/:id/rolls', async (req, res) => {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
@@ -499,11 +500,7 @@ export async function createApp(database: Database, assetDirectory: string) {
       })
     }).catch(() => socket.destroy())
   })
-  app.use(express.static('dist'))
-  app.get('/{*path}', (req, res) => {
-    if (req.path.startsWith('/api/')) res.sendStatus(404)
-    else res.sendFile(resolve('dist/index.html'))
-  })
+  app.use(clientRoutes(dist))
   app.use((error: Error & { status?: number }, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(error)
     const status = error instanceof Invalid ? 400 : error instanceof Forbidden ? 403 : error instanceof Conflict ? 409 : error.status ?? 500
