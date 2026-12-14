@@ -134,3 +134,66 @@ for (const [width, height] of [[1280, 800], [1920, 1080], [390, 844]]) {
     assert.doesNotMatch(await current.getAttribute('title') ?? '', /23\/30/)
   })
 }
+
+/** WCAG contrast of the computed text colour against a plain colour, for text whose material is known. */
+const contrastWith = (locator: Locator, paper: [number, number, number]) => locator.evaluate((element, back) => {
+  const luminance = (rgb: number[]) => {
+    const [r, g, b] = rgb.map(value => { const part = value / 255; return part <= .03928 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4 })
+    return .2126 * r + .7152 * g + .0722 * b
+  }
+  const ink = luminance(getComputedStyle(element).color.match(/[\d.]+/g)!.slice(0, 3).map(Number)), ground = luminance(back)
+  return (Math.max(ink, ground) + .05) / (Math.min(ink, ground) + .05)
+}, paper)
+
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test('sheets, forms and the map menu share one set of materials at ' + width, { timeout: 60000, skip: !base }, async t => {
+    const phone = width === 390
+    const browser = await chromium.launch(process.env.BEHOLDER_BROWSER
+      ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: phone, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(9000)
+    const problems: string[] = []
+    page.on('pageerror', error => problems.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+    await page.addInitScript(version => localStorage.setItem('beholder.prefs', JSON.stringify({
+      tourSeen: { dm: true, player: true }, seenNews: version, dicePin: true, sound: false,
+    })), appVersion)
+    const press = (control: Locator) => phone ? control.tap() : control.click()
+    const room: Snapshot = await (await page.request.post(base + '/api/rooms', { data: { name: 'The Ashen Crown', member: 'DM' } })).json()
+    const path = base + '/api/rooms/' + room.id
+    const state = async (): Promise<Snapshot> => (await page.request.get(path)).json()
+    const command = async (data: Record<string, unknown>) => {
+      const reply = await page.request.post(path + '/commands', { data: { ...data, commandId: randomUUID(), revision: (await state()).revision } })
+      assert.equal(reply.status(), 200, await reply.text())
+    }
+    await command({ type: 'scene', name: 'วิหารร้าง', cell: 48, originX: 0, originY: 0 })
+    const sceneId = (await state()).scenes[0].id
+    await command({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', hp: 32, maxHp: 40, ac: 17, speed: 30 } })
+    const hero = (await state()).actors[0]
+    await command({ type: 'place', sceneId, actorId: hero.id, role: 'character', x: 4, y: 4 })
+    await command({ type: 'combat', sceneId, participants: [hero.id] })
+    await page.goto(base + '/room/' + room.id)
+    await page.locator('.initiative-vitals').waitFor()
+    assert.ok(!(await page.locator('main.table').evaluate(element => [...element.childNodes].some(node => node.nodeType === 3 && node.textContent!.trim()))),
+      'no stray text at the edge of the table')
+
+    const menu = page.getByRole('button', { name: 'เมนูโต๊ะ', exact: true })
+    if (await menu.getAttribute('aria-expanded') === 'false') await press(menu)
+    await press(page.locator('.hud-rail').getByRole('button', { name: 'ชีตในห้อง', exact: true }))
+    await press(page.getByRole('button', { name: 'Galen', exact: true }))
+    const sheet = page.locator('.sheet-view')
+    await sheet.waitFor()
+    // Every tab of the sheet is whole, without a sideways scroll.
+    const tabs = (await sheet.locator('.bh-tabs').boundingBox())!
+    for (const tab of await sheet.locator('.bh-tab').all()) {
+      const box = (await tab.boundingBox())!
+      assert.ok(box.x >= tabs.x - 1 && box.x + box.width <= tabs.x + tabs.width + 1, 'tab fits: ' + await tab.innerText())
+    }
+    // The command plate under a token is paper, so its notes must be ink.
+    const plate = page.locator('.action-wheel-plate .selection-bar-move')
+    await plate.waitFor({ state: 'attached' })
+    assert.ok(await contrastWith(plate, [214, 190, 150]) >= 4.5, 'movement left reads on paper')
+    assert.deepEqual(problems, [])
+  })
+}

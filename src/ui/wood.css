@@ -49,8 +49,8 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 
 /* ---------- 2. Walnut planks for the dark surfaces ---------- */
 .bh-panel[data-surface='leather'], .entry form {
-  background: var(--bh-wood);
-  box-shadow: var(--bh-wood-bevel), var(--bh-shadow-2);
+  background: var(--hud-frame);
+  box-shadow: var(--hud-float);
 }
 .table .scale, .table .placing { background-image: var(--bh-wood-grain), var(--bh-wood-rings); }
 .hud-dock-panel, .dice-menu { position: relative; }

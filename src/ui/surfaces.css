@@ -33,7 +33,7 @@
 }
 .guild-compass {
   position: absolute; z-index: -1; pointer-events: none; width: 235px; height: 235px;
-  right: -24px; top: calc(50% - 117px); color: var(--hud-gold); opacity: .24;
+  right: -24px; top: calc(50% - 117px); color: var(--hud-gold); opacity: .18;
 }
 .lobby-heading h1, .lobby-join h1 { color: var(--bh-text-strong); line-height: 1.38; text-shadow: 0 2px 3px var(--hud-well); }
 .lobby-kicker { color: var(--hud-gold); }
@@ -69,8 +69,8 @@
 /* Paper dialogs, popovers and reading surfaces */
 .table .pending-saves, .table .selection-bar, .table .context-popover, .table .action-wheel-plate,
 .table .dialog, .bh-dialog, .hud-palette, .tour-card, .whats-new,
-.table .note-paper, .world-viewer .world-card, .table .adventure-log-list {
-  --bh-ink-muted: var(--guild-ink);
+.table .note-paper, .world-viewer .world-card, .table .adventure-log-list, .table .grid-calibrator, .table .handout-card {
+  --bh-ink-muted: var(--guild-ink); --muted: var(--guild-ink);
   background: var(--guild-page); color: var(--bh-ink);
   box-shadow: var(--hud-page-shadow), var(--guild-binding); border-radius: var(--bh-radius-md);
 }
@@ -86,7 +86,7 @@
   border-top: 3px double var(--guild-rule); color: var(--guild-ink);
 }
 .table .dialog :is(.pdf-import, .inventory-form, .calculation-block, .loot-result, .lock-state, .image-scale-option),
-.bh-dialog :is(.wizard-review, .wizard-summary, .pregen-detail) {
+.bh-dialog .pregen-detail {
   background: var(--guild-card); border: 1px solid var(--guild-rule); box-shadow: var(--guild-edge);
 }
 .bh-dialog .wizard-alt [role=alert], .table .dialog [role=alert] {
@@ -227,7 +227,7 @@
 
 /* Storage, scene tools, menus and feedback */
 .manage.scrim { background: var(--guild-underlay); }
-.manage .manage-top, .table .grid-calibrator, .world-viewer > header, .table .cutscene-dm-bar,
+.manage .manage-top, .world-viewer > header, .table .cutscene-dm-bar,
 .table .cutscene-pager, .table .handout-present > header, .table .cutscene-reopen,
 .table .layer-panel, .table .vision-tools, .roll-menu {
   background: var(--hud-frame); color: var(--bh-text-strong); border-color: var(--hud-edge); box-shadow: var(--hud-float);
@@ -281,10 +281,125 @@
 :is(.lobby, .table .dialog, .manage, .bh-dialog, .roll-menu, .hud-palette) :is(button,a):focus-visible {
   outline: 2px solid var(--bh-focus); outline-offset: -3px; box-shadow: inset 0 0 0 4px var(--hud-well);
 }
+
+/* ---------- Finishing pass: one key, one close button, one danger button on every screen ---------- */
+/* Keys on dark surfaces: placement, panel headings and the empty board. */
+.table .cancel-placement, .table .item-catalog-head button, .table .hud-dock-body .section-head button:not(.primary),
+.table .combat-panel button:not(.primary, [aria-current=step]), .table .opportunity-card button:not(.primary),
+.world-viewer .world-tools button:not(.primary) {
+  color: var(--bh-text-strong); background: var(--hud-key); border: 1px solid var(--hud-edge);
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+.table .cancel-placement:hover, .table .item-catalog-head button:hover, .table .hud-dock-body .section-head button:hover { border-color: var(--hud-gold); color: var(--hud-gold); }
+.table .cancel-placement { z-index: 2; min-height: 40px; }
+/* Main action of a card or dialog: wine. The brass one is kept for what advances play. */
+.table :is(.empty, .whats-new, .pending-save, .rider-actions, .handout-card, .opportunity-card, .encounter-actions) button.primary:not(.bh-button),
+.table .grid-calibrator .bh-button[data-variant=primary] {
+  color: var(--bh-crimson-ink); background: var(--hud-wine); border-color: var(--hud-edge); box-shadow: var(--hud-raise);
+}
+.table .publish-scene.primary { color: var(--bh-ink-strong); background: var(--hud-brass); border-color: var(--hud-edge); box-shadow: var(--hud-raise); }
+.bh-on-parchment .bh-button[data-variant=primary]:disabled, .bh-dialog .bh-button[data-variant=primary]:disabled,
+.table .dialog button.primary:disabled, .table .sheet-view button.primary:disabled:not(.item-catalog *) {
+  opacity: 1; color: #6b4d35; background: var(--bh-parchment-3); border-color: var(--guild-rule); box-shadow: var(--guild-edge);
+}
+/* Same shape everywhere: square-cornered keys, whatever the variant. */
+:is(.lobby, .table, .manage, .bh-dialog) .bh-button { border-radius: var(--hud-radius); }
+.bh-dialog .bh-panel-header .bh-icon-button, .table .dialog > header button:not(.primary, .danger) {
+  width: 36px; height: 36px; min-height: 0; padding: 0; display: inline-grid; place-items: center;
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+.bh-dialog .bh-panel-header .bh-icon-button:hover, .table .dialog > header button:not(.primary, .danger):hover { color: var(--hud-gold); border-color: var(--hud-gold); }
+
+.table .dialog > header button:not(.primary, .danger) { font-size: 1.35rem; line-height: 1; }
+.bh-dialog .wizard-page > .bh-button { justify-self: start; }
+
+/* Text that sat on the wrong material */
+.table .adventure-log-list .log-who { color: #6b4522; }
+/* Map controls that sit on paper */
+.table :is(.selection-bar, .action-wheel-plate, .pending-saves, .context-popover) { --bh-text-muted: var(--guild-ink); --muted: var(--guild-ink); }
+.table :is(.selection-bar, .action-wheel-plate) :is(.selection-bar-move, .bh-movement) { color: var(--guild-ink); }
+.table .action-wheel-plate button[aria-pressed=true] { color: var(--bh-crimson-ink); background: var(--hud-wine); border-color: var(--hud-edge); }
+.sheet-view button:hover:not(:disabled) small { color: inherit; }
+.table :is(.selection-bar, .action-wheel-plate) .selection-bar-move.over { color: var(--guild-stamp); font-weight: 700; }
+.table .combat-panel :is(small, summary) { color: var(--hud-secondary); }
+.table .combat-panel button[aria-current=step] small, .table .combat-panel button.primary small { color: inherit; }
+.hud-version, .hud-ping { opacity: 1; }
+.hud-version { border-color: var(--hud-edge); }
+.bh-dialog .wizard-steps li[data-done] { color: #1f4a27; }
+.table .sheet-view .inventory .item-catalog .item-badges span { color: var(--hud-secondary); border-color: var(--bh-line-strong); }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Uncommon'] { color: #a9dca0; border-color: #4f8a4a; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Rare'] { color: #b3cbf3; border-color: #4a6fa8; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Very Rare'] { color: #d6b2f0; border-color: #7a4a9a; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Legendary'] { color: #f2c879; border-color: #b07a2a; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Artifact'] { color: #f0a8a8; border-color: #a83a3a; }
+.table .hud-dock-body :is(.world-maps, .handouts, .encounters) :is(h2, h3) { color: var(--hud-gold); font-family: var(--bh-font-heading); }
+
+/* The player's turn list reads like the initiative bar above the map */
+.table .hud-dock .turn.current {
+  color: var(--bh-text-strong); background: radial-gradient(ellipse at top left, #385047, #102420 80%);
+  outline: 0; border: 1px solid var(--hud-edge); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-inset);
+}
+
+/* Monster Manual title plate */
+.table .manual > header {
+  background: var(--hud-frame); border: 1px solid var(--hud-edge); border-left: 4px solid var(--hud-gold);
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+.table .manual > header h2 { color: var(--hud-gold); font: 700 var(--bh-text-xl)/1.3 var(--bh-font-heading); }
+
+/* Forms on paper: ruled boxes, no nested frames */
+.table .dialog fieldset, .bh-dialog .level-up fieldset, .table .ac-control { border: 1px solid var(--guild-rule); border-radius: var(--bh-radius-md); }
+.table .dialog .image-scale fieldset { border: 0; }
+.bh-dialog .wizard-page .wizard-methods button[aria-checked=true] { background: var(--hud-wine); color: var(--bh-crimson-ink); }
+.bh-dialog .wizard-summary div { background: var(--guild-card); border: 1px solid var(--guild-rule); box-shadow: var(--guild-edge); }
+.bh-dialog .wizard-review > h3 { color: var(--guild-stamp); }
+:is(.bh-dialog, .table .dialog) .note-paper { box-shadow: var(--guild-edge); border: 1px solid var(--guild-rule); }
+.table .dialog .image-scale-option { grid-template-columns: auto minmax(0, 1fr) auto auto; color: var(--bh-ink); }
+.table .dialog .condition-options button, .bh-dialog .condition-options button { display: grid; gap: 2px; justify-items: start; text-align: start; padding: 6px; font-size: var(--bh-text-sm); }
+.condition-options button:is(:hover, [aria-pressed=true]) small { color: inherit; opacity: 1; }
+.table .ac-control small { color: var(--guild-ink); }
+.table .hud-dock-body .ac-control small { color: var(--hud-secondary); }
+.sheet-view .ac-control small { color: var(--guild-ink); }
+.world-viewer .world-pin.hidden-pin { opacity: .8; }
+.world-viewer .world-pin.hidden-pin small { background: #170f0c; border: 1px dashed var(--hud-gold); }
+
+/* Long rows keep the name whole and put the controls under it */
+.sheet-view .inventory li { flex-wrap: wrap; padding-block: 4px; border-bottom: 1px solid #97693d4d; }
+.sheet-view .inventory li > .item-name { flex: 1 1 60%; }
+.table .encounters ul { gap: var(--bh-space-2); }
+.table .encounters li { padding: 6px 8px; }
+.table .encounters label.inline { gap: var(--bh-space-2); min-height: 28px; }
+.table .encounter-matches { background: var(--hud-well); border-radius: var(--hud-radius); box-shadow: var(--guild-inlay); padding: 4px; }
+.cutscene-pager, .cutscene-page { white-space: nowrap; }
+.handout-present .handout-full { padding-top: 14px; }
+/* Same total height as before: the map must not move when the hint appears, or a pin lands off its click. */
+.world-viewer .world-hint { padding-block: 3px; }
+
+/* Collection table: one plank across the whole head instead of one per cell */
+.manage .manage-table thead { background: var(--hud-key); }
+.manage .manage-table thead th { background: #3a2116; background-image: none; }
+.manage .manage-table td small { color: var(--hud-gold); }
+.manage .manage-inspector .bh-button[data-variant=danger], :is(.table .dialog, .bh-dialog) :is(.danger, .bh-button[data-variant=danger]) { color: #7f1a15; border-color: #b4574a; }
+
+/* Waiting for the table to open: the same walnut as the front cover */
+main.entry:has(> p:only-child) {
+  max-width: none; min-height: 100dvh; margin: 0; display: grid; place-items: center;
+  background: radial-gradient(ellipse at 50% 30%, #42261e4a, #100d0bec 95%), var(--grain) #271912;
+}
+main.entry:has(> p:only-child) > p { padding-inline: var(--bh-space-6, 32px); border: 1px solid var(--hud-edge); background: var(--hud-frame); color: var(--hud-gold); box-shadow: var(--hud-float); }
+
+/* The open tab already names its panel */
+.table .hud-rail-button[aria-pressed=true] .hud-rail-tip { display: none; }
+@media (min-width: 761px) {
+  .table .sheet-view .bh-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: auto; }
+  .table .sheet-view .bh-tab { padding-inline: 8px; }
+}
 @media (max-width: 760px) {
   .world-viewer .world-card { top: auto; bottom: 14px; max-height: min(62dvh, calc(100dvh - 168px)); }
   .table .cutscene-dm-bar { flex-wrap: wrap; justify-content: center; border-radius: var(--hud-radius); width: max-content; }
   .table .cutscene-dm-bar > b { flex: 1 1 70%; }
+  /* An open panel fills the lower half of a phone: the presenting bar moves above it. */
+  .table:has(> .hud-dock:not([hidden])) .cutscene-dm-bar { top: calc(var(--header-height) + 8px); bottom: auto; }
   .table .toast { right: var(--hud-gap); max-width: calc(100vw - 2 * var(--hud-gap)); }
   .table .whats-new { max-height: calc(100dvh - var(--header-height) - 36px); overflow: auto; }
   .lobby-heading h1 { font-size: clamp(1.65rem, 7vw, 2rem); text-wrap: balance; }
@@ -292,6 +407,9 @@
   .table .sheet-view .bh-tab { min-height: 40px; }
   .guild-compass { width: 160px; height: 160px; top: -15px; right: -28px; opacity: .15; }
   .lobby-body { padding-inline: 14px; }
+  .lobby .lobby-create { width: 100%; max-width: none; grid-column: 1 / -1; }
+  .table .empty .bh-empty { margin-inline: var(--bh-space-4); }
+  .manage .manage-table { min-width: 560px; }
   .lobby .lobby-book-foot { flex-wrap: wrap; }
   .lobby .lobby-journal { padding-inline: 16px; }
   .manage.scrim { grid-template-columns: minmax(0, 1fr); }
@@ -299,7 +417,7 @@
   .table .dialog { padding: 14px; }
   .table .dialog > header { margin: -14px -14px 0; }
   .table .dialog, .bh-dialog .bh-panel-body, .hud-dock-body { overflow-wrap: anywhere; }
-  .table .manual .manual-filters { grid-template-columns: minmax(0,1fr) 76px; }
+  .table .manual .manual-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .table .manual .manual-filters > :first-child { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {

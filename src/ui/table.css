@@ -219,6 +219,20 @@
     max-width: calc(100% - var(--hud-rail) - var(--hud-dock-width) - 180px);
   }
 }
+@media (min-width: 761px) {
+  /* Every pixel of this bar lies over the map: keep it narrow, and clear of the second row of a 48px grid. */
+  .table .initiative-bar { padding: 3px 5px 4px; gap: 5px; }
+  .table .initiative-step { width: 30px; }
+  .table .initiative-entry, .table .initiative-entry[aria-current=step] { row-gap: 1px; }
+  .table .initiative-entry .initiative-portrait { margin-block: 2px; }
+  .table .initiative-entry[aria-current=step] .initiative-portrait { margin-block: 4px 3px; }
+}
+@media (min-width: 761px) and (max-width: 1439px) {
+  /* Two short rows of chips, as beside an open dock: one long row lay over the map and
+     its drag handle covered tokens near the top, so they could not be picked up. */
+  .table .turn-banner .turn-chips { display: grid; grid-template-columns: repeat(2, max-content); gap: 3px; }
+  .table .turn-banner .turn-chip { height: 24px; }
+}
 @media (max-width: 760px) {
   .table .hud-top { gap: var(--bh-space-1); padding-inline: var(--hud-step); }
   .table .hud-location { padding-inline: var(--hud-step); border: none; background: none; box-shadow: none; }
@@ -346,7 +360,7 @@
   content: ''; position: absolute; inset: 4px; pointer-events: none;
   background: var(--hud-rivet) left top / 7px 7px no-repeat, var(--hud-rivet) right top / 7px 7px no-repeat;
 }
-.table .action-bar:not(.collapsed) { padding-inline: 14px; }
+.table .action-bar:not(.collapsed) { padding: 5px 14px 6px; }
 .table .action-result, .dice-history .rolls, .table .queue-item { background: var(--hud-paper); box-shadow: var(--hud-page-shadow); }
 .table .damage-queue { background: var(--hud-frame); }
 .table .queue-item { color: var(--bh-ink); }
