@@ -1,0 +1,12 @@
+/* The text keeps its space while the dice travel. Start existing effects
+   from the final rendered frame, independently of load time and throw length. */
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled]) { visibility: hidden; }
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled])::before,
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled])::after,
+.dice-reveal[data-3d] .dice-reveal-text:not([data-settled]) > span::after { animation: none; }
+.dice-reveal[data-3d] .dice-reveal-text[data-settled] .dice-reveal-total::after { animation-delay: 0s; }
+.dice-reveal[data-3d][data-outcome=fumble] .dice-reveal-text[data-settled] .dice-reveal-total::after { animation-delay: 0s, .6s; }
+.dice-reveal[data-3d] .dice-reveal-text[data-settled] .dice-reveal-banner::after { animation-delay: .2s; }
+.dice-reveal[data-3d] .dice-reveal-text[data-settled] .dice-reveal-who::after,
+.dice-reveal[data-3d][data-outcome] .dice-reveal-text[data-settled]::before,
+.dice-reveal[data-3d][data-outcome] .dice-reveal-text[data-settled]::after { animation-delay: .05s; }

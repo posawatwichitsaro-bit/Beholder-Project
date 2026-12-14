@@ -4,6 +4,8 @@ import { usePrefs } from '../../state/prefs.ts'
 import { diceOutcome, dieOf, faceOf } from './diceOutcome.ts'
 import type { DiceOutcome } from './diceOutcome.ts'
 import { playDiceSound } from './sound.ts'
+import { currentPace } from '../../state/pacing.ts'
+import './dice3d/reveal.css'
 import { diceFor } from './dice3d/plan.ts'
 
 type Reveal = { roll: Roll; outcome: DiceOutcome; key: number }
@@ -27,6 +29,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const sound = usePrefs(state => state.sound)
   // 3D dice unless switched off or motion is reduced (the app setting or the system one).
   const dice3d = usePrefs(state => state.dice3d && !state.reduceMotion) && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [settled, setSettled] = useState<number>()
   const [failed, setFailed] = useState<number>()
   const tray = useRef<HTMLDivElement>(null)
   const seen = useRef<Set<string> | null>(null)
@@ -61,10 +64,14 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     if (!current || !list || !tray.current) return
     let cancelled = false
     const host = tray.current
+    const strike = current.roll.sourceId && current.roll.targetId && current.roll.outcome ? currentPace().strike : undefined
+    const deadline = performance.now() + (strike === undefined ? 2100 : strike - 60)
     import('./dice3d/tray.ts').then(module => {
       if (cancelled) return
       host.dataset.ready = 'true'
-      void module.playDice(host, list, current.outcome, sound)
+      return module.playDice(host, list, current.outcome, sound, deadline)
+    }).then(() => {
+      if (!cancelled) setSettled(current.key)
     }).catch(() => {
       if (cancelled) return
       setFailed(current.key)
@@ -78,7 +85,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const sides = dieOf(roll)
   const banner = outcome === 'critical' ? 'CRITICAL!' : outcome === 'fumble' ? 'พลาดเต็ม ๆ' : ''
   return <div key={current.key} className="dice-reveal" data-outcome={outcome} data-3d={list ? 'true' : undefined} aria-hidden="true">
-    <div className="dice-reveal-text">
+    <div className="dice-reveal-text" data-settled={settled === current.key || undefined}>
       {banner && <span className="dice-reveal-banner" data-text={banner} />}
       <span className="dice-reveal-total" data-text={String(roll.total)} />
       <span className="dice-reveal-who" data-text={roll.name + ' · ' + roll.label} />

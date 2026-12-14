@@ -2,13 +2,12 @@ import {
   InstancedMesh, Object3D, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer
 } from 'three'
 import type { Die } from './plan.ts'
-import { duration, pose, throwPlan } from './motion.ts'
+import { pose, throwPlan } from './motion.ts'
 import { bevel, resin } from './resin.ts'
 import { wood } from './wood.ts'
 import { playDiceSound } from '../sound.ts'
 
 export type Outcome = 'critical' | 'fumble' | 'normal'
-export const rollMs = duration * 1000
 
 const scene = new Scene()
 const camera = new OrthographicCamera(-1, 1, 1, -1, .1, 120)
@@ -17,6 +16,7 @@ camera.lookAt(0, 0, .75)
 let renderer: WebGLRenderer | undefined
 let finish: (() => void) | undefined
 let frameId = 0
+let generation = 0
 
 // Two soft lobes on the map: tight contact occlusion and a wider cast shadow.
 // The footprint grows and fades in flight, without a shadow-map render pass.
@@ -56,19 +56,20 @@ function clear() {
   scene.clear()
 }
 
-export function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound = false) {
+export async function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound = false, deadline?: number) {
+  const cold = !renderer
   const view = renderer ??= setup()
   stopDice()
-  const width = Math.max(1, Math.min(window.innerWidth - 24, list.length > 6 ? 480 : host.clientWidth))
-  const height = list.length > 6 ? Math.min(240, Math.max(170, list.length * 12)) : host.clientHeight
+  const id = generation
+  const width = Math.max(1, Math.min(window.innerWidth - 24, 740))
+  const height = Math.min(list.length < 3 ? 272 : 316, Math.max(150, window.innerHeight * .4))
   host.style.width = width + 'px'
   host.style.height = height + 'px'
   host.appendChild(view.domElement)
   view.setPixelRatio(Math.min(window.devicePixelRatio || 1, list.length > 24 ? 1 : 2))
   view.setSize(width, height, false)
   const aspect = width / height
-  const { paths, impacts, rows, columns } = throwPlan(list, aspect)
-  const half = Math.max(rows * 1.2 + .27, (columns * 1.21 + .26) / aspect)
+  const { paths, impacts, half, duration } = throwPlan(list, aspect, window.innerWidth <= 760 ? Math.min(.22, 56 / width) : 0)
   Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half })
   camera.updateProjectionMatrix()
 
@@ -94,6 +95,9 @@ export function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound
     paths.forEach((path, i) => {
       const { mesh, index } = dice[i]
       const z = pose(path, time, die.position, die.quaternion)
+      // A modest perspective cue while airborne, without distorting the
+      // settled faces at opposite edges of a wide tray.
+      die.scale.setScalar(1 + .075 * z)
       die.updateMatrix()
       mesh.setMatrixAt(index, die.matrix)
       const size = 3.24 + z * .72
@@ -107,13 +111,22 @@ export function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound
     view.render(scene, camera)
   }
 
+  // Let the driver link the initial shader programs off the drawing path.
+  if (cold) {
+    await view.compileAsync(scene, camera)
+    if (id !== generation) return
+  }
   draw(0)
-  if (sound) playDiceSound(rate => wood(impacts, rate))
+  // Board strike and HP clocks are independent. Compress the playback and
+  // the matching impact times when an attack has a shorter visual budget.
+  const budget = deadline !== undefined ? Math.max(.65, (deadline - performance.now()) / 1000) : duration
+  const speed = Math.max(1, duration / budget)
+  if (sound) playDiceSound(rate => wood(impacts.map(hit => ({ ...hit, time: hit.time / speed })), rate))
   const start = performance.now()
   return new Promise<void>(resolve => {
     finish = resolve
     function frame(now: number) {
-      const time = Math.max(0, (now - start) / 1000)
+      const time = Math.max(0, (now - start) * speed / 1000)
       draw(time)
       if (time < duration) frameId = requestAnimationFrame(frame)
       else { finish = undefined; resolve() }
@@ -123,6 +136,7 @@ export function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound
 }
 
 export function stopDice() {
+  generation++
   cancelAnimationFrame(frameId)
   renderer?.domElement.remove()
   clear()
