@@ -7,6 +7,7 @@ import { usePrefs } from '../../state/prefs.ts'
 import { diceOutcome } from './diceOutcome.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { timeline } from './timeline.ts'
+import { useWaiting } from './dice3d/waiting.ts'
 
 const icons: Record<LogEntry['kind'], ReactNode> = {
   chat: <MessageCircle size={14} />, scene: <MapIcon size={14} />, combat: <Swords size={14} />,
@@ -30,11 +31,13 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
   const setSound = usePrefs(state => state.setSound)
   const list = useRef<HTMLOListElement>(null)
   const pinnedToBottom = useRef(true)
+  // Rolls whose dice still move: out of sight, yet in the list, so screen readers hear them as before.
+  const waiting = useWaiting(state => state.ids)
   const entries = useMemo(() => timeline(room.rolls, room.log ?? []), [room.rolls, room.log])
   useEffect(() => {
     const element = list.current
     if (element && pinnedToBottom.current) element.scrollTop = element.scrollHeight
-  }, [entries.length])
+  }, [entries.length, waiting])
 
   async function submit() {
     const text = message.trim()
@@ -69,7 +72,7 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
         if (item.type === 'roll') {
           const roll = item.roll
           const outcome = diceOutcome(roll)
-          return <li key={item.id} className={'log-roll' + (roll.undone ? ' log-undone' : '')} data-outcome={outcome}>
+          return <li key={item.id} className={'log-roll' + (roll.undone ? ' log-undone' : '') + (waiting.has(roll.id) ? ' dice-waiting' : '')} data-outcome={outcome}>
             <span className="log-icon" aria-hidden="true"><Dices size={14} /></span>
             <span className="log-body">
               <span className="log-who">{roll.name}</span> {roll.label}{roll.privateTo ? ' · ลับ' : ''}

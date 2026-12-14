@@ -37,7 +37,7 @@ import { WorldMapPanel, WorldMapPresenter, WorldMapViewer } from '../world/World
 import type { EncounterPlacement } from '../encounters/EncounterPanel.tsx'
 import type { Handout } from '../../../shared/handouts.ts'
 import { DiceReveal } from '../dice/DiceReveal.tsx'
-import { DiceBar, RollFeed } from '../dice/DiceBar.tsx'
+import { DiceBar, RollFeed, HistoryRow } from '../dice/DiceBar.tsx'
 import { usePrefs } from '../../state/prefs.ts'
 import { PersonalLibrary } from '../library/PersonalLibrary.tsx'
 import { ObjectEditor, ObjectActions } from '../objects/Objects.tsx'
@@ -484,7 +484,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const turnName = combat && actorName(combat.order[combat.turn].actorId)
   // 0.23: the table's roll history, shown in the dice bar's "ประวัติ" tab (saves to roll and conditions to apply stay here).
   const rollHistory = <div className="dice-history">
-      <ol className="rolls">{[...history].reverse().map(roll => <li key={roll.id}>
+      <ol className="rolls">{[...history].reverse().map(roll => <HistoryRow key={roll.id} id={roll.id}>
         <div><small>{roll.name} · {roll.label}</small><br /><span>{roll.formula}{roll.faces.length > 0 && ' · [' + roll.faces.join(', ') + ']'}{roll.modifier ? ' ' + (roll.modifier > 0 ? '+' : '') + roll.modifier : ''}</span>
           {roll.outcome && <small> · {roll.outcome}</small>}{roll.applied === false && <small className="roll-waiting"> · รอ DM ยืนยัน</small>}{roll.rejected && <small className="roll-rejected"> · DM ไม่ให้เกิดผล</small>}</div><strong>{roll.total}</strong>
         {roll.cast && !roll.cast.resolved && !dm && room.actors.some(item => item.id === roll.targetId) && <div className="inline damage">
@@ -495,7 +495,7 @@ export function Table({ account, changeAccount }: AccountProps) {
         {roll.offer && !roll.offer.dismissed && (dm || (!roll.offer.dmOnly && room.actors.some(item => item.id === roll.offer!.sourceId))) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
           && <div className="inline damage"><button onClick={() => void commandHere({ type: 'applyOffer', rollId: roll.id })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
         {dm && roll.targetId && roll.applied === false && <small className="pending-note">รอยืนยันในคิว “รอการตัดสิน”</small>}
-      </li>)}</ol>
+      </HistoryRow>)}</ol>
       {!historyEnded && history.length >= 40 && <button onClick={async () => {
         try {
           const page = await api<Roll[]>(base + '/rolls?before=' + history[0].id)

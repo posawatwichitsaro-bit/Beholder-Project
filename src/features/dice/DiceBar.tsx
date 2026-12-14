@@ -62,6 +62,11 @@ export function RollFeed({ rolls }: { rolls: Roll[] }) {
     <strong>{entry.total}</strong></li>)}</ol>
 }
 
+/** One line of the dice history. It stays away while its dice are moving, also when the tab opens mid-roll. */
+export function HistoryRow({ id, children }: { id: string; children: ReactNode }) {
+  return useWaiting(state => state.ids.has(id)) ? null : <li>{children}</li>
+}
+
 /**
  * The dice bar (0.23): one menu for every roll, at the bottom (or right) edge of the board.
  * Unless pinned it tucks away to one small die and slides back when the mouse comes near,

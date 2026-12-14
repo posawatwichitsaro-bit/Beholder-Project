@@ -1250,7 +1250,10 @@ test('0.10: dice tumble in 3D and land on the rolled faces; reduced motion keeps
   assert.deepEqual(errors.filter(message => !/WebGL context|CONTEXT_LOST/i.test(message)), [])
 })
 
-/** Timestamps of what the table shows for each roll: the moving dice, the big total, the small label and the strike. */
+/**
+ * Timestamps of what the table shows for each roll: the moving dice, the big total, the small label, its line in the
+ * dice history and the Adventure Log, the strike, and Wolf's HP on the turn bar.
+ */
 async function watchRolls(page: Page) {
   await page.evaluate(() => {
     const marks: Record<string, number> = {}
@@ -1262,6 +1265,13 @@ async function watchRolls(page: Page) {
       if (reveal) note('start ' + total)
       if (reveal?.querySelector('[data-settled]')) note('total ' + total)
       for (const label of document.querySelectorAll('.roll-feed li strong')) note('label ' + label.textContent)
+      for (const line of document.querySelectorAll('.dice-history .rolls li:not([data-before]) strong')) note('history ' + line.textContent)
+      for (const line of document.querySelectorAll('.log-roll .log-total')) {
+        note('spoken ' + line.textContent)
+        if (line.getBoundingClientRect().width && !line.closest('.dice-waiting')) note('log ' + line.textContent)
+      }
+      const hp = document.querySelector('[aria-label="HP ของ Wolf"]')?.getAttribute('aria-valuenow')
+      if (hp) note('hp ' + hp)
       const board = (window as unknown as { beholderBoard?: { effectLayer: { children: unknown[] } } }).beholderBoard
       if (board?.effectLayer.children.length) note('strike')
       requestAnimationFrame(tick)
@@ -1270,11 +1280,16 @@ async function watchRolls(page: Page) {
   })
   return {
     marks: () => page.evaluate(() => (window as unknown as { rollMarks: Record<string, number> }).rollMarks),
-    clear: () => page.evaluate(() => { const marks = (window as unknown as { rollMarks: Record<string, number> }).rollMarks; for (const key of Object.keys(marks)) delete marks[key] })
+    /** Lines already in the history no longer count, as an older roll may have the same total as the next. */
+    clear: () => page.evaluate(() => {
+      for (const line of document.querySelectorAll('.dice-history .rolls li')) line.setAttribute('data-before', '')
+      const marks = (window as unknown as { rollMarks: Record<string, number> }).rollMarks
+      for (const key of Object.keys(marks)) delete marks[key]
+    })
   }
 }
 
-test('dice label: the small result label waits for the dice, never loses a roll, and attacks keep their pace', { timeout: 120000 }, async t => {
+test('dice label: the small result label waits for the dice, never loses a roll, and attacks keep their pace', { timeout: 180000 }, async t => {
   const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
   t.after(() => browser.close())
   const page = await seat(browser, { viewport: { width: 1280, height: 800 } })
@@ -1290,7 +1305,7 @@ test('dice label: the small result label waits for the dice, never loses a roll,
   await command({ type: 'scene', name: 'Tavern', cell: 48, originX: 0, originY: 0 })
   const sceneId = (await state()).scenes[0].id
   await command({ type: 'activate', sceneId })
-  await command({ type: 'place', sceneId, x: 4, y: 3, sheet: { ...blankSheet(), name: 'Bram', attack: 15 } })
+  await command({ type: 'place', sceneId, x: 4, y: 3, sheet: { ...blankSheet(), name: 'Bram', attack: 15, damage: '1d8+50' } })
   await command({ type: 'place', sceneId, x: 5, y: 3, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Wolf', hp: 900, maxHp: 900 } })
   await page.goto(base + '/room/' + room.id)
   await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
@@ -1320,8 +1335,40 @@ test('dice label: the small result label waits for the dice, never loses a roll,
   assert.ok(totals.some(total => !marks['start ' + total]), 'some had no reveal')
   await gone()
 
+  // The open history waits like the label, also when its tab is closed and opened again mid-roll.
+  const openHistory = async () => {
+    await page.locator('.dice-bar').getByRole('button', exact('เปิดเมนูลูกเต๋า')).click()
+    await page.getByRole('dialog', exact('เมนูลูกเต๋า')).getByRole('tab', exact('ประวัติ')).click()
+  }
+  await openHistory()
+  const menu = page.getByRole('dialog', exact('เมนูลูกเต๋า'))
+  const reopened = (await command({ type: 'roll', formula: '1d20+500' })).at(-1)!.total
+  await page.locator('.dice-reveal').waitFor()
+  await menu.getByRole('tab', exact('สูตร')).click()
+  await menu.getByRole('tab', exact('ประวัติ')).click()
+  assert.ok(await menu.locator('.rolls li').count() > 0, 'older rolls are listed')
+  await page.evaluate(() => Object.assign((window as unknown as { rollMarks: Record<string, number> }).rollMarks, { reopened: performance.now() }))
+  await menu.locator('.rolls li strong', { hasText: String(reopened) }).waitFor()
+  marks = await watch.marks()
+  assert.ok(marks.reopened < marks['total ' + reopened], 'the tab was opened again while the dice moved')
+  assert.ok(Math.abs(marks['history ' + reopened] - marks['total ' + reopened]) < 120, 'the history line comes with the total')
+  await gone()
+  await page.keyboard.press('Escape')
+
+  // The Adventure Log waits for the eye only: screen readers get the line at once, as before.
+  await openPanel(page, 'บันทึกการผจญภัย')
+  const logged = (await command({ type: 'roll', formula: '1d20+600' })).at(-1)!.total
+  await page.waitForFunction(text => ('log ' + text) in (window as unknown as { rollMarks: object }).rollMarks, logged)
+  marks = await watch.marks()
+  assert.ok(Math.abs(marks['log ' + logged] - marks['total ' + logged]) < 120, 'the log line comes with the total')
+  assert.ok(marks['spoken ' + logged] - marks['start ' + logged] < 120, 'and was there for screen readers from the start')
+  await gone()
+
   // An attack at every pace: the d20 rests, with its label, before the strike, which keeps its moment.
-  for (const [pace, strike] of [['normal', 1100], ['slow', 1650], ['fast', 0]] as const) {
+  // The damage shows with the HP drop, in the label and in the open history.
+  await command({ type: 'settings', settings: { autoDamage: true } })
+  await command({ type: 'combat', sceneId, participants: (await state()).scenes[0].tokens.map(token => token.actorId) })
+  for (const [pace, strike, drop] of [['normal', 1100, 2300], ['slow', 1650, 3450], ['fast', 0, 0]] as const) {
     await page.evaluate(value => {
       localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs')!), attackPace: value }))
     }, pace)
@@ -1332,16 +1379,33 @@ test('dice label: the small result label waits for the dice, never loses a roll,
     const warm = (await command({ type: 'roll', formula: '1d4+300' })).at(-1)!.total
     await page.locator('.roll-feed li strong', { hasText: String(warm) }).waitFor()
     await gone()
-    await attack.clear()
+    await openHistory()
     const { scenes } = await state()
-    const before = (await state()).rolls.length
-    const rolls = await command({ type: 'sheetRoll', rollType: 'attack', sceneId, actorId: scenes[0].tokens[0].actorId, targetId: scenes[0].tokens[1].actorId })
-    const total = rolls[before].total
+    const wolf = async () => (await state()).actors.find(actor => actor.name === 'Wolf')!.hp
+    // A natural 1 misses: go again until damage follows.
+    let hit: Snapshot['rolls'] = []
+    while (hit.length < 2) {
+      await gone()
+      await attack.clear()
+      const before = (await state()).rolls.length
+      hit = (await command({ type: 'sheetRoll', rollType: 'attack', sceneId, actorId: scenes[0].tokens[0].actorId, targetId: scenes[0].tokens[1].actorId })).slice(before)
+    }
+    const total = hit[0].total
+    const damage = hit[1].total
     await page.waitForFunction(text => ('label ' + text) in (window as unknown as { rollMarks: object }).rollMarks && 'strike' in (window as unknown as { rollMarks: object }).rollMarks, total)
     const times = await attack.marks()
     const start = times['start ' + total]
     assert.ok(Math.abs(times.strike - start - strike) < 200, pace + ': strike at ' + Math.round(times.strike - start))
     assert.ok(times['label ' + total] - start < Math.max(strike, 700) + 120, pace + ': label at ' + Math.round(times['label ' + total] - start))
+    assert.ok(Math.abs(times['history ' + total] - times['label ' + total]) < 50, pace + ': label at ' + Math.round(times['label ' + total] - start) + ', history at ' + Math.round(times['history ' + total] - start))
+    await page.waitForFunction(text => ('total ' + text) in (window as unknown as { rollMarks: object }).rollMarks, damage, { timeout: 10000 })
+    const after = await attack.marks()
+    const left = await wolf()
+    const moments = { hp: after['hp ' + left] - start, label: after['label ' + damage] - start, history: after['history ' + damage] - start }
+    t.diagnostic(pace + ' ' + JSON.stringify({ strike: Math.round(times.strike - start), ...Object.fromEntries(Object.entries(moments).map(([key, value]) => [key, Math.round(value)])) }))
+    assert.ok(Math.abs(moments.hp - drop) < 200, pace + ': HP drops at ' + Math.round(moments.hp))
+    assert.ok(Math.abs(moments.label - moments.hp) < 100, pace + ': damage label at ' + Math.round(moments.label) + ', HP at ' + Math.round(moments.hp))
+    assert.ok(Math.abs(moments.history - moments.label) < 50, pace + ': damage in the history at ' + Math.round(moments.history))
     await gone()
   }
 
@@ -1350,10 +1414,12 @@ test('dice label: the small result label waits for the dice, never loses a roll,
   await page.reload()
   await page.locator(boardCanvas).waitFor()
   const still = await watchRolls(page)
+  await openHistory()
   const flat = (await command({ type: 'roll', formula: '1d20+400' })).at(-1)!.total
   await page.locator('.roll-feed li strong', { hasText: String(flat) }).waitFor()
   marks = await still.marks()
   assert.ok(marks['label ' + flat] - marks['start ' + flat] < 120)
+  assert.ok(marks['history ' + flat] - marks['start ' + flat] < 120)
 })
 
 test('0.11: movement counts against Speed, drop on a foe to attack, one-click conditions, play keys and undo', { timeout: 90000 }, async t => {

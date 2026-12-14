@@ -3,8 +3,8 @@ import type { Roll } from '../../../../shared/model.ts'
 
 /**
  * Rolls whose 3D dice are still travelling or queued. The small label by the
- * board (RollFeed) keeps quiet about exactly these, so a roll nobody holds shows
- * at once: no animation, a failed one and a skipped one need no special case.
+ * board (RollFeed), the dice history and the Adventure Log keep quiet about
+ * exactly these, so a roll nobody holds shows at once: no animation, a failed one and a skipped one need no special case.
  */
 export const useWaiting = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set() }))
 
@@ -37,6 +37,9 @@ export function readyLabels(pending: Map<string, Roll>, rolls: Roll[], waiting: 
 
 /** An attack, and the damage that follows it, keeps the pace of the strike on the board. */
 export const inAttack = (roll: Pick<Roll, 'sourceId' | 'targetId'>) => Boolean(roll.sourceId && roll.targetId)
+
+/** Damage the server has already taken off: its result belongs to the moment HP drops on the board, not to its dice. */
+export const landsWithHp = (roll: Pick<Roll, 'sourceId' | 'targetId' | 'applied'>) => inAttack(roll) && roll.applied === true
 
 /** Milliseconds a settled result stays readable before it fades. Shorter while more rolls wait. */
 export const readingTime = (celebrate: boolean, queued: boolean) => (celebrate ? 2100 : 1300) - (queued ? 600 : 0)

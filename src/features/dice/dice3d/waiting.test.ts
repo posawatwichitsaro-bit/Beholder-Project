@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Roll } from '../../../../shared/model.ts'
 import { paceTimes } from '../../../state/pacing.ts'
-import { enqueue, fadeTime, hold, inAttack, loadLimit, readingTime, readyLabels, release, rollLimit, useWaiting } from './waiting.ts'
+import { enqueue, fadeTime, hold, inAttack, landsWithHp, loadLimit, readingTime, readyLabels, release, rollLimit, useWaiting } from './waiting.ts'
 
 const roll = (id: string, extra: Partial<Roll> = {}): Roll =>
   ({ id, name: 'DM', label: 'ทอยเต๋า', formula: '1d20', faces: [7], total: 7, modifier: 0, ...extra })
@@ -64,6 +64,14 @@ test('a stuck load or a hidden tab delays a result by seconds at most, and a que
   assert.ok(rollLimit > 2750, 'the longest throw still finishes by itself')
   assert.ok(readingTime(false, true) < readingTime(false, false))
   assert.ok(readingTime(false, true) >= 700 && readingTime(false, false) + fadeTime >= 1700)
+})
+
+test('only damage already taken off waits for the HP drop; a to-hit roll and pending damage follow their dice', () => {
+  const hit = { sourceId: 'a', targetId: 'b' }
+  assert.equal(landsWithHp({ ...hit, applied: true }), true)
+  assert.equal(landsWithHp({ ...hit, applied: false }), false, 'the DM has not confirmed it, so HP stays')
+  assert.equal(landsWithHp(hit), false)
+  assert.equal(landsWithHp({ applied: true }), false)
 })
 
 test('attack rolls and their damage keep the fixed clock; the pace settings are unchanged', () => {

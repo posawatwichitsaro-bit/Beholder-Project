@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Roll } from '../../../shared/model.ts'
 import { usePrefs } from '../../state/prefs.ts'
 import { diceOutcome, dieOf, faceOf } from './diceOutcome.ts'
@@ -7,7 +7,7 @@ import { playDiceSound } from './sound.ts'
 import { currentPace } from '../../state/pacing.ts'
 import './dice3d/reveal.css'
 import { diceFor } from './dice3d/plan.ts'
-import { enqueue, fadeTime, hold, inAttack, loadLimit, readingTime, release, rollLimit } from './dice3d/waiting.ts'
+import { enqueue, fadeTime, hold, inAttack, landsWithHp, loadLimit, readingTime, release, rollLimit, useWaiting } from './dice3d/waiting.ts'
 
 type Reveal = { roll: Roll; outcome: DiceOutcome; key: number }
 const shapes: Record<number, string> = {
@@ -24,8 +24,8 @@ const shapes: Record<number, string> = {
  * the die tumbles, lands on its face, then shows the total. Natural 20s burst
  * gold, natural 1s shake red. Since 0.23 there is no backdrop: the dice land on
  * the map like on a tray and the total bounces up above them. While 3D dice are
- * on their way their roll is on hold (dice3d/waiting.ts), and the small label by the
- * board appears with the total. Purely visual — the dice tray and log announce
+ * on their way their roll is on hold (dice3d/waiting.ts): the small label by the board
+ * and the roll's line in the lists appear with the total. Purely visual — the dice tray and log announce
  * results to screen readers — so its text lives in CSS attributes, not the DOM.
  */
 export function DiceReveal({ rolls }: { rolls: Roll[] }) {
@@ -44,7 +44,8 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const [current, setCurrent] = useState<Reveal>()
   const next = () => { setCurrent(queue.current.shift()); setQueued(queue.current.length > 0) }
 
-  useEffect(() => {
+  // Before the paint, so an open history never shows a new total for a frame.
+  useLayoutEffect(() => {
     // Rolls already on the table when the board opens are history, not news.
     if (!seen.current) { seen.current = new Set(rolls.map(roll => roll.id)); return }
     const fresh = rolls.filter(roll => !seen.current!.has(roll.id))
@@ -54,10 +55,16 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
       return { roll, outcome: diceOutcome(roll), key: ++counter.current }
     }))
     queue.current = waiting
-    if (dice3d) hold(waiting.filter(({ roll }) => diceFor(roll)).map(({ roll }) => roll.id))
+    if (dice3d) hold(waiting.filter(({ roll }) => diceFor(roll) || landsWithHp(roll)).map(({ roll }) => roll.id))
     release(skipped.map(({ roll }) => roll.id))
     if (current) setQueued(true)
     else next()
+  }, [rolls])
+  // Damage comes out with the HP drop on the board, wherever its dice are by then. That counts from
+  // when the hit was applied: on arrival, or later when the DM confirms it.
+  useLayoutEffect(() => {
+    const hits = rolls.filter(roll => landsWithHp(roll) && useWaiting.getState().ids.has(roll.id)).map(roll => roll.id)
+    if (hits.length) setTimeout(() => release(hits), currentPace().damage)
   }, [rolls])
   useEffect(() => () => release([...seen.current ?? []]), [])
 
@@ -65,8 +72,8 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const list = current && current.key !== failed && dice3d ? diceFor(current.roll) : undefined
   const attack = Boolean(current && inAttack(current.roll))
   const rolling = Boolean(list) && settled !== current?.key
-  // The small label comes with the total, or at once when no dice are on their way.
-  useEffect(() => { if (current && !rolling) release([current.roll.id]) }, [current, rolling])
+  // The result is out with the total, or at once when no dice are on their way.
+  useEffect(() => { if (current && !rolling && !landsWithHp(current.roll)) release([current.roll.id]) }, [current, rolling])
   const celebrate = Boolean(current && current.outcome !== 'normal')
   // The flat die runs on its CSS clock. An attack keeps one fixed clock from the start,
   // whatever its dice do, so it holds its place between the strike and the damage.
