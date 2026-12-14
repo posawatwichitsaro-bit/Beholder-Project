@@ -71,7 +71,8 @@ import { sendCommand } from '../../state/useCommand.ts'
 import { XpAward } from '../combat/XpAward.tsx'
 import { OpportunityCards } from '../combat/OpportunityCards.tsx'
 import type { Command } from '../../state/useCommand.ts'
-import { ActionHost, aimNote, aimPick, barActor, tokenMenuActions } from '../actions/ActionHost.tsx'
+import { ActionHost, aimNote, aimPick, barActor, hasSpells, tokenMenuActions } from '../actions/ActionHost.tsx'
+import { useSpellLookup } from '../spells/catalog.ts'
 import type { Aim } from '../actions/ActionHost.tsx'
 
 type Point = { x: number; y: number }
@@ -152,6 +153,8 @@ export function Table({ account, changeAccount }: AccountProps) {
   // 0.31: an action waiting for its targets (the board is in targeting mode).
   const [aim, setAim] = useState<Aim>()
   const fireAction = useRef<(aim: Aim) => void>(undefined)
+  // 0.32: the token menu lists spells too (the catalog loads once someone here has a spellbook).
+  const spellLookup = useSpellLookup(room.actors.some(hasSpells))
   /** A player's attack target, set by clicking a creature on the board or picking it on the sheet. */
   const [attackTarget, setAttackTarget] = useState('')
   const [modal, setModal] = useState<'createScene' | { sceneId: string }>()
@@ -752,7 +755,7 @@ export function Table({ account, changeAccount }: AccountProps) {
           // 0.31: the Action Bar's actions that fit this token (same model as the bar).
           const acting = barActor(room, scene, boardSelected && boardSelected !== token.actorId ? boardSelected : undefined)
             ?? barActor(room, scene, combat?.order[combat.turn]?.actorId) ?? (dm ? undefined : attacker)
-          const barMenu = acting ? tokenMenuActions(room, scene, acting.id, token.actorId, next => fireAction.current?.(next), showSpells) : []
+          const barMenu = acting ? tokenMenuActions(room, scene, acting.id, token.actorId, next => fireAction.current?.(next), showSpells, spellLookup) : []
           return [
             ...barMenu,
             ...combatMoves,
@@ -805,7 +808,8 @@ export function Table({ account, changeAccount }: AccountProps) {
       {scene?.combat && scene.id === room.activeSceneId && <TurnBanner scene={scene} room={room} send={commandHere} />}
       <DamageQueue room={room} send={send} />
       <RiderOffers room={room} send={commandHere} />
-      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} />
+      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction}
+        drawArea={(shape, done) => setSpellArea({ ...shape, done })} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
       <OpportunityCards room={room} scene={scene} send={commandHere} />

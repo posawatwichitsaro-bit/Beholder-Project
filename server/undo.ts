@@ -92,7 +92,7 @@ function units(room: Room) {
     if (index < room.rolls.length - recentRolls && roll.applied !== false) return
     // 0.31: a save card the DM has rolled, or an offer applied or dismissed, also counts as "someone built on it".
     map.set('roll:' + roll.id, { applied: roll.applied, rejected: roll.rejected, undone: roll.undone, riders: roll.attack?.riders,
-      resolved: roll.cast?.resolved, dismissed: roll.offer?.dismissed })
+      resolved: roll.cast?.resolved, dismissed: roll.offer?.dismissed, tactical: roll.check?.tactical })
   })
   for (const scene of room.scenes) {
     const { tokens, objects, vision, combat, damageEvents: _damage, areaEffect: _area, view: _view, ...meta } = scene
@@ -254,7 +254,7 @@ function restore(room: Room, key: string, value: unknown) {
     const roll = room.rolls.find(item => item.id === parts[1])
     if (!roll) return
     // A roll is never taken out of the log: one that did not exist yet is struck through.
-    const state = (value ?? { undone: true }) as { applied?: boolean; rejected?: boolean; undone?: boolean; riders?: NonNullable<Roll['attack']>['riders']; resolved?: boolean; dismissed?: boolean }
+    const state = (value ?? { undone: true }) as { applied?: boolean; rejected?: boolean; undone?: boolean; riders?: NonNullable<Roll['attack']>['riders']; resolved?: boolean; dismissed?: boolean; tactical?: boolean }
     const set = <K extends 'applied' | 'rejected' | 'undone'>(field: K) => { if (state[field] === undefined) delete roll[field]; else roll[field] = state[field] }
     set('applied'); set('rejected'); set('undone')
     if (roll.attack) {
@@ -263,6 +263,8 @@ function restore(room: Room, key: string, value: unknown) {
     }
     if (roll.cast) { if (state.resolved) roll.cast.resolved = true; else delete roll.cast.resolved }
     if (roll.offer) { if (state.dismissed) roll.offer.dismissed = true; else delete roll.offer.dismissed }
+    // 0.32: Tactical Mind used on this check.
+    if (roll.check) { if (state.tactical) roll.check.tactical = true; else delete roll.check.tactical }
   }
   else if (parts[0] === 'scene') {
     const sceneId = parts[1]

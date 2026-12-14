@@ -14,7 +14,7 @@ import { advanceEffects, concentrationDc, d20Penalty, effectName, hasCondition, 
 import { hitDiceLeft, hitDieHealing, restedSheet } from '../shared/rest.ts'
 import type { ClassResource, Effect, HitDie as RestDie } from '../shared/model.ts'
 import type { CharacterCalculations, CheckBonus, HitDie, Skill } from '../shared/characterStats.ts'
-import { attackOdds, chooseMode, chosenMode, rollOdds } from '../shared/advantage.ts'
+import { attackOdds, chooseMode, chosenMode, rollOdds, steadyAimCondition } from '../shared/advantage.ts'
 import type { Odds } from '../shared/advantage.ts'
 import { criticalFrom, magicalCunning, monsterXp, srdFeats, srdSubclasses } from '../shared/progression.ts'
 import { facingOf, key, lightsOf, playerView, seenBy, tokenCenter, tokenSeen, visionOf, wallsForPlayer } from '../shared/vision.ts'
@@ -705,11 +705,13 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     if (cover === 99) throw new Invalid('เป้าหมายอยู่หลังที่กำบังเต็ม')
     how.before?.()
     const adjacent = isNear(tokenOf(creature.id), creature, { ...tokenOf(victim.id), width: sizes[victim.size], height: sizes[victim.size] })
-    const odds = decide(attackOdds(creature, victim, adjacent))
+    const odds = decide(attackOdds(creature, victim, adjacent, { strength: !how.spell && weaponAbility(creature, how.weapon) === 'STR' }))
     // Archery: +2 with weapons that fire ammunition.
     const archery = !how.spell && creature.feats?.includes('Archery') && /Ammunition/.test(how.weapon?.notes ?? '') ? 2 : 0
     const hitRoll = inspired(creature, d20((how.bonus ?? (how.spell ? creature.spellAttack : how.weapon?.bonus ?? creature.attack)) + archery + d20Penalty(creature), odds.advantage, odds.disadvantage))
     spendHelp(creature)
+    // 0.32: Steady Aim lasts for one attack roll.
+    if (creature.effects?.some(effect => effect.condition === steadyAimCondition)) creature.effects = creature.effects.filter(effect => effect.condition !== steadyAimCondition)
     const critical = hitRoll.natural >= (how.spell ? 20 : criticalFrom(creature))
     // 0.20: AC effects (Shield, Shield of Faith…) count.
     const hit = critical || (hitRoll.natural !== 1 && hitRoll.total >= acOf(victim) + cover)
@@ -819,7 +821,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
       for (const effect of result.expired) if (effect.condition === 'Concentration') breakConcentration(room, creature, 'หมดเวลา')
     }
   }
-  return { room, member, command, clipboard, scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, pendingDamage, fightTarget, concentrate, saveRoll, advanceTurn, passTurn }
+  return { room, member, command, clipboard, scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, countMove, opportunities, doorReach, nearby, decide, inspired, attackRoll, pendingDamage, fightTarget, concentrate, saveRoll, advanceTurn, passTurn }
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
@@ -1541,7 +1543,8 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const odds = decide(checkOdds)
       if (rollType === 'check' && creature.effects?.some(effect => effect.condition === helpCondition)) creature.effects = creature.effects.filter(effect => effect.condition !== helpCondition)
       return saveRoll((rollType === 'check' && skill ? skill : ability) + ' ' + rollType + ' · ' + creature.name + odds.note,
-        inspired(creature, d20(bonus + d20Penalty(creature), odds.advantage, odds.disadvantage)), checkOdds.autoFail ? { outcome: 'ล้มเหลวอัตโนมัติ (' + checkOdds.autoFail + ')' } : {})
+        inspired(creature, d20(bonus + d20Penalty(creature), odds.advantage, odds.disadvantage)), {
+          ...(checkOdds.autoFail ? { outcome: 'ล้มเหลวอัตโนมัติ (' + checkOdds.autoFail + ')' } : {}), ...(rollType === 'check' ? { check: { actorId: creature.id } } : {}) })
     }
     case 'weaponMastery': {
       const roll = get(room.rolls, command.rollId)

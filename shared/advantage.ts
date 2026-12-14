@@ -2,6 +2,9 @@ import type { Ability, Effect } from './model.ts'
 import { hasCondition, incapacitating } from './effects.ts'
 import { dodgeCondition, helpCondition } from './combatActions.ts'
 
+export const steadyAimCondition = 'Steady Aim'
+export const recklessCondition = 'Reckless'
+
 /**
  * Advantage and Disadvantage that conditions give a D20 Test (SRD 5.2.1
  * "Conditions"). Each reason is a short Thai phrase shown with the roll.
@@ -16,7 +19,7 @@ const has = (creature: Creature | undefined, name: string) => Boolean(creature &
 const dodging = (creature: Creature | undefined) => has(creature, dodgeCondition) && !incapacitating.some(name => has(creature, name))
 
 /** An attack roll: the attacker's own conditions, the target's, and whether the attacker stands within 5 feet. */
-export function attackOdds(attacker: Creature, target: Creature | undefined, adjacent: boolean): Odds {
+export function attackOdds(attacker: Creature, target: Creature | undefined, adjacent: boolean, how: { strength?: boolean } = {}): Odds {
   const advantage: string[] = []
   const disadvantage: string[] = []
   for (const name of ['Blinded', 'Poisoned', 'Prone', 'Restrained', 'Frightened']) if (has(attacker, name)) disadvantage.push('ผู้โจมตี ' + name)
@@ -26,6 +29,10 @@ export function attackOdds(attacker: Creature, target: Creature | undefined, adj
   // 0.30: Dodge (lost while Incapacitated) and Help.
   if (dodging(target)) disadvantage.push('เป้าหมาย Dodge')
   if (has(attacker, helpCondition)) advantage.push('ได้รับ Help')
+  // 0.32: Steady Aim (next attack), Reckless Attack (the Barbarian's Strength attacks, and attacks against it).
+  if (has(attacker, steadyAimCondition)) advantage.push('Steady Aim')
+  if (has(attacker, recklessCondition) && how.strength) advantage.push('Reckless Attack')
+  if (has(target, recklessCondition)) advantage.push('เป้าหมาย Reckless Attack')
   // Prone (and Unconscious, which leaves you Prone): close attackers gain, distant ones lose.
   if (has(target, 'Prone')) (adjacent ? advantage : disadvantage).push('เป้าหมาย Prone' + (adjacent ? '' : ' (ระยะไกล)'))
   return { advantage, disadvantage }

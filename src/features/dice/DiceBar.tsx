@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Minus, PanelBottom, PanelRight, Pin, PinOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { abilities } from '../../../shared/model.ts'
@@ -136,6 +136,28 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
     return () => window.removeEventListener('keydown', key, true)
   }, [])
 
+  // 0.32 (Codex QA 0.31 3b): on a phone a long history must stop below the turn banner, so End Turn stays pressable.
+  const menu = useRef<HTMLDivElement>(null)
+  const fighting = Boolean(scene?.combat)
+  useLayoutEffect(() => {
+    const element = menu.current
+    if (!open || !element) return
+    const fit = () => {
+      element.style.removeProperty('max-height')
+      const banner = host.current?.closest('.table')?.querySelector('.turn-banner')
+      if (!banner || !window.matchMedia('(max-width: 640px)').matches) return
+      // The bar is anchored at the bottom, so the menu's bottom edge stays put whatever its height.
+      const room = element.getBoundingClientRect().bottom - banner.getBoundingClientRect().bottom - 8
+      element.style.maxHeight = 'min(50vh, ' + Math.max(120, Math.round(room)) + 'px)'
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    const banner = host.current?.closest('.table')?.querySelector('.turn-banner')
+    if (banner) observer.observe(banner)
+    window.addEventListener('resize', fit)
+    return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
+  }, [open, fighting, scene?.combat?.turn])
+
   return <section ref={host} className={'dice-bar edge-' + edge + (open ? ' open' : '') + (privateRoll && dm ? ' secret' : '') + (shown ? ' shown' : ' tucked')}
     aria-label="แถบลูกเต๋า" data-pinned={pinned ? 'true' : undefined} {...movable}
     onPointerDown={() => { lastPointer.current = Date.now() }}
@@ -145,7 +167,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
       <DieShape sides={20} size={34} /><span>d20</span></button>}
     {/* On screen each roll shows for a moment (DiceReveal) and the full list lives in the Log; this line is for screen readers. */}
     <p className="sr-only" role="status" aria-label="ผลทอยล่าสุด">{latest ? latest.name + ' · ' + latest.label + (latest.privateTo ? ' · เห็นแค่ DM' : '') + (latest.outcome ? ' · ' + latest.outcome : '') + ' = ' + latest.total : ''}</p>
-    {open && <div className="dice-menu" role="dialog" aria-label="เมนูลูกเต๋า">
+    {open && <div ref={menu} className="dice-menu" role="dialog" aria-label="เมนูลูกเต๋า">
       <div className="dice-tabs" role="tablist">
         {([['dice', 'ลูกเต๋า'], ['character', 'ตัวละคร'], ['saved', 'สูตร'], ['history', 'ประวัติ']] as const).map(([id, label]) =>
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
