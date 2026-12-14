@@ -1,0 +1,305 @@
+/* Guild table. Light enters from the upper left. Frames cast shadows on the map,
+   keys sit on frames, and wells hold passive information. Keep kit dialogs independent. */
+.table {
+  --hud-edge: #94704a;
+  --hud-gold: #f4d394;
+  --hud-warning: linear-gradient(160deg, #593323, #40201a);
+  --hud-magic: #4b3470;
+  --hud-spell: #d5bcff;
+  --hud-copper: #ffb289;
+  --hud-secondary: #decbad;
+  --hud-wine: linear-gradient(165deg, #8c3636, #651e28 70%, #4b1820);
+  --hud-frame: linear-gradient(165deg, #41291eab, #291b17bc 52%, #1e1411d9), var(--bh-wood);
+  --hud-key: linear-gradient(160deg, #533829, #35231b 74%, #2b1d17);
+  --hud-brass: linear-gradient(160deg, #ffe2aa, #d8ae68 60%, #b68748);
+  --hud-paper: linear-gradient(150deg, var(--bh-parchment-2), var(--bh-parchment));
+  --hud-tray: linear-gradient(165deg, #37251cec, #1a110edf);
+  --hud-well: #170f0c;
+  --hud-glint: inset 0 1px #ffdfac45, inset 1px 0 #ffdfac13;
+  --hud-inset: inset 0 2px 4px #0e060796, 0 1px #f9d69533;
+  --hud-raise: var(--hud-glint), inset 0 -2px #160b0b66, 0 2px 3px #0f080888;
+  --hud-float: var(--hud-glint), inset 0 -2px #140a0877, 0 2px 3px #100807aa, 1px 7px 14px #12090966;
+  --hud-caption: 600 var(--bh-text-xs)/1.3 var(--bh-font-body);
+  --hud-heading: 700 var(--bh-text-md)/1.35 var(--bh-font-heading);
+  --hud-icon: 19px;
+  --hud-radius: var(--bh-radius-md);
+  --hud-step: var(--bh-space-2);
+  --hud-below-turn: calc(var(--initiative-height, 0px) + var(--banner-height, 0px) + 12px);
+  --hud-motion: var(--bh-fast) var(--bh-ease);
+}
+
+.table :is(.hud-top, .hud-rail, .hud-dock-head, .board-tools, .action-bar, .aim-hud, .dice-bar,
+  .initiative-bar, .turn-banner, .damage-queue, .action-result) {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.table :is(.hud-top, .hud-rail, .hud-dock, .board-tools, .action-bar, .aim-hud, .dice-bar,
+  .initiative-bar, .turn-banner, .damage-queue, .action-result) button {
+  transition: border-color var(--hud-motion), box-shadow var(--hud-motion), color var(--hud-motion);
+}
+.table :is(.hud-top, .hud-rail, .hud-dock, .board-tools, .action-bar, .aim-hud, .dice-bar,
+  .initiative-bar, .turn-banner, .damage-queue, .action-result) button:focus-visible {
+  outline: 2px solid var(--bh-focus);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--hud-well);
+}
+
+/* Header and side rails */
+.table .hud-top {
+  background: var(--hud-frame);
+  border-bottom-color: var(--hud-edge);
+  box-shadow: var(--hud-float);
+}
+.table .hud-location {
+  flex: 0 1 auto;
+  margin-right: auto;
+  padding: 2px var(--bh-space-4);
+  border: 1px solid var(--hud-edge);
+  border-radius: var(--hud-radius);
+  background: linear-gradient(110deg, #503821, #332316);
+  box-shadow: var(--hud-inset);
+}
+.table .hud-location h1, .table .hud-brand { color: var(--hud-gold); }
+.table .hud-location > span, .table .hud-identity { color: var(--hud-secondary); }
+.table .hud-menu, .table .hud-manage, .table .hud-search, .table .initiative-step,
+.table .board-tools button:not(.move-handle), .table .hud-dock-action {
+  background: var(--hud-key);
+  border: 1px solid var(--bh-line-strong);
+  border-radius: var(--hud-radius);
+  color: var(--hud-gold);
+  box-shadow: var(--hud-raise);
+}
+.table .hud-search { background: var(--hud-well); box-shadow: var(--hud-inset); color: var(--hud-secondary); }
+.table .hud-rail-group + .hud-rail-group { border-top: 1px solid var(--hud-edge); }
+.table .hud-rail-button {
+  background: var(--hud-frame);
+  border-color: var(--hud-edge);
+  border-radius: var(--hud-radius) 0 0 var(--hud-radius);
+  box-shadow: var(--hud-raise);
+  color: var(--bh-text-strong);
+}
+.table .hud-rail-icon, .table .hud-dock-icon {
+  color: color-mix(in srgb, var(--_tab) 38%, #fff4d7);
+}
+.hud-rail-icon svg, .hud-dock-icon svg, .bh-action-icon {
+  width: var(--hud-icon); height: var(--hud-icon); stroke-width: 1.8;
+}
+.table .hud-rail-name { font-size: var(--bh-text-sm); }
+.table .hud-rail.labelled .hud-rail-icon {
+  padding-right: var(--bh-space-1); border-right: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.table .hud-rail-button[aria-pressed=true] .hud-rail-name { font-weight: 700; }
+.table .hud-rail-button[aria-pressed=true], .table .hud-menu[aria-expanded=true], .table .hud-dock-action[aria-pressed=true] {
+  border-color: var(--hud-gold);
+  background: var(--hud-brass);
+  color: var(--bh-ink-strong);
+  box-shadow: var(--hud-inset), inset 4px 0 var(--bh-ink-muted);
+}
+.hud-rail-button[aria-pressed=true] .hud-rail-icon { color: inherit; }
+.table :is(.hud-rail-button, .hud-menu, .hud-search, .hud-manage, .hud-dock-action, .initiative-step):hover,
+.table .board-tools button:hover:not(.move-handle) { border-color: var(--hud-gold); }
+.table .board-tools { box-shadow: var(--hud-float); }
+.table .hud-dock-panel, .table .dice-menu {
+  background: var(--hud-frame);
+  border: 1px solid var(--hud-edge);
+  border-radius: var(--bh-radius-lg);
+  box-shadow: var(--hud-float);
+}
+.table .hud-dock-head { background: var(--hud-key); border-bottom-color: var(--hud-edge); box-shadow: var(--hud-raise); }
+.table .hud-dock-head h2 { color: var(--hud-gold); }
+.table .hud-dock-body { background: #130f0c66; color: var(--bh-text); }
+.table .hud-dock-head .hud-dock-action:active, .table .board-tools button:active,
+.table .hud-rail-button:active, .table .initiative-step:active { box-shadow: var(--hud-inset); }
+.table .board-status button:focus-visible, .table .combat-panel button:focus-visible {
+  outline: 2px solid var(--bh-focus); outline-offset: -3px; box-shadow: inset 0 0 0 4px var(--hud-well);
+}
+.table .board-tools button[aria-pressed=true] svg { stroke-width: 2.5; }
+.table .hud-rail-button[aria-pressed=true] .hud-rail-icon svg { stroke-width: 2.2; }
+.table .dice-tabs button[aria-selected=true] { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The bottom dice tray can span the whole available width with the combat dock open.
+   Reserve the shallow gap below the action bar for the two map shortcuts. */
+.table .board-status button {
+  background: var(--hud-key); border-color: var(--hud-edge); color: var(--bh-text-strong);
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+@media (min-width: 761px) {
+  .table:has(.dice-bar.edge-bottom.shown) .board-status { bottom: 93px; flex-wrap: nowrap; }
+  .table:has(.dice-bar.edge-bottom.shown) .roll-feed { bottom: 94px; }
+}
+.table .initiative-bar .initiative-entry { min-height: 0; }
+.table .initiative-entry[aria-current=step]:has(.initiative-econ) .initiative-portrait { min-height: 3em; min-width: 3em; }
+
+/* Initiative. Give the current creature a second column instead of a taller coin. */
+.table .initiative-bar {
+  top: 0; padding: 4px var(--hud-step) 6px; gap: var(--hud-step);
+  background: var(--hud-frame); border: 1px solid var(--hud-edge); border-top: 0;
+  border-radius: 0 0 var(--bh-radius-lg) var(--bh-radius-lg); box-shadow: var(--hud-float);
+}
+.table .initiative-round { font: var(--hud-heading); color: var(--hud-gold); }
+.table .initiative-label, .table .initiative-emblem { color: var(--hud-copper); }
+.table .initiative-bar ol { align-items: center; gap: var(--bh-space-1); }
+.table .initiative-entry {
+  display: grid; justify-items: center; gap: 2px; width: 66px;
+  font: var(--hud-caption); color: var(--hud-secondary);
+}
+.table .initiative-entry .initiative-tag { height: 17px; color: var(--hud-secondary); font: var(--hud-caption); }
+.table .initiative-entry .initiative-portrait {
+  width: 42px; height: 42px; margin: 3px; animation: none;
+  box-shadow: 0 0 0 1px var(--hud-well), 0 0 0 2px var(--hud-edge), 0 3px 4px #0009;
+}
+.table .initiative-entry .bh-meter { width: 46px; }
+.table .initiative-name, .table .initiative-score { font: var(--hud-caption); color: var(--bh-text-strong); }
+.table .initiative-score { color: var(--hud-secondary); }
+.table .initiative-score::before { content: 'Init '; }
+.table .initiative-entry[aria-current=step] {
+  width: auto; grid-template-columns: 68px max-content; padding: 3px 6px;
+  background: var(--hud-well); box-shadow: var(--hud-inset); column-gap: var(--bh-space-1);
+}
+.table .initiative-entry[aria-current=step] > * { grid-column: 1; }
+.table .initiative-entry[aria-current=step] .initiative-portrait {
+  width: 48px; height: 48px; margin-block: 5px;
+  box-shadow: 0 0 0 2px var(--_rim), 0 0 0 4px var(--hud-gold);
+}
+.table .initiative-entry[aria-current=step] .initiative-tag {
+  color: var(--bh-ink-strong); background: var(--hud-brass); border-radius: var(--bh-radius-sm);
+  padding-inline: var(--bh-space-1); font-weight: 700;
+}
+.table .initiative-entry[aria-current=step] :is(.initiative-vitals,.initiative-econ,.initiative-moved) {
+  grid-column: 2; grid-row: 2; align-self: start; white-space: nowrap; font: var(--hud-caption);
+}
+.table .initiative-entry[aria-current=step] .initiative-econ { align-self: center; }
+.table .initiative-entry[aria-current=step] .initiative-moved { align-self: end; }
+.initiative-vitals { color: var(--bh-text-strong); }
+.table .initiative-entry[aria-current=step] .initiative-name { grid-column: 1 / -1; max-width: 168px; }
+.table .initiative-entry[aria-current=step]:not(:has(.initiative-econ)) .initiative-name { max-width: 68px; }
+.table .initiative-entry[aria-current=step]:not(:has(.initiative-econ)) .initiative-score { grid-column: 1; grid-row: auto; }
+.table .initiative-entry[aria-current=step]:not(:has(.initiative-econ)) .condition-badges { grid-column: 1; grid-row: auto; }
+.table .initiative-entry[aria-current=step] .initiative-score { grid-column: 2; grid-row: 1; }
+.table .initiative-entry[aria-current=step] .condition-badges { grid-column: 2; grid-row: 3; }
+.table .initiative-step { width: 36px; height: 40px; }
+
+/* Turn controls */
+.table .turn-banner {
+  top: calc(var(--initiative-height, 0px) + var(--bh-space-1));
+  width: max-content; max-width: calc(100% - 2 * var(--hud-rail) - 24px);
+  background: var(--hud-wine); border: 1px solid var(--hud-edge); box-shadow: var(--hud-float);
+  border-radius: var(--bh-radius-lg); gap: var(--hud-step); padding: 6px var(--hud-step);
+}
+.turn-banner-star { flex: none; color: var(--hud-gold); }
+.table .turn-banner-text { font: var(--hud-heading); max-width: 25ch; text-overflow: ellipsis; overflow: hidden; }
+.table .turn-banner button.turn-banner-end {
+  flex: none; height: 40px; white-space: nowrap; border-radius: var(--hud-radius);
+  font: var(--hud-heading); color: var(--bh-ink-strong); border: 1px solid var(--hud-gold);
+  background: var(--hud-brass); box-shadow: var(--hud-raise);
+}
+.table .turn-banner .turn-chip { font: var(--hud-caption); border-radius: var(--hud-radius); box-shadow: var(--hud-inset); }
+.table .turn-banner .used:not(.over) { text-decoration: line-through; color: var(--hud-secondary); }
+.table .turn-banner .over { background: var(--hud-well); color: var(--hud-copper); }
+.table .turn-banner button.turn-banner-end:hover { border-color: var(--bh-text-strong); box-shadow: var(--hud-inset); }
+@media (min-width: 761px) {
+  /* Leave the left tool column and the dock independently clickable. */
+  .table:has(> .hud-dock:not([hidden])) .turn-banner,
+  .table:has(> .hud-dock:not([hidden])):not(:has(.damage-queue)) .action-bar {
+    left: calc((100% + 76px - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2);
+    max-width: calc(100% - 76px - var(--hud-rail) - var(--hud-dock-width) - 3 * var(--hud-gap));
+  }
+  .table:has(> .hud-dock:not([hidden])) .turn-banner-text { flex: none; max-width: 32%; }
+  .table:has(> .hud-dock:not([hidden])) .initiative-bar {
+    max-width: calc(100% - var(--hud-rail) - var(--hud-dock-width) - 180px);
+  }
+}
+@media (max-width: 760px) {
+  .table .hud-top { gap: var(--bh-space-1); padding-inline: var(--hud-step); }
+  .table .hud-location { padding-inline: var(--hud-step); border: none; background: none; box-shadow: none; }
+  .table .initiative-bar, .table:has(> .hud-dock:not([hidden])) .initiative-bar {
+    max-width: calc(100% - 8px); padding-inline: 4px; gap: 3px;
+  }
+  .table .initiative-emblem { padding-right: 4px; }
+  .table .initiative-entry { width: 54px; }
+  .table .initiative-entry .initiative-portrait { width: 36px; height: 36px; }
+  .table .initiative-entry[aria-current=step] { grid-template-columns: 60px max-content; padding-inline: 2px; }
+  .table .initiative-entry[aria-current=step] .initiative-portrait { width: 42px; height: 42px; }
+  .table .turn-banner, .table:has(> .hud-dock:not([hidden])) .turn-banner {
+    left: 8px; right: 8px; width: auto; max-width: none; transform: none;
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 4px;
+  }
+  .table .turn-banner .turn-chips { grid-column: 1 / -1; grid-row: 2; }
+  .table .turn-banner button.turn-banner-end { grid-column: 4; grid-row: 1; }
+  .table .turn-banner .turn-chip { padding-inline: 5px; }
+  .table.in-combat .workspace .board-tools { top: calc(var(--initiative-height, 112px) + 8px); }
+  .table.in-combat:has(.turn-banner) .workspace .board-tools { top: var(--hud-below-turn); }
+  .table.in-combat .damage-queue { left: 72px; top: calc(var(--initiative-height) + 10px); max-height: calc(100% - var(--initiative-height) - 200px); }
+  .table.in-combat .aim-hud { left: 76px; }
+  .table .turn-banner .turn-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .table .turn-banner .turn-chip { height: 34px; }
+  .table .action-bar.sheet .action-bar-top { display: grid; grid-template-columns: minmax(0,1fr) auto; }
+  .table .action-bar.sheet .action-bar-header { grid-row: 2; grid-column: 1 / -1; }
+  .table .action-bar.sheet .action-bar-toggle { grid-area: 1 / 2; width: 38px; height: 38px; }
+  .table .action-bar-who { overflow: hidden; text-overflow: ellipsis; }
+  .table .hud-ping { white-space: nowrap; }
+  .table .hud-identity .online { display: grid; grid-template-columns: auto auto; justify-items: center; }
+  .table .hud-identity .hud-ping { grid-column: 1 / -1; margin-left: 0; }
+  .table .hud-rail-name { font-size: var(--bh-text-xs); }
+  .table .turn-banner .turn-chip { min-width: 0; }
+  .table .action-bar.sheet .ab-action { min-height: var(--bh-touch); }
+  .table .hud-identity .online { gap: 2px; }
+  .table .hud-identity { gap: 3px; }
+  .table .hud-top .hud-location { padding-inline: 3px; min-width: 0; }
+  .table .hud-location > span:has(.hud-scene-state:is(.live, .preparing)) {
+    display: flex;
+  }
+  .table .hud-scene-state:is(.live, .preparing) { flex: none; }
+  .table .hud-location .hud-room-name { overflow: hidden; text-overflow: ellipsis; }
+
+
+}
+
+/* The combat dock is a separate workspace, not a general dock item. */
+.table .combat-panel { background: var(--hud-frame); border-color: var(--hud-edge); box-shadow: var(--hud-float); color: var(--bh-text); }
+.table .combat-panel > :is(header, footer) { background: var(--hud-key); border-color: var(--hud-edge); box-shadow: var(--hud-raise); }
+.table .combat-panel h2, .table .combat-panel h3 { color: var(--hud-gold); font-family: var(--bh-font-heading); }
+.table .combat-panel .muted { color: var(--hud-secondary); }
+.table .combat-vitals, .table .combat-target { background: var(--hud-well); box-shadow: var(--hud-inset); }
+.table .combat-order button[aria-current=step], .table .combat-panel > footer .primary {
+  background: var(--hud-brass); color: var(--bh-ink-strong); box-shadow: var(--hud-raise);
+}
+.table .damage-queue { background: var(--hud-paper); border-color: var(--hud-edge); box-shadow: var(--hud-float); }
+.table .damage-queue header, .table .damage-queue .primary { background: var(--hud-wine); box-shadow: var(--hud-raise); }
+.table .queue-item { box-shadow: var(--hud-inset); }
+.table .queue-line b, .table .action-result-total { color: var(--bh-ink-strong); font-family: var(--bh-font-heading); }
+.table .action-result header { border-bottom: 1px solid var(--bh-parchment-line); padding-bottom: var(--bh-space-1); }
+.table .action-result-breakdown { background: var(--bh-parchment-2); padding: var(--hud-step); }
+.table .aim-hud-title { border-bottom: 1px solid var(--hud-edge); padding-bottom: var(--bh-space-1); }
+.table .aim-actions .primary { box-shadow: var(--hud-raise); }
+
+.table .combat-order [aria-current=step] small { color: inherit; }
+.table .combat-order [aria-current=step] span::before { content: '▶ '; }
+.table .combat-order [aria-pressed=true] { box-shadow: inset 4px 0 var(--hud-copper); }
+.table .turn-banner button.move-handle { background: transparent; border: 0; padding: 0; }
+.table .damage-queue .move-handle { color: var(--bh-text-strong); }
+.table .dice-history .rolls li button { color: var(--bh-text-strong); background: var(--hud-key); border-color: var(--hud-edge); }
+.table .dice-history .rolls li button:disabled { opacity: 1; background: var(--bh-parchment-3); color: var(--bh-ink-muted); }
+.table .dice-history .rolls .roll-rejected { color: var(--bh-crimson); }
+.table .dice-history .rolls .roll-waiting { font-weight: 700; }
+@media (max-width: 640px) {
+  .table.in-combat .action-bar.sheet.collapsed { left: 76px; max-width: calc(100% - 84px); }
+  .table.with-combat .board-status { left: 76px; }
+  .table.with-combat .workspace .board-tools {
+    justify-content: start; max-height: calc(100% - var(--initiative-height, 0px) - 18px);
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  }
+  .table.with-combat .board-tools .layer-panel {
+    position: fixed; left: 80px; top: calc(var(--header-height) + 8px); max-height: 70dvh; overflow: auto;
+  }
+  /* A result has its own space between End Turn and the sheet, including on touch. */
+  .table.in-combat .action-result {
+    top: var(--hud-below-turn); left: 72px;
+    max-height: max(96px, calc(100% - var(--hud-below-turn) - var(--ab-height, 0px) - 12px));
+  }
+  .table.in-combat:has(.action-result) .action-bar.sheet:not(.collapsed) {
+    max-height: min(60%, calc(100% - var(--hud-below-turn) - 146px));
+  }
+  .table.in-combat:has(.action-bar.collapsed) .action-result {
+    max-height: max(96px, calc(100% - var(--hud-below-turn) - 210px));
+  }
+}

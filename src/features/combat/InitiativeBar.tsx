@@ -1,3 +1,4 @@
+import { useHudHeight } from '../../ui/useHudHeight.ts'
 import { shownHp, useHpHold } from '../../state/pacing.ts'
 import { feetMoved } from '../../../shared/movement.ts'
 import { speedAllowance } from '../../../shared/actions.ts'
@@ -12,7 +13,7 @@ import { ConditionBadges } from './ConditionBadges.tsx'
 import { usePrefs } from '../../state/prefs.ts'
 import { playTurnSound } from '../dice/sound.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
-import { hasCondition } from '../../../shared/effects.ts'
+import { acOf, hasCondition } from '../../../shared/effects.ts'
 import { TurnChips } from './TurnChips.tsx'
 import { econGlyph, econText } from './economyText.ts'
 import { actionCount, attacksPerAction, freshUse } from '../../../shared/economy.ts'
@@ -32,6 +33,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
   const movable = useMovable('initiative-bar')
   const dm = room.me.role === 'dm'
   const list = useRef<HTMLOListElement>(null)
+  const rail = useHudHeight<HTMLElement>('--initiative-height')
   const [roundFlash, setRoundFlash] = useState<number>()
   const lastRound = useRef(fight.round)
   useEffect(() => {
@@ -76,7 +78,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
 
   return <>
     <div className="combat-vignette" aria-hidden="true" />
-    <aside className="initiative-bar" aria-labelledby="turn-initiative-title" {...movable}>
+    <aside ref={rail} className="initiative-bar" aria-labelledby="turn-initiative-title" {...movable}>
       <MoveHandle id="initiative-bar" label="แถบลำดับเทิร์น" />
       <div className="initiative-emblem">
         <CrossedSwordsIcon size={24} />
@@ -90,6 +92,8 @@ export function InitiativeBar({ scene, room, focus, send }: {
         const actor = room.publicActors.find(item => item.id === actorId)
         if (!actor) return null
         const active = index === fight.turn
+        const hp = shownHp(actor.id, actor.hp, holds)
+        const privateVitals = actor.hpHidden || (!dm && actor.kind === 'monster')
         const upNext = !active && next?.turn === index
         const tokenIndex = scene.tokens.findIndex(token => token.actorId === actorId)
         const side = actor.kind === 'monster' ? 'foe' : 'ally'
@@ -102,11 +106,12 @@ export function InitiativeBar({ scene, room, focus, send }: {
             data-side={side} className={'initiative-entry' + (actor.hp === 0 ? ' turn-down' : '') + (owned.has(actorId) && !dm ? ' mine' : '')}
             style={{ '--_rim': side === 'foe' ? 'var(--bh-crimson)' : 'var(--bh-hp-ally)' } as CSSProperties}
             aria-label={tokenIndex < 0 ? actor.name + (unseen ? ' · มองไม่เห็น' : ' · ไม่มี Token ในฉาก') : 'ไปที่ Token ' + actor.name}
-            title={actor.name + ' · Initiative ' + initiative + (actor.hpHidden ? '' : ' · HP ' + actor.hp + '/' + actor.maxHp)}>
+            title={actor.name + ' · Initiative ' + initiative + (privateVitals ? '' : ' · HP ' + hp + '/' + actor.maxHp)}>
             <span className="initiative-tag" aria-hidden="true">{active ? (actor.hp === 0 ? 'เล่น · 0 HP' : 'กำลังเล่น') : upNext ? (actor.hp === 0 ? 'ถัดไป · 0 HP' : 'ถัดไป') : actor.hp === 0 ? '0 HP' : ''}</span>
             <span className="initiative-portrait" aria-hidden="true">{actor.portrait ? <img src={actor.portrait} alt="" /> : tokenInitials(actor.name)}</span>
-            <HpBar hp={shownHp(actor.id, actor.hp, holds)} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} secret={actor.hpHidden} />
+            <HpBar hp={hp} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} secret={privateVitals} />
             <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}{layerHidden && <small className="initiative-unseen"> · ซ่อน (DM)</small>}</span>
+            {active && playingSheet && !privateVitals && <span className="initiative-vitals">HP {hp}/{actor.maxHp} · AC {acOf(playingSheet)}</span>}
             {/* 0.20: the DM sees how far the creature in play has moved (players get only their own sheets). */}
             {active && left && <small className={'initiative-econ' + (left.action < 0 || left.bonus < 0 ? ' over' : '')} title={[econText.action(left.action, left.allowed), econText.bonus(left.bonus), econText.reaction(left.reaction)].join(' · ')}>
               <span aria-hidden="true">เหลือ {econGlyph.action}{Math.max(0, left.action)} {econGlyph.bonus}{Math.max(0, left.bonus)} {econGlyph.reaction}{left.reaction ? 0 : 1}</span>
@@ -140,8 +145,9 @@ export function TurnBanner({ scene, room, send }: { scene: Scene; room: Snapshot
     // On a fresh load mid-turn stay quiet, except when the fight has just begun with your turn.
     if ((!first || (fight.round === 1 && fight.turn === 0)) && usePrefs.getState().sound) playTurnSound()
   }, [turnKey])
+  const banner = useHudHeight<HTMLDivElement>('--banner-height', Boolean(mine))
   if (!mine) return null
-  return <div className="turn-banner" role="status" {...bannerMovable}>
+  return <div ref={banner} className="turn-banner" role="status" {...bannerMovable}>
     <MoveHandle id="turn-banner" label="ป้ายถึงเทิร์น" />
     <Star className="turn-banner-star" size={16} aria-hidden="true" />
     <span className="turn-banner-text">ถึงเทิร์นของคุณ, {mine.name}</span>
