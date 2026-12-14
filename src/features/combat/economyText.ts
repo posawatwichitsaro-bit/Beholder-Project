@@ -4,7 +4,7 @@
  * bar, initiative). The symbol is decoration; the words carry the meaning, never colour alone,
  * and going over says so in words too ("เกิน").
  */
-export const econGlyph = { action: '●', attack: '●', bonus: '▲', reaction: '⟲', move: '👣' } as const
+export const econGlyph = { action: '●', attack: '●', bonus: '▲', reaction: '⟲' } as const
 
 const left = (label: string, value: number, of: number, unit = '', verb = ' เหลือ ') =>
   value < 0 ? label + ' เกิน ' + -value + unit + ' (มี ' + of + unit + ')' : label + verb + value + '/' + of + unit

@@ -1,3 +1,6 @@
+@import "./table.css";
+@import "./surfaces.css";
+
 /*
  * 0.24 · Carved wood and readable fields (Grimoire, medieval fantasy).
  *
@@ -21,7 +24,7 @@
   --bh-field: #f7eedb;
   --bh-field-ink: #2a1a0e;
   --bh-field-line: #a8865a;
-  --bh-field-hint: #8a6f50;
+  --bh-field-hint: #715336;
 }
 
 /* ---------- 1. Text fields: parchment inlay, dark ink, always readable ---------- */
@@ -45,96 +48,27 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .manage-search input::placeholder { color: var(--bh-text-muted); }
 
 /* ---------- 2. Walnut planks for the dark surfaces ---------- */
-.table .hud-top {
-  background: var(--bh-wood-dark);
-  box-shadow: 0 2px 14px #000a, inset 0 -1px 0 #e0b87833, inset 0 1px 0 #f2c98a1f;
+.bh-panel[data-surface='leather'], .entry form {
+  background: var(--hud-frame);
+  box-shadow: var(--hud-float);
 }
-.hud-dock-panel, .bh-panel[data-surface='leather'], .dice-menu, .table .board-tools, .entry form, .lobby-form {
-  background: var(--bh-wood);
-  box-shadow: var(--bh-wood-bevel), var(--bh-shadow-2, 0 8px 24px #0008);
-}
-.hud-dock-head {
-  background: var(--bh-wood-light);
-  box-shadow: inset 0 1px 0 #f2c98a33, inset 0 -1px 0 #00000059;
-}
-/* Rail buttons and round tools: small turned-wood knobs that keep their category colour as a stain. */
-.hud-menu, .table .scale, .table .placing { background-image: var(--bh-wood-grain), var(--bh-wood-rings); }
-.hud-rail-button { background-image: var(--bh-wood-grain), linear-gradient(180deg, #ffffff14, #00000026); background-blend-mode: multiply, normal; }
-/* Brass corner studs on the dock panels and the dice menu. */
+.table .scale, .table .placing { background-image: var(--bh-wood-grain), var(--bh-wood-rings); }
 .hud-dock-panel, .dice-menu { position: relative; }
-.hud-dock-panel::after, .dice-menu::after {
-  content: ''; position: absolute; inset: 5px; pointer-events: none; border-radius: inherit;
-  background:
-    radial-gradient(circle at 0 0, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) top left / 10px 10px no-repeat,
-    radial-gradient(circle at 100% 0, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) top right / 10px 10px no-repeat,
-    radial-gradient(circle at 0 100%, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) bottom left / 10px 10px no-repeat,
-    radial-gradient(circle at 100% 100%, #e0b878 0 2.5px, #6b4a22 3px, transparent 3.5px) bottom right / 10px 10px no-repeat;
-  opacity: .85;
-}
-/* Plain buttons on wood: a slightly raised plank with a brass hairline. */
-.hud-dock-panel button:not(.primary, .danger, .bh-chip, .hud-dock-action, [class*='sheet-'], [role=tab]),
-.dice-menu button:not(.primary, .danger, .bh-chip, [role=tab]) {
-  background-image: linear-gradient(180deg, #ffffff12, #00000022);
-  box-shadow: inset 0 1px 0 #f2c98a26, 0 1px 2px #0006;
-}
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .hud-dock-panel::after, .dice-menu::after { display: none; }
-}
 /* The lobby's own dark fields follow the same parchment inlay. */
 .lobby .lobby-form input { background-color: var(--bh-field); color: var(--bh-field-ink); border-color: var(--bh-field-line); }
 /* The empty-board card is a carved sign. */
-.empty .bh-empty { background: var(--bh-wood); border: 1px solid var(--bh-brass); box-shadow: var(--bh-wood-bevel), 0 10px 30px #000a; }
-
-/* ---------- 3. 0.26 Guild cartographer HUD: initiative rail, board tools, your-turn banner ---------- */
-/* The initiative rail hangs from the top bar: a low walnut rail of brass-rimmed coins. */
-.table .initiative-bar {
-  top: 0; padding: 6px 16px 8px; gap: 10px;
-  background: var(--bh-wood);
-  border: 1px solid #6b4a2a; border-top: 0; border-radius: 0 0 14px 14px;
-  box-shadow: var(--bh-wood-bevel), 0 6px 16px #0009;
-}
-.table .initiative-emblem { border-right-color: #c9a46659; padding-right: 12px; }
-.table .initiative-round { font: 700 18px var(--bh-font-heading); color: #e9c37a; }
-.table .initiative-bar ol { gap: 10px; }
-.table .initiative-entry { width: 62px; gap: 2px; }
-.table .initiative-tag { height: 15px; font-size: 11px; color: #cdb99a; }
-.table .initiative-portrait {
-  width: 44px; height: 44px;
-  /* Brass coin rim outside, the side colour (ally / foe) as the inner ring. */
-  box-shadow: 0 0 0 2px #6e5130, 0 0 0 3px #c9a466, 0 2px 5px #000a;
-}
-.table .initiative-entry .bh-meter { width: 48px; }
-.table .initiative-name { font-size: 11.5px; color: #e8d9bf; }
-.table .initiative-score { font: 600 12px var(--bh-font-display); color: #cdb99a; }
-.table .initiative-score::before { content: 'Init '; font-weight: 500; }
-/* The creature in play: a bigger coin with a glowing gold rim and a gold "กำลังเล่น" plaque (shape and words, not colour alone). */
-.table .initiative-entry[aria-current=step] { width: 74px; }
-.table .initiative-entry[aria-current=step] .initiative-portrait {
-  width: 56px; height: 56px; animation: gold-ring 1.8s ease-in-out infinite;
-}
-.table .initiative-entry[aria-current=step] .initiative-tag {
-  padding: 0 7px; border-radius: 999px; line-height: 15px; color: #2a1a0e; font-weight: 700;
-  background: linear-gradient(180deg, #f1d49a, #c9a466);
-}
-.table .initiative-entry[aria-current=step] .initiative-name { color: #fbefd8; font-weight: 700; }
-.table .initiative-entry:focus-visible { outline: 2px dashed #f0cf8a; outline-offset: 2px; }
-@keyframes gold-ring {
-  0%, 100% { box-shadow: 0 0 0 2px #8a6532, 0 0 0 4px #e9c37a, 0 0 12px #f0cf8a73; }
-  50% { box-shadow: 0 0 0 2px #8a6532, 0 0 0 4px #f7dc9c, 0 0 22px #f0cf8ab3; }
-}
-.table .initiative-step { background: var(--bh-wood-light); border: 1px solid #9c7744; }
-.table .turn-banner { top: 132px; }
+.empty .bh-empty { background: var(--hud-frame); border: 1px solid var(--hud-edge); box-shadow: var(--hud-float); }
 
 /* Board tools: a narrow walnut column on the left edge of the map, icons only (names in the tooltip). */
 .table .board-tools,
 .table:has(> .hud-dock:not([hidden])) .board-tools {
   left: 12px; right: auto; top: 12px; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px;
-  border: 1px solid #6b4a2a; border-radius: 12px;
-  background: var(--bh-wood-grain), linear-gradient(90deg, #3a2618, #2a1b11);
+  border: 1px solid var(--hud-edge); border-radius: 12px;
+  background: var(--hud-frame);
 }
-.table .board-tools button { justify-content: center; min-width: 40px; min-height: 40px; padding: 0; border-radius: 8px; color: #e8d3ae; }
+.table .board-tools button { justify-content: center; min-width: 40px; min-height: 40px; padding: 0; border-radius: 8px; color: var(--hud-gold); }
 .table .board-tools .board-tool-label { display: none; }
-.table .board-tools button[aria-pressed=true] { background: #c9a46638; border-color: #c9a466; color: #f3dcab; }
+.table .board-tools button[aria-pressed=true] { background: var(--hud-brass); border-color: var(--hud-gold); color: var(--bh-ink-strong); box-shadow: var(--hud-inset); }
 .table .board-tools button:focus-visible { outline: 2px dashed #f0cf8a; outline-offset: 2px; }
 .table .board-tools .board-zoom { min-width: 40px; font-size: 11px; }
 .table .board-tools .board-tools-sep { width: auto; height: 1px; margin: 2px 4px; background: #c9a46659; }
@@ -144,42 +78,6 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .table .board-tools .layer-panel { top: 0; left: calc(100% + 10px); }
 .in-combat .board-tools { top: 12px; }
 
-/* Your turn: crimson leather edged in brass, a gold star and a brass End Turn button. */
-.table .turn-banner {
-  gap: 10px; padding: 7px 10px 7px 14px; border-radius: 10px;
-  background: linear-gradient(180deg, #8e3434, #6c2424); border: 1px solid #c9a466;
-  box-shadow: 0 4px 12px #0009, inset 0 1px 0 #ffd9a833;
-}
-.turn-banner-star { color: #f0cf8a; flex: none; }
-.table .turn-banner-text { margin-right: 4px; }
-.table .turn-banner button.turn-banner-end {
-  height: 34px; padding: 0 16px; border: 0; border-radius: 7px; color: #2a1a0e;
-  font: 700 14px var(--bh-font-heading);
-  background: linear-gradient(180deg, #c9a466, #9c7744 45%, #7d5c31);
-  box-shadow: inset 0 1px 0 #fff0c88c, inset 0 -1px 0 #00000059, 0 1px 2px #0009;
-}
-.table .turn-banner button.turn-banner-end:hover { background: linear-gradient(180deg, #dcb978, #ad8650 45%, #8a6738); }
-.table .turn-banner button:focus-visible { outline: 2px dashed #f0cf8a; outline-offset: 2px; }
-
-@media (max-width: 760px) {
-  .table .initiative-bar { top: 0; padding: 4px 8px 6px; }
-  .table .initiative-entry { width: 54px; }
-  .table .initiative-portrait { width: 38px; height: 38px; }
-  .table .initiative-entry[aria-current=step] { width: 62px; }
-  .table .initiative-entry[aria-current=step] .initiative-portrait { width: 46px; height: 46px; }
-  .table .turn-banner { top: 112px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); }
-  .table .board-tools, .table:has(> .hud-dock:not([hidden])) .board-tools { left: 8px; right: auto; }
-  .in-combat .board-tools { top: 178px; }
-}
-@media (prefers-reduced-motion: reduce) { .table .initiative-entry[aria-current=step] .initiative-portrait { animation: none; } }
-@media (max-width: 760px) {
-  /* Phone: the banner spans the map width; star and name on one line, chips and End Turn wrap below. */
-  .table .turn-banner, .table:has(> .hud-dock:not([hidden])) .turn-banner {
-    left: 8px; right: 8px; transform: none; max-width: none; justify-content: flex-start; gap: 6px 8px;
-  }
-  .table .turn-banner-text { flex: 1 1 auto; white-space: normal; }
-  .in-combat .board-tools { top: 250px; }
-}
 /* The DM's current layer stays named under its icon (the one label the column keeps). */
 .table .board-tools .layer-bar > button { flex-direction: column; gap: 1px; min-height: 46px; }
 .table .board-tools .layer-bar .board-tool-label { display: block; font-size: 10px; line-height: 1; max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -230,16 +128,6 @@ select option { background: var(--bh-field); color: var(--bh-field-ink); }
 .attack-traits { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: var(--bh-text-sm, .85rem); }
 .attack-trait { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 760px) { .rider-offers { right: 8px; left: 8px; width: auto; bottom: 200px; max-height: calc(100% - 216px); } }
-/* 0.31 (UI audit E): a foe in play keeps its second (side) ring inside the gold one,
-   so the active glow never hides which side it is on. Static under reduced motion. */
-.table .initiative-entry[aria-current=step][data-side='foe'] .initiative-portrait { animation-name: gold-ring-foe; }
-@keyframes gold-ring-foe {
-  0%, 100% { box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 4px var(--_rim), 0 0 0 6px #e9c37a, 0 0 12px #f0cf8a73; }
-  50% { box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 4px var(--_rim), 0 0 0 6px #f7dc9c, 0 0 22px #f0cf8ab3; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .table .initiative-entry[aria-current=step][data-side='foe'] .initiative-portrait { animation: none; box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 4px var(--_rim), 0 0 0 6px #e9c37a; }
-}
 /* The tag carries "0 HP" too while the coin is in play or next: keep it on one line. */
 .table .initiative-entry .initiative-tag { white-space: nowrap; }
 /* 0.31 (QA E): the tag never pokes past its coin (it was 0.5px wider on phones). */

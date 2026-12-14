@@ -844,7 +844,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     <ImageScaleHost />
     <MusicPlayer room={room} />
     <XpAward room={room} scene={scene} send={commandHere} />
-    {sending && <div className="send-status" aria-live="polite">กำลังส่ง…{sending > 1 ? ` (${sending})` : ''}</div>}
+    {sending > 0 && <div className="send-status" aria-live="polite">กำลังส่ง…{sending > 1 ? ` (${sending})` : ''}</div>}
     {(error || notice) && <div className="toast" role={error ? 'alert' : 'status'}>{error || notice}<button aria-label="ปิดข้อความ" onClick={clearMessages}>×</button></div>}
     {manageOpen && dm && <ManageScreen room={room} send={send} close={() => setManageOpen(false)}
       openSheet={target => { setManageOpen(false); showActor(target.id) }}

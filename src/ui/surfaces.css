@@ -1,0 +1,426 @@
+/* Guild stationery. Use a quiet interior for reading and save the walnut for the edges.
+   All materials are shared with the table, including when a dialog is portalled to body. */
+:root {
+  --guild-page: linear-gradient(#fff8e576, #fff3d655), var(--vellum) var(--bh-parchment);
+  --guild-ink: #4e341e;
+  --guild-card: linear-gradient(165deg, #fff8e5b5, #f7e9cb8a);
+  --guild-stamp: #7a2524;
+  --guild-underlay: linear-gradient(140deg, #2a201c, #1a1413);
+  --guild-rule: #97693d7d;
+  --guild-edge: inset 0 1px #fffff8a3, inset 0 -1px #93551552, 0 1px 2px #512b1138;
+  --guild-binding: 0 0 0 1px #331b0f, 0 0 0 3px #a9793e, 0 0 0 6px #311d15, 2px 13px 32px #0c0706b8;
+  --guild-inlay: inset 0 2px 4px #100807ad, 0 1px #edcf913b;
+}
+
+/* Front cover and account journal */
+.lobby {
+  background: radial-gradient(ellipse at 25% 0, #42261e4a, #100d0bec 95%), var(--grain) #271912;
+  --bh-text-muted: var(--hud-secondary);
+}
+.lobby-top {
+  background: var(--hud-frame); background-position: center;
+  border-color: var(--hud-edge); box-shadow: var(--hud-float);
+}
+.lobby-brand { letter-spacing: .065em; color: var(--hud-gold); text-shadow: 0 2px var(--hud-well); }
+.lobby-brand svg { color: var(--hud-gold); }
+.lobby-me { border-color: var(--hud-edge); background: var(--hud-well); box-shadow: var(--hud-inset); }
+.lobby-heading, .lobby .lobby-join {
+  position: relative; isolation: isolate; overflow: hidden;
+  background: linear-gradient(110deg, #0c1b1cf7, #142f2de8), var(--grain) #18312d;
+  padding: clamp(20px, 3vw, 36px); border: 1px solid var(--hud-edge);
+  box-shadow: inset 0 0 0 6px #0d1b1a, inset 0 0 0 7px #cca26a55, var(--hud-float);
+  border-radius: var(--bh-radius-md);
+}
+.guild-compass {
+  position: absolute; z-index: -1; pointer-events: none; width: 235px; height: 235px;
+  right: -24px; top: calc(50% - 117px); color: var(--hud-gold); opacity: .18;
+}
+.lobby-heading h1, .lobby-join h1 { color: var(--bh-text-strong); line-height: 1.38; text-shadow: 0 2px 3px var(--hud-well); }
+.lobby-kicker { color: var(--hud-gold); }
+.lobby-lead, .lobby-join .lobby-hint { color: var(--hud-secondary); text-wrap: pretty; }
+.lobby .lobby-create {
+  background: linear-gradient(#211614bb, #1c1411e8), var(--grain);
+  box-shadow: var(--hud-float); border-color: var(--hud-edge);
+}
+.lobby-create h2 { color: var(--hud-gold); padding-bottom: var(--hud-step); border-bottom: 1px solid var(--hud-edge); }
+.lobby .lobby-journal {
+  background: var(--guild-page); color: var(--bh-ink); box-shadow: var(--hud-page-shadow), var(--guild-binding);
+  border-left: 5px double var(--guild-rule);
+}
+.lobby-journal .lobby-ribbon { background: var(--hud-wine); box-shadow: var(--hud-raise); }
+.lobby-journal h2 { color: var(--guild-stamp); }
+.lobby-journal .lobby-link { border-top: 3px double var(--guild-rule); }
+.lobby .lobby-book-cover {
+  background-image: linear-gradient(100deg, #0006, transparent 14%, #0004), var(--leather);
+  background-color: var(--_cover); background-blend-mode: normal, luminosity;
+  box-shadow: var(--hud-float); outline: 1px solid #ffdb944d; outline-offset: -8px;
+}
+.lobby .lobby-book-cover[data-art] { background: linear-gradient(#140e0da0, #170f0ef7 72%), var(--_art) center / cover; }
+.lobby .lobby-book-spine {
+  background: linear-gradient(90deg, #12080480, #fff0c733 38%, #1c0f0af0), var(--_spine);
+  box-shadow: var(--hud-raise);
+}
+.lobby-book-title { text-shadow: 0 2px 2px var(--hud-well); }
+.lobby-new-book { background: var(--guild-underlay); border-color: var(--hud-edge); box-shadow: var(--hud-inset); }
+.lobby .lobby-new-book:hover { border-color: var(--hud-gold); }
+.lobby .lobby-filters .bh-chip { background: var(--hud-well); color: var(--hud-secondary); border-color: var(--hud-edge); }
+.lobby .lobby-filters .bh-chip[aria-pressed=true] { background: var(--hud-brass); color: var(--bh-ink-strong); text-decoration: underline; }
+
+/* Paper dialogs, popovers and reading surfaces */
+.table .pending-saves, .table .selection-bar, .table .context-popover, .table .action-wheel-plate,
+.table .dialog, .bh-dialog, .hud-palette, .tour-card, .whats-new,
+.table .note-paper, .world-viewer .world-card, .table .adventure-log-list, .table .grid-calibrator, .table .handout-card {
+  --bh-ink-muted: var(--guild-ink); --muted: var(--guild-ink);
+  background: var(--guild-page); color: var(--bh-ink);
+  box-shadow: var(--hud-page-shadow), var(--guild-binding); border-radius: var(--bh-radius-md);
+}
+.bh-dialog .bh-panel-header, .hud-palette .hud-palette-search, .table .dialog > header {
+  background: var(--hud-frame); color: var(--bh-text-strong);
+  border-bottom: 2px solid var(--hud-edge); box-shadow: var(--hud-raise);
+}
+.table .dialog > header { margin: -1.25rem -1.25rem 0; padding: .875rem 1.25rem; }
+.table .dialog > header h2, .bh-dialog .bh-panel-title { color: var(--hud-gold); }
+.table .dialog > header button:not(.primary):not(.danger),
+.bh-dialog .bh-panel-header button { color: var(--bh-text-strong); border-color: var(--hud-edge); background: var(--hud-key); }
+.bh-dialog .bh-dialog-footer, .table .dialog footer, .hud-palette .hud-palette-foot {
+  border-top: 3px double var(--guild-rule); color: var(--guild-ink);
+}
+.table .dialog :is(.pdf-import, .inventory-form, .calculation-block, .loot-result, .lock-state, .image-scale-option),
+.bh-dialog .pregen-detail {
+  background: var(--guild-card); border: 1px solid var(--guild-rule); box-shadow: var(--guild-edge);
+}
+.bh-dialog .wizard-alt [role=alert], .table .dialog [role=alert] {
+  padding: var(--hud-step); color: var(--guild-stamp); background: #f5d9cb; border-left: 4px solid var(--guild-stamp);
+}
+.table .dialog .pdf-import { border-left: 4px solid var(--guild-stamp); }
+.bh-dialog .wizard-steps li { border-radius: var(--bh-radius-md); box-shadow: var(--guild-edge); }
+.bh-dialog .wizard-steps li[aria-current=step], .bh-dialog .pregen-list button[aria-pressed=true],
+.bh-dialog .wizard-class[aria-checked=true] {
+  background: var(--hud-wine); color: var(--bh-crimson-ink); box-shadow: var(--hud-raise);
+}
+.bh-dialog .pregen-list button[aria-pressed=true] small, .bh-dialog .wizard-class[aria-checked=true] small { color: inherit; opacity: 1; }
+.bh-dialog :is(.wizard-pregen,.wizard-class,.pregen-list button):not([aria-pressed=true],[aria-checked=true]) {
+  color: var(--bh-ink); background: var(--guild-card); border-color: var(--guild-rule); box-shadow: var(--guild-edge);
+}
+.hud-palette .hud-palette-list { padding: var(--hud-step); }
+.hud-palette .hud-palette-group { font: var(--hud-caption); color: var(--guild-stamp); }
+.hud-palette .hud-palette-item[aria-selected=true] {
+  background: var(--hud-key); color: var(--bh-text-strong); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-raise);
+}
+.hud-palette-search .bh-kbd, .hud-palette-search kbd { color: var(--hud-gold); border-color: var(--hud-edge); }
+.hud-palette .hud-palette-foot { flex-wrap: wrap; gap: var(--hud-step); }
+
+.hud-palette .hud-palette-search input { min-width: 0; padding: 0 var(--bh-space-2); border-radius: var(--bh-radius-sm); }
+.bh-dialog .wizard-pregen small, .bh-dialog .pregen-list small { color: var(--guild-ink); opacity: 1; }
+.bh-dialog .pregen-head .wizard-link, .bh-dialog .picture-input > button, .bh-dialog .token-pick > button {
+  color: var(--guild-ink); border: 1px solid var(--guild-rule); background: var(--guild-card); box-shadow: var(--guild-edge);
+}
+.bh-dialog .pregen-head .wizard-link:hover, .bh-dialog .picture-input > button:hover, .bh-dialog .token-pick > button:hover {
+  color: var(--bh-text-strong); background: var(--hud-key);
+}
+
+/* A sheet opened from a token shares a stacking level with its radial menu.
+   Keep all tabs reachable, including on narrow touch displays. */
+.table:has(.hud-dock:not([hidden]) .sheet-view) .action-wheel { z-index: 3; }
+.table .action-wheel-item:not(:hover,:focus-visible,[aria-pressed=true]) {
+  background: var(--hud-key); box-shadow: var(--hud-float); border-color: var(--hud-edge);
+}
+.table .action-wheel-item.attack:not(:hover,:focus-visible,[aria-pressed=true]) { background: var(--hud-wine); }
+.table .context-popover button:hover:not(:disabled), .table .selection-bar button:hover:not(:disabled) {
+  background: var(--hud-key); color: var(--bh-text-strong);
+}
+
+/* Sheets retain the existing column counts and all rollable areas. */
+.table .hud-dock-body:has(> .sheet-view), .table .sheet-view {
+  --bh-ink-muted: var(--guild-ink); background: var(--guild-page); color: var(--bh-ink);
+}
+.table .sheet-view { box-shadow: inset 0 0 12px #89541f44; }
+.sheet-view .sheet-head { border-bottom: 3px double var(--guild-rule); padding-bottom: var(--hud-step); }
+.sheet-view .sheet-title h2 { color: var(--guild-stamp); line-height: 1.3; }
+.sheet-head .sheet-portrait { background: var(--hud-key); border-color: var(--bh-brass); box-shadow: 0 0 0 2px #553019, var(--hud-raise); }
+.table .sheet-view .sheet-icon:not(:hover) { color: var(--guild-ink); background: var(--guild-card); border-color: var(--guild-rule); box-shadow: var(--guild-edge); }
+.table .sheet-view :is(.sheet-stat,.sheet-ability,.sheet-attack,.spellbook-row,.sheet-notes,.sheet-death,.sheet-targeting) {
+  background: var(--guild-card); color: var(--bh-ink); border-color: var(--guild-rule); box-shadow: var(--guild-edge);
+}
+.sheet-view .sheet-hp-text, .sheet-view .sheet-hp-line { color: var(--guild-stamp); }
+.sheet-view .sheet-ability-check b, .sheet-view .sheet-stat b { font-family: var(--bh-font-heading); }
+.sheet-view .bh-tabs { gap: 2px; border-bottom-color: var(--guild-rule); }
+.table .sheet-view .bh-tab { color: var(--guild-ink); border-radius: 4px 4px 0 0; }
+.table .sheet-view .bh-tab[aria-selected=true] {
+  background: var(--hud-key); color: var(--bh-text-strong); box-shadow: var(--hud-raise); border-bottom-color: var(--hud-gold);
+}
+.sheet-view .bh-tab:focus-visible { outline-offset: -3px; }
+.table .sheet-view .sheet-segment button[aria-pressed=true] { background: var(--hud-wine); color: var(--bh-crimson-ink); }
+.table .sheet-view :is(.sheet-skills button,.class-feature,.sheet-rollable):hover:not(:disabled) {
+  color: var(--guild-stamp); border-color: var(--guild-stamp); background: var(--bh-parchment-2);
+}
+
+/* Dark dock interiors and browsable collections */
+.table .hud-dock-body:not(:has(> .sheet-view)) {
+  --muted: var(--hud-secondary); --bh-text-muted: var(--hud-secondary);
+  background: var(--guild-underlay); box-shadow: var(--hud-inset);
+}
+.table .hud-dock-body > .section-head, .table .settings-group legend,
+.table .hud-dock-body :is(.scene-panel, .personal-library, .documents, .encounters, .music-panel, .account-settings, .storage-panel, .item-catalog) h2 {
+  color: var(--hud-gold); font-family: var(--bh-font-heading);
+}
+.table .hud-dock-body > .section-head { border-bottom: 1px solid var(--bh-line-strong); padding-bottom: var(--hud-step); }
+.table .hud-dock-body :is(.settings-group, .library-item, .library-draft, .storage-list li, .encounter-budget,
+  .encounter-groups li, .handout-list li, .world-list li, .music-list li, .music-now, .shop-counter, .documents-note,
+  .item-catalog, .account-form, .scene-settings) {
+  background: var(--guild-underlay); color: var(--bh-text); border: 1px solid var(--bh-line-strong);
+  border-radius: var(--hud-radius); box-shadow: var(--guild-inlay);
+}
+.table .hud-dock-body .account-form { padding: var(--bh-space-3); }
+.table .hud-dock .actor-item > button:first-child, .table .hud-dock .scene-item,
+.table .hud-dock-body > .section-head button, .table .hud-dock .library-shortcut {
+  background: var(--hud-key); color: var(--bh-text-strong); box-shadow: var(--hud-raise); border-color: var(--hud-edge);
+}
+.table .hud-dock .scene-item.selected, .table .hud-dock .actor-item > button.selected {
+  border-color: var(--hud-gold); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-inset);
+}
+.table .hud-dock-body :is(.library-tools, .token-library, .scene-settings, .handout-actions,
+  .world-actions, .account-actions, .storage-tools, .documents, .music-panel, .encounters)
+  button:not(.bh-button, .danger, .primary, [aria-pressed=true], :disabled) {
+  color: var(--bh-text); background: var(--bh-surface-2); border: 1px solid var(--bh-line-strong);
+  box-shadow: var(--hud-glint), inset 0 -2px #10080766, 0 2px 2px #10080770;
+  &:hover { border-color: var(--hud-edge); color: var(--hud-gold); }
+  &:active { box-shadow: var(--hud-inset); }
+}
+.table .hud-dock-body button.primary:not(.bh-button) { background: var(--hud-wine); color: var(--bh-crimson-ink); box-shadow: var(--hud-raise); }
+.table .hud-dock-body :is(.library-tools, .settings-chips) button[aria-pressed=true] {
+  background: var(--hud-brass); color: var(--bh-ink-strong); text-decoration: underline; box-shadow: var(--hud-inset);
+}
+.table .hud-dock-body .settings-group { padding: var(--bh-space-3); }
+.manage .manage-chips button[aria-pressed=true] {
+  background: var(--hud-brass); color: var(--bh-ink-strong); box-shadow: var(--hud-inset); text-decoration: underline;
+}
+.table .item-catalog, .table .item-catalog .item-catalog-detail { --bh-text-muted: var(--hud-secondary); background: var(--guild-underlay); }
+.item-catalog .item-catalog-list { background: var(--hud-well); box-shadow: var(--guild-inlay); padding: 4px; }
+.table .item-catalog .item-catalog-list button, .table .sheet-view .item-catalog button:not(.primary) { background: var(--bh-surface-2); color: var(--bh-text); }
+.table .item-catalog .item-catalog-list button:is([aria-pressed=true],[aria-selected=true],.selected) {
+  background: var(--hud-key); color: var(--hud-gold); box-shadow: inset 4px 0 var(--hud-gold);
+}
+.table .manual table.manual-abilities thead th, .table .spellbook-level h3 { font-family: var(--bh-font-heading); }
+.table .manual table.manual-abilities thead th { background: var(--hud-key); }
+.table .manual .manual-list button, .table .manual .manual-stats > div {
+  background: var(--bh-surface-2); color: var(--bh-text); border: 1px solid var(--bh-line); border-radius: var(--hud-radius);
+}
+.table :is(.manual-list,.item-catalog-list) button:hover:not(:disabled) {
+  background: var(--hud-key); color: var(--bh-text-strong); border-color: var(--hud-edge);
+}
+.table .manual .manual-stats b, .table .manual-list button > span:last-child { color: var(--hud-gold); }
+.table :is(.item-catalog .item-description,.manual .stat-block) {
+  background: var(--guild-page); color: var(--bh-ink); padding: var(--hud-step); line-height: 1.6;
+  border-radius: var(--bh-radius-sm); box-shadow: var(--hud-page-shadow);
+}
+.table :is(.item-catalog .item-description,.manual .stat-block) :is(h3,h4,small,.muted) { color: var(--guild-ink); }
+.lobby-journal .storage-panel button, .world-card button:not(.primary), .lobby-journal .storage-list li {
+  background: var(--guild-card); border-color: var(--guild-rule); color: var(--guild-ink); box-shadow: var(--guild-edge);
+}
+.lobby-journal .storage-panel button.danger { color: var(--guild-stamp); border-color: currentColor; }
+.lobby-journal .storage-panel button:hover:not(:disabled), .world-card button:hover:not(:disabled) {
+  color: var(--bh-text-strong); background: var(--hud-key);
+}
+.lobby .storage-meter, .table .storage-meter { background: var(--hud-well); border: 1px solid var(--hud-edge); box-shadow: var(--hud-inset); }
+.lobby .storage-meter > span, .table .storage-meter > span { background: var(--hud-brass); }
+
+/* Storage, scene tools, menus and feedback */
+.manage.scrim { background: var(--guild-underlay); }
+.manage .manage-top, .world-viewer > header, .table .cutscene-dm-bar,
+.table .cutscene-pager, .table .handout-present > header, .table .cutscene-reopen,
+.table .layer-panel, .table .vision-tools, .roll-menu {
+  background: var(--hud-frame); color: var(--bh-text-strong); border-color: var(--hud-edge); box-shadow: var(--hud-float);
+}
+.table :is(.handout-present, .cutscene-dm-bar, .world-tools, .world-card) button.primary {
+  background: var(--hud-brass); color: var(--bh-ink-strong); border-color: var(--hud-edge); box-shadow: var(--hud-raise);
+}
+.world-viewer .world-pin-form label.inline { display: flex; align-items: center; }
+.table .dialog input[type=file], .bh-dialog input[type=file] {
+  background: var(--bh-field); color: var(--bh-field-ink); border-color: var(--bh-field-line); box-shadow: var(--guild-edge);
+}
+:is(.table, .bh-dialog) input[type=file]::file-selector-button {
+  color: var(--bh-text-strong); background: var(--hud-key); border: 1px solid var(--hud-edge);
+  border-radius: var(--bh-radius-sm); padding: 4px 8px; cursor: pointer;
+}
+.table .dialog .image-scale-option:has(:checked) { box-shadow: inset 4px 0 var(--guild-stamp); background: var(--guild-card); }
+.manage .manage-sections { background: var(--hud-well); box-shadow: var(--hud-inset); }
+.manage .manage-sections button[aria-pressed=true] {
+  color: var(--hud-gold); background: var(--hud-key); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-raise);
+}
+.manage .manage-inspector { background: var(--guild-page); box-shadow: var(--hud-page-shadow); }
+.manage .manage-table-box { background: var(--guild-underlay); box-shadow: var(--hud-inset); }
+.manage .manage-table thead th { background: var(--hud-key); color: var(--hud-gold); }
+.manage .manage-table tr[aria-selected=true] { background: #243a33; }
+.roll-menu button:hover, .roll-menu button:focus-visible {
+  background: var(--hud-well); color: var(--hud-gold); box-shadow: var(--hud-inset);
+}
+.bh-toasts .bh-toast, .table .toast { background: var(--hud-paper); color: var(--bh-ink); box-shadow: var(--hud-page-shadow); }
+.table .toast { max-width: min(40rem, calc(100vw - var(--hud-rail) - 3 * var(--hud-gap))); overflow-wrap: anywhere; }
+.table .toast button {
+  flex: none; width: 36px; height: 36px; padding: 0; font-size: var(--bh-text-lg);
+  background: var(--hud-key); border-color: var(--hud-edge); color: var(--bh-text-strong); box-shadow: var(--hud-raise);
+}
+.table .toast[role=alert], .bh-toasts .bh-toast[data-tone=error], .lobby-error, .feedback[role=alert] { border-left: 4px solid var(--bh-crimson); }
+.lobby .feedback[role=alert], .lobby-journal .lobby-error { background: #f5d9cb; color: var(--guild-stamp); }
+.table .hud-dock .bh-empty, .manage .manage-empty, .lobby .lobby-empty, .entry > p {
+  background: var(--guild-underlay); color: var(--hud-secondary); border: 1px dashed var(--hud-edge);
+  border-radius: var(--hud-radius); box-shadow: var(--guild-inlay); padding: var(--bh-space-4);
+}
+.entry > p { margin: 10vh auto; text-align: center; font: var(--hud-heading); }
+.entry > p::before { content: '✦'; margin-inline-end: var(--hud-step); color: var(--hud-gold); }
+:is(.lobby, .table, .manage, .bh-dialog) .bh-button:not([data-variant=ghost],[data-variant=danger]) {
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+:is(.lobby, .table, .manage, .bh-dialog) .bh-button[data-variant=primary],
+.table .dialog button.primary { background: var(--hud-wine); color: var(--bh-crimson-ink); border-color: var(--bh-ink-muted); }
+:is(.lobby, .table, .manage, .bh-dialog) .bh-button[data-variant=brass] {
+  background: var(--hud-brass); color: var(--bh-ink-strong); border-color: var(--hud-edge);
+}
+:is(.lobby, .table, .manage, .bh-dialog) .bh-button:active:not(:disabled) { box-shadow: var(--hud-inset); }
+:is(.lobby, .table .dialog, .manage, .bh-dialog, .roll-menu, .hud-palette) :is(button,a):focus-visible {
+  outline: 2px solid var(--bh-focus); outline-offset: -3px; box-shadow: inset 0 0 0 4px var(--hud-well);
+}
+
+/* ---------- Finishing pass: one key, one close button, one danger button on every screen ---------- */
+/* Keys on dark surfaces: placement, panel headings and the empty board. */
+.table .cancel-placement, .table .item-catalog-head button, .table .hud-dock-body .section-head button:not(.primary),
+.table .combat-panel button:not(.primary, [aria-current=step]), .table .opportunity-card button:not(.primary),
+.world-viewer .world-tools button:not(.primary) {
+  color: var(--bh-text-strong); background: var(--hud-key); border: 1px solid var(--hud-edge);
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+.table .cancel-placement:hover, .table .item-catalog-head button:hover, .table .hud-dock-body .section-head button:hover { border-color: var(--hud-gold); color: var(--hud-gold); }
+.table .cancel-placement { z-index: 2; min-height: 40px; }
+/* Main action of a card or dialog: wine. The brass one is kept for what advances play. */
+.table :is(.empty, .whats-new, .pending-save, .rider-actions, .handout-card, .opportunity-card, .encounter-actions) button.primary:not(.bh-button),
+.table .grid-calibrator .bh-button[data-variant=primary] {
+  color: var(--bh-crimson-ink); background: var(--hud-wine); border-color: var(--hud-edge); box-shadow: var(--hud-raise);
+}
+.table .publish-scene.primary { color: var(--bh-ink-strong); background: var(--hud-brass); border-color: var(--hud-edge); box-shadow: var(--hud-raise); }
+.bh-on-parchment .bh-button[data-variant=primary]:disabled, .bh-dialog .bh-button[data-variant=primary]:disabled,
+.table .dialog button.primary:disabled, .table .sheet-view button.primary:disabled:not(.item-catalog *) {
+  opacity: 1; color: #6b4d35; background: var(--bh-parchment-3); border-color: var(--guild-rule); box-shadow: var(--guild-edge);
+}
+/* Same shape everywhere: square-cornered keys, whatever the variant. */
+:is(.lobby, .table, .manage, .bh-dialog) .bh-button { border-radius: var(--hud-radius); }
+.bh-dialog .bh-panel-header .bh-icon-button, .table .dialog > header button:not(.primary, .danger) {
+  width: 36px; height: 36px; min-height: 0; padding: 0; display: inline-grid; place-items: center;
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+.bh-dialog .bh-panel-header .bh-icon-button:hover, .table .dialog > header button:not(.primary, .danger):hover { color: var(--hud-gold); border-color: var(--hud-gold); }
+
+.table .dialog > header button:not(.primary, .danger) { font-size: 1.35rem; line-height: 1; }
+.bh-dialog .wizard-page > .bh-button { justify-self: start; }
+
+/* Text that sat on the wrong material */
+.table .adventure-log-list .log-who { color: #6b4522; }
+/* Map controls that sit on paper */
+.table :is(.selection-bar, .action-wheel-plate, .pending-saves, .context-popover) { --bh-text-muted: var(--guild-ink); --muted: var(--guild-ink); }
+.table :is(.selection-bar, .action-wheel-plate) :is(.selection-bar-move, .bh-movement) { color: var(--guild-ink); }
+.table .action-wheel-plate button[aria-pressed=true] { color: var(--bh-crimson-ink); background: var(--hud-wine); border-color: var(--hud-edge); }
+.sheet-view button:hover:not(:disabled) small { color: inherit; }
+.table :is(.selection-bar, .action-wheel-plate) .selection-bar-move.over { color: var(--guild-stamp); font-weight: 700; }
+.table .combat-panel :is(small, summary) { color: var(--hud-secondary); }
+.table .combat-panel button[aria-current=step] small, .table .combat-panel button.primary small { color: inherit; }
+.hud-version, .hud-ping { opacity: 1; }
+.hud-version { border-color: var(--hud-edge); }
+.bh-dialog .wizard-steps li[data-done] { color: #1f4a27; }
+.table .sheet-view .inventory .item-catalog .item-badges span { color: var(--hud-secondary); border-color: var(--bh-line-strong); }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Uncommon'] { color: #a9dca0; border-color: #4f8a4a; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Rare'] { color: #b3cbf3; border-color: #4a6fa8; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Very Rare'] { color: #d6b2f0; border-color: #7a4a9a; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Legendary'] { color: #f2c879; border-color: #b07a2a; }
+.table .sheet-view .inventory .item-catalog .item-badges [data-rarity='Artifact'] { color: #f0a8a8; border-color: #a83a3a; }
+.table .hud-dock-body :is(.world-maps, .handouts, .encounters) :is(h2, h3) { color: var(--hud-gold); font-family: var(--bh-font-heading); }
+
+/* The player's turn list reads like the initiative bar above the map */
+.table .hud-dock .turn.current {
+  color: var(--bh-text-strong); background: radial-gradient(ellipse at top left, #385047, #102420 80%);
+  outline: 0; border: 1px solid var(--hud-edge); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-inset);
+}
+
+/* Monster Manual title plate */
+.table .manual > header {
+  background: var(--hud-frame); border: 1px solid var(--hud-edge); border-left: 4px solid var(--hud-gold);
+  border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
+}
+.table .manual > header h2 { color: var(--hud-gold); font: 700 var(--bh-text-xl)/1.3 var(--bh-font-heading); }
+
+/* Forms on paper: ruled boxes, no nested frames */
+.table .dialog fieldset, .bh-dialog .level-up fieldset, .table .ac-control { border: 1px solid var(--guild-rule); border-radius: var(--bh-radius-md); }
+.table .dialog .image-scale fieldset { border: 0; }
+.bh-dialog .wizard-page .wizard-methods button[aria-checked=true] { background: var(--hud-wine); color: var(--bh-crimson-ink); }
+.bh-dialog .wizard-summary div { background: var(--guild-card); border: 1px solid var(--guild-rule); box-shadow: var(--guild-edge); }
+.bh-dialog .wizard-review > h3 { color: var(--guild-stamp); }
+:is(.bh-dialog, .table .dialog) .note-paper { box-shadow: var(--guild-edge); border: 1px solid var(--guild-rule); }
+.table .dialog .image-scale-option { grid-template-columns: auto minmax(0, 1fr) auto auto; color: var(--bh-ink); }
+.table .dialog .condition-options button, .bh-dialog .condition-options button { display: grid; gap: 2px; justify-items: start; text-align: start; padding: 6px; font-size: var(--bh-text-sm); }
+.condition-options button:is(:hover, [aria-pressed=true]) small { color: inherit; opacity: 1; }
+.table .ac-control small { color: var(--guild-ink); }
+.table .hud-dock-body .ac-control small { color: var(--hud-secondary); }
+.sheet-view .ac-control small { color: var(--guild-ink); }
+.world-viewer .world-pin.hidden-pin { opacity: .8; }
+.world-viewer .world-pin.hidden-pin small { background: #170f0c; border: 1px dashed var(--hud-gold); }
+
+/* Long rows keep the name whole and put the controls under it */
+.sheet-view .inventory li { flex-wrap: wrap; padding-block: 4px; border-bottom: 1px solid #97693d4d; }
+.sheet-view .inventory li > .item-name { flex: 1 1 60%; }
+.table .encounters ul { gap: var(--bh-space-2); }
+.table .encounters li { padding: 6px 8px; }
+.table .encounters label.inline { gap: var(--bh-space-2); min-height: 28px; }
+.table .encounter-matches { background: var(--hud-well); border-radius: var(--hud-radius); box-shadow: var(--guild-inlay); padding: 4px; }
+.cutscene-pager, .cutscene-page { white-space: nowrap; }
+.handout-present .handout-full { padding-top: 14px; }
+/* Same total height as before: the map must not move when the hint appears, or a pin lands off its click. */
+.world-viewer .world-hint { padding-block: 3px; }
+
+/* Collection table: one plank across the whole head instead of one per cell */
+.manage .manage-table thead { background: var(--hud-key); }
+.manage .manage-table thead th { background: #3a2116; background-image: none; }
+.manage .manage-table td small { color: var(--hud-gold); }
+.manage .manage-inspector .bh-button[data-variant=danger], :is(.table .dialog, .bh-dialog) :is(.danger, .bh-button[data-variant=danger]) { color: #7f1a15; border-color: #b4574a; }
+
+/* Waiting for the table to open: the same walnut as the front cover */
+main.entry:has(> p:only-child) {
+  max-width: none; min-height: 100dvh; margin: 0; display: grid; place-items: center;
+  background: radial-gradient(ellipse at 50% 30%, #42261e4a, #100d0bec 95%), var(--grain) #271912;
+}
+main.entry:has(> p:only-child) > p { padding-inline: var(--bh-space-6, 32px); border: 1px solid var(--hud-edge); background: var(--hud-frame); color: var(--hud-gold); box-shadow: var(--hud-float); }
+
+/* The open tab already names its panel */
+.table .hud-rail-button[aria-pressed=true] .hud-rail-tip { display: none; }
+@media (min-width: 761px) {
+  .table .sheet-view .bh-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: auto; }
+  .table .sheet-view .bh-tab { padding-inline: 8px; }
+}
+@media (max-width: 760px) {
+  .world-viewer .world-card { top: auto; bottom: 14px; max-height: min(62dvh, calc(100dvh - 168px)); }
+  .table .cutscene-dm-bar { flex-wrap: wrap; justify-content: center; border-radius: var(--hud-radius); width: max-content; }
+  .table .cutscene-dm-bar > b { flex: 1 1 70%; }
+  /* An open panel fills the lower half of a phone: the presenting bar moves above it. */
+  .table:has(> .hud-dock:not([hidden])) .cutscene-dm-bar { top: calc(var(--header-height) + 8px); bottom: auto; }
+  .table .toast { right: var(--hud-gap); max-width: calc(100vw - 2 * var(--hud-gap)); }
+  .table .whats-new { max-height: calc(100dvh - var(--header-height) - 36px); overflow: auto; }
+  .lobby-heading h1 { font-size: clamp(1.65rem, 7vw, 2rem); text-wrap: balance; }
+  .table .sheet-view .bh-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .table .sheet-view .bh-tab { min-height: 40px; }
+  .guild-compass { width: 160px; height: 160px; top: -15px; right: -28px; opacity: .15; }
+  .lobby-body { padding-inline: 14px; }
+  .lobby .lobby-create { width: 100%; max-width: none; grid-column: 1 / -1; }
+  .table .empty .bh-empty { margin-inline: var(--bh-space-4); }
+  .manage .manage-table { min-width: 560px; }
+  .lobby .lobby-book-foot { flex-wrap: wrap; }
+  .lobby .lobby-journal { padding-inline: 16px; }
+  .manage.scrim { grid-template-columns: minmax(0, 1fr); }
+  .manage .manage-sections { overflow-x: auto; grid-auto-columns: max-content; }
+  .table .dialog { padding: 14px; }
+  .table .dialog > header { margin: -14px -14px 0; }
+  .table .dialog, .bh-dialog .bh-panel-body, .hud-dock-body { overflow-wrap: anywhere; }
+  .table .manual .manual-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .table .manual .manual-filters > :first-child { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobby .lobby-book:hover { transform: none; }
+}
+:root[data-motion=reduce] .lobby .lobby-book:hover { transform: none; }

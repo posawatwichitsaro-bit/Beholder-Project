@@ -33,7 +33,7 @@ export function HudTopBar({ sceneName, roomName, preparing, live, canPublish, pu
     <div className="table-location hud-location">
       <h1>{sceneName ?? 'กระดาน'}</h1>
       <span>
-        {roomName}
+        <span className="hud-room-name">{roomName}</span>
         {sceneName && dm && <span className={'hud-scene-state' + (preparing ? ' preparing' : live ? ' live' : '')}>
           {preparing ? ' · ฉากเตรียม' : live ? ' · ผู้เล่นเห็นฉากนี้' : ''}
         </span>}
