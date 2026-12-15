@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useShownHp } from '../../state/pacing.ts'
 import type { FormEvent, ReactNode } from 'react'
 import type { Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { nextLivingTurn } from '../../../shared/model.ts'
@@ -18,7 +17,6 @@ type Props = {
 function TurnActions({ actor, targetId, targets, setTarget, send, advanced, deathSaved }: {
   actor: Actor; targetId: string; targets: Actor[]; setTarget: (id: string) => void; send: Send; advanced: Props['advanced']; deathSaved: boolean
 }) {
-  const hpNow = useShownHp()
   const [hpMode, setHpMode] = useState('heal')
   const [hpAmount, setHpAmount] = useState(1)
   const target = targets.find(item => item.id === targetId)
@@ -32,7 +30,7 @@ function TurnActions({ actor, targetId, targets, setTarget, send, advanced, deat
       <option value="">เลือกจากกระดานหรือรายการ</option>
       {targets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>
-    {target && <p className="combat-target"><b>{target.name}</b><span>HP {hpNow(target.id, target.hp)}/{target.maxHp} · AC {target.ac}</span></p>}
+    {target && <p className="combat-target"><b>{target.name}</b><span>HP {target.hp}/{target.maxHp} · AC {target.ac}</span></p>}
     <p className="muted">โจมตีและใช้ Action จากแถบ Action ด้านล่างกระดาน</p>
     {actor.life === 'dying' && <button disabled={deathSaved} onClick={() => void send({ type: 'sheetRoll', rollType: 'death', actorId: actor.id })}>
       {deathSaved ? 'ทอย Death Save แล้ว' : 'ทอย Death Save'} · {actor.successes} ผ่าน / {actor.failures} พลาด
@@ -53,8 +51,6 @@ function TurnActions({ actor, targetId, targets, setTarget, send, advanced, deat
 
 export function CombatPanel({ room, scene, targetId, setTarget, send, close, advanced, shape, preview, chooseArea, clearArea }: Props) {
   const movable = useMovable('combat-panel')
-  // 0.32.1 r3: HP here drops with the board's, when this screen's damage dice are done.
-  const hpNow = useShownHp()
   const waiting = useWaiting(state => state.ids)
   // One click to start: everyone on the board is in, or whoever fought here last time.
   const [excluded, setExcluded] = useState<string[]>(() => scene?.lastParticipants
@@ -99,7 +95,7 @@ export function CombatPanel({ room, scene, targetId, setTarget, send, close, adv
       onChange={event => void run({ type: 'settings', settings: { autoDamage: event.target.checked } })} />หักความเสียหายอัตโนมัติเมื่อโจมตีโดน</label>
     {activeActor && <div className="combat-vitals">
       {activeActor.portrait && <img src={activeActor.portrait} alt="" />}
-      <p><b>HP {hpNow(activeActor.id, activeActor.hp)}/{activeActor.maxHp}</b> · AC {activeActor.ac}{activeActor.tempHp > 0 && ' · Temp HP ' + activeActor.tempHp}
+      <p><b>HP {activeActor.hp}/{activeActor.maxHp}</b> · AC {activeActor.ac}{activeActor.tempHp > 0 && ' · Temp HP ' + activeActor.tempHp}
         {activeActor.conditions && <small>{activeActor.conditions}</small>}
         {activeActor.life !== 'active' && <small>{({ dying: 'หมดสติ · ต้องทอย Death Save', stable: 'หมดสติ · อาการคงที่', dead: 'เสียชีวิต' })[activeActor.life]}</small>}</p>
     </div>}
@@ -127,7 +123,7 @@ export function CombatPanel({ room, scene, targetId, setTarget, send, close, adv
             return <li key={entry.actorId}>
               <button aria-current={index === fight.turn ? 'step' : undefined} aria-pressed={targetId === entry.actorId}
                 disabled={!item || item.life === 'dead' || index === fight.turn} onClick={() => setTarget(entry.actorId)}>
-                <b>{entry.initiative}</b><span>{name(entry.actorId)}</span>{item && <small>{hpNow(item.id, item.hp)}/{item.maxHp}</small>}
+                <b>{entry.initiative}</b><span>{name(entry.actorId)}</span>{item && <small>{item.hp}/{item.maxHp}</small>}
               </button>
               {scenePublished && index > 0 && entry.initiative === fight.order[index - 1].initiative &&
                 <button aria-label={'สลับลำดับ Initiative ของ ' + name(entry.actorId)} onClick={() => void run({ type: 'tie', actorId: entry.actorId })}>↑</button>}

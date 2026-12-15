@@ -2,6 +2,7 @@ import { api, commandId, json } from '../lib/api.ts'
 import { refreshRoom } from './connection.ts'
 import { roomPath, useRoomStore } from './roomStore.ts'
 import { placingCommands, useBoardLayer } from './boardLayer.ts'
+import { unheldCommand } from './pacing.ts'
 
 export type Command = Record<string, unknown>
 export type Send = (command: Command) => Promise<boolean>
@@ -48,7 +49,8 @@ async function deliver(command: Command, created?: (sceneId: string) => void, an
     // 0.21: the DM's new pieces go to "Layers ที่เลือกอยู่".
     const layer = useBoardLayer.getState().layer
     const layered = room.me.role === 'dm' && layer !== 'board' && command.layer === undefined && placingCommands.has(String(command.type)) ? { layer } : {}
-    const payload = json({ ...command, ...layered, privateRoll: silent, commandId: commandId(), revision: room.revision })
+    // 0.32.1: a sheet saved while its creature's vitals are held on screen keeps the real ones (state/pacing.ts).
+    const payload = json({ ...unheldCommand(command, room), ...layered, privateRoll: silent, commandId: commandId(), revision: room.revision })
     let receipt: { sceneId?: string; notice?: string }
     try { receipt = await api(roomPath(room.id) + '/commands', payload) }
     catch (error) {

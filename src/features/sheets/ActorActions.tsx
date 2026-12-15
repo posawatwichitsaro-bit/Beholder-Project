@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useShownHp } from '../../state/pacing.ts'
 import { abilities } from '../../../shared/model.ts'
 import type { Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
@@ -8,7 +7,6 @@ import type { Send } from '../../state/useCommand.ts'
 
 export function ActorActions({ actor, scene, room, send, combatTarget }: { actor: Actor; scene?: Scene; room: Snapshot; send: Send; combatTarget?: string }) {
   const compact = combatTarget !== undefined
-  const hp = useShownHp()(actor.id, actor.hp)
   const [target, setTarget] = useState('')
   const [advantage, setAdvantage] = useState(false)
   const [disadvantage, setDisadvantage] = useState(false)
@@ -30,7 +28,7 @@ export function ActorActions({ actor, scene, room, send, combatTarget }: { actor
       skill: rollType === 'check' ? skill : undefined, advantage, disadvantage, proficient, cover, formula: spellDamage, weaponIndex })
   }
   return <div className="actor-actions">
-    {!compact && <><div className="stat-row"><span><b>{hp}/{actor.maxHp}</b> HP</span><span><b>{actor.ac}</b> AC</span><span><b>{actor.tempHp}</b> Temp</span></div>
+    {!compact && <><div className="stat-row"><span><b>{actor.hp}/{actor.maxHp}</b> HP</span><span><b>{actor.ac}</b> AC</span><span><b>{actor.tempHp}</b> Temp</span></div>
     <div className="ability-row">{abilities.map(key => <span key={key}>{key} <b>{actor.abilities[key]}</b></span>)}</div>
     <p className="muted">{[actor.classLevel, actor.speed + ' ฟุต', actor.conditions, actor.life === 'active' ? '' : actor.life].filter(Boolean).join(' · ')}</p>
     {(actor.skills || actor.saves || actor.spells) && <p className="muted">{[

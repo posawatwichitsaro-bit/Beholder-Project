@@ -44,19 +44,6 @@ export const inAttack = (roll: Pick<Roll, 'sourceId' | 'targetId'>) => Boolean(r
 /** Damage the server has already taken off: its result belongs to the moment HP drops on the board, not to its dice. */
 export const landsWithHp = (roll: Pick<Roll, 'sourceId' | 'targetId' | 'applied'>) => inAttack(roll) && roll.applied === true
 
-/**
- * The damage roll, still rolling on this screen, that took off the HP of a damage event (0.32.1 r3): auto damage is
- * written in the same command as its roll, a moment later. None for HP changed by hand, from the queue after the dice,
- * or with no dice moving here (reduced motion): those keep the paced moment.
- */
-export function rollingDamageFor(rolls: Roll[], event: { actorId: string; at: number }, waiting: ReadonlySet<string>) {
-  for (let index = rolls.length - 1; index >= 0; index--) {
-    const roll = rolls[index]
-    if (landsWithHp(roll) && roll.targetId === event.actorId && waiting.has(roll.id) && roll.at !== undefined && roll.at <= event.at && event.at - roll.at < 2000) return roll
-  }
-  return undefined
-}
-
 /** Calls `done` once the roll no longer waits on this screen (at once if it does not). Returns a cancel. */
 export function whenReleased(id: string, done: () => void) {
   if (!useWaiting.getState().ids.has(id)) { done(); return () => {} }

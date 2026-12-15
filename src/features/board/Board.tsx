@@ -1,6 +1,5 @@
 import { Footprints } from 'lucide-react'
-import { currentPace, hpSafety, shownHp, useHpHold } from '../../state/pacing.ts'
-import { rollingDamageFor, useWaiting, whenReleased } from '../dice/dice3d/waiting.ts'
+import { currentPace, useDamageLanded } from '../../state/pacing.ts'
 import { TransformControls, TransformHandles } from './TransformHandles.tsx'
 import type { Shape } from './TransformHandles.tsx'
 import { hiddenLayer, isLocked, layerOf, layers } from '../../../shared/layers.ts'
@@ -280,47 +279,21 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       }, wait)
     }
   }, [room.rolls])
-  // 0.22: damage waits for its moment: the HP shown keeps its old value and the number pops later.
-  const damageSeen = useRef<Map<string, number> | undefined>(undefined)
+  // 0.22: damage waits for its moment. `room` is the held one (state/pacing.ts, useHeldRoom in Table): the HP drawn
+  // keeps its old value until then, and the number pops when the event lands (useDamageLanded).
+  const landed = useDamageLanded(state => state.landed)
   const [damageTick, setDamageTick] = useState(0)
-  const holds = useHpHold(state => state.holds)
-  useHpHold(state => state.tick)
-  const lastShown = useRef<Map<string, number>>(new Map())
+  const floated = useRef<Set<string>>(new Set())
   useEffect(() => {
-    const events = scene.damageEvents ?? []
-    if (!damageSeen.current) { damageSeen.current = new Map(events.map(event => [event.id, 0])); return }
-    const { damage: wait } = currentPace()
-    for (const event of events) {
-      if (damageSeen.current.has(event.id)) continue
-      const before = lastShown.current.get(event.actorId)
-      const land = () => {
-        damageSeen.current?.set(event.id, Date.now())
-        setDamageTick(tick => tick + 1)
-        const token = scene.tokens.find(item => item.actorId === event.actorId)
-        const creature = room.publicActors.find(actor => actor.id === event.actorId)
-        if (token && creature && creature.hp === 0 && !usePrefs.getState().reduceMotion) pixi.current?.floatOver(token.id, '☠', '#e8e0d0')
-      }
-      // 0.32.1 r3 (owner): auto damage drops the HP when this screen's damage dice are done, with the Log line and the
-      // label (DiceReveal releases the roll no earlier than the paced moment). A safety deadline keeps nothing stuck.
-      const roll = rollingDamageFor(room.rolls, event, useWaiting.getState().ids)
-      if (roll) {
-        damageSeen.current.set(event.id, Number.MAX_SAFE_INTEGER)
-        const end = before !== undefined ? useHpHold.getState().holdForDice(event.actorId, before) : () => {}
-        let landed = false
-        let stop = () => {}
-        let safety: ReturnType<typeof setTimeout> | undefined
-        const finish = () => { if (landed) return; landed = true; clearTimeout(safety); stop(); end(); land() }
-        safety = setTimeout(finish, hpSafety)
-        stop = whenReleased(roll.id, finish)
-        continue
-      }
-      const show = Date.now() + wait
-      damageSeen.current.set(event.id, show)
-      if (wait && before !== undefined) useHpHold.getState().hold(event.actorId, before, show)
-      setTimeout(land, wait)
+    for (const event of scene.damageEvents ?? []) {
+      if (!(event.id in landed) || floated.current.has(event.id)) continue
+      floated.current.add(event.id)
+      setTimeout(() => setDamageTick(tick => tick + 1), 2450)
+      const token = scene.tokens.find(item => item.actorId === event.actorId)
+      const creature = room.publicActors.find(actor => actor.id === event.actorId)
+      if (token && creature && creature.hp === 0 && !usePrefs.getState().reduceMotion) pixi.current?.floatOver(token.id, '☠', '#e8e0d0')
     }
-  }, [scene.damageEvents])
-  useEffect(() => { for (const actor of room.publicActors) lastShown.current.set(actor.id, shownHp(actor.id, actor.hp, holds)) })
+  }, [landed, scene.damageEvents])
   // 0.18: healing pops up over the token for everyone ("+5" in green). The first snapshot only sets the baseline.
   const lastHp = useRef<Map<string, number> | undefined>(undefined)
   useEffect(() => {
@@ -473,7 +446,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         ring: picked ? '#ffd08a' : affected || targetId === token.actorId ? '#ff9e88' : group.includes(token.id) ? '#9fc4f0' : current === token.actorId ? '#ffd08a' : selected === token.actorId ? '#e0b878' : tokenColor(index),
         ringWidth: highlighted ? 4 : 2, current: current === token.actorId, main: mainTokenId === token.id,
         faint: veiled || Boolean(actor && hasCondition(actor, 'Invisible')),
-        hp: actor ? { hp: shownHp(actor.id, actor.hp, holds), maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
+        hp: actor ? { hp: actor.hp, maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
         ac: armor !== undefined && actor ? { value: armor, changed: armor > actor.ac! ? 1 : armor < actor.ac! ? -1 : 0 } : undefined,
         look: (() => {
           const draftHere = shapeDraft?.id === token.id ? shapeDraft : undefined
@@ -487,7 +460,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     board.setTokens(tokens, new Set(draft?.tokenIds ?? []))
     const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture), ...tokens.flatMap(item => item.marks.map(mark => mark.image))].filter((item): item is HTMLImageElement => Boolean(item)))
     board.prune(inUse)
-  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, holds, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY, targeting?.picked.join(',')])
+  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY, targeting?.picked.join(',')])
   useEffect(() => {
     if (!ready) return
     const areas = outline ? [{ shape: outline, color: '#ffb384' }] : []
@@ -1022,7 +995,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       }} />
     {(scene.damageEvents ?? []).filter(event => {
       // Shown from its paced moment for 2.4 s (events from before this board opened are not replayed).
-      const from = damageSeen.current?.get(event.id)
+      const from = landed[event.id]
       return from !== undefined && from > 0 && Date.now() >= from && Date.now() - from < 2400
     }).map(event => {
       const token = scene.tokens.find(item => item.actorId === event.actorId)
@@ -1110,7 +1083,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
           <span className="selection-bar-name">
             <Crosshair size={14} aria-hidden="true" />
             <b>{barActor?.name ?? barObject?.name}</b>
-            {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(shownHp(barActor.id, barActor.hp, holds)) : shownHp(barActor.id, barActor.hp, holds) + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
+            {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(barActor.hp) : barActor.hp + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
             {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
               <Footprints className="bh-movement" size={14} aria-hidden="true" /> {econText.move(barBudget.speed - barBudget.used, barBudget.speed)}{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}

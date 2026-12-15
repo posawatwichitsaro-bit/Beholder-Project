@@ -1,4 +1,5 @@
 import { appVersion } from '../../../shared/version.ts'
+import { useHeldRoom } from '../../state/pacing.ts'
 import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
@@ -103,7 +104,9 @@ export function Table({ account, changeAccount }: AccountProps) {
   const stored = useRoomStore(state => state.room)
   const lastRoom = useRef(stored)
   if (stored) lastRoom.current = stored
-  const room = lastRoom.current!
+  // 0.32.1: what this viewer may see now. With auto damage a creature's HP and all that follows from it wait for this
+  // screen's damage dice (state/pacing.ts); every panel below reads this held room.
+  const room = useHeldRoom(lastRoom.current!)
   const online = useRoomStore(state => state.online)
   const error = useRoomStore(state => state.error)
   const notice = useRoomStore(state => state.notice)

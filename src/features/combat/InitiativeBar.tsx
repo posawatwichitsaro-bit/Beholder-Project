@@ -1,6 +1,5 @@
 import { Footprints } from 'lucide-react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
-import { shownHp, useHpHold } from '../../state/pacing.ts'
 import { feetMoved } from '../../../shared/movement.ts'
 import { speedAllowance } from '../../../shared/actions.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -63,9 +62,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
   const next = nextLivingTurn(fight, id => room.publicActors.find(actor => actor.id === id)?.hp === 0 &&
     room.publicActors.find(actor => actor.id === id)?.kind === 'monster')
   const owned = new Set(room.actors.map(actor => actor.id))
-  // 0.22: HP waits for the paced damage moment, like the board.
-  const holds = useHpHold(state => state.holds)
-  useHpHold(state => state.tick)
+  // HP waits for its moment: `room` is the held one (state/pacing.ts, useHeldRoom in Table).
   const playing = fight.order[fight.turn]?.actorId
   // The DM gets every sheet, a player only their own: so each sees the counters of a creature they run.
   const playingSheet = room.actors.find(actor => actor.id === playing)
@@ -93,7 +90,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
         const actor = room.publicActors.find(item => item.id === actorId)
         if (!actor) return null
         const active = index === fight.turn
-        const hp = shownHp(actor.id, actor.hp, holds)
+        const hp = actor.hp
         const privateVitals = actor.hpHidden || (!dm && actor.kind === 'monster')
         const upNext = !active && next?.turn === index
         const tokenIndex = scene.tokens.findIndex(token => token.actorId === actorId)
