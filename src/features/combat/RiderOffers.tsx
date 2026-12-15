@@ -5,6 +5,7 @@ import { riderLabels, riderOptions, slotsLeft, smiteDice, sneakDice } from '../.
 import type { RiderKind } from '../../../shared/combatRiders.ts'
 import { masteryInstructions, masteryOffer } from '../../../shared/weaponMastery.ts'
 import type { Send } from '../../state/useCommand.ts'
+import { useWaiting } from '../dice/dice3d/waiting.ts'
 
 /**
  * 0.29 On-hit Riders: after a hit, whoever runs the attacker picks Sneak Attack or Divine Smite here.
@@ -15,9 +16,11 @@ export function RiderOffers({ room, send }: { room: Snapshot; send: Send }) {
   const [slot, setSlot] = useState<Record<string, string>>({})
   const scene = room.scenes.find(item => item.id === room.activeSceneId)
   const combat = scene?.combat
+  // 0.32.1: "hit" is news only once the attack's dice have settled on this screen.
+  const waiting = useWaiting(state => state.ids)
   if (!combat) return null
   const offers = room.rolls.slice(-30).flatMap(roll => {
-    if (!roll.attack || roll.sceneId !== scene.id || hidden.includes(roll.id)) return []
+    if (!roll.attack || roll.sceneId !== scene.id || hidden.includes(roll.id) || waiting.has(roll.id)) return []
     const attacker = room.actors.find(actor => actor.id === roll.sourceId)
     // Whoever runs the attacker (a player's own creature, or the DM's own NPC): the DM is not offered players' choices.
     if (!attacker || !controlsActor(attacker, room.me.id)) return []

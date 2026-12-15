@@ -16,6 +16,7 @@ import { sendCommand } from '../../state/useCommand.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
 import type { BarAction } from './types.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
+import { useWaiting } from '../dice/dice3d/waiting.ts'
 import { aimPick, maxTargets, needsTarget, withOptions } from './aim.ts'
 import type { Aim } from './aim.ts'
 
@@ -202,23 +203,28 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
 /** One card for any action's result: what happened, the dice behind it on one click, and warnings. */
 function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Result; dm: boolean; close: () => void }) {
   const [open, setOpen] = useState(false)
-  const rolls = result.rollIds.length
+  const found = result.rollIds.length
     ? result.rollIds.map(id => room.rolls.find(roll => roll.id === id)).filter((roll): roll is Roll => Boolean(roll))
     : []
+  // 0.32.1 (Codex QA): each number shows once its dice have settled on this screen, never mid-roll.
+  const waiting = useWaiting(state => state.ids)
+  const rolls = found.filter(roll => !waiting.has(roll.id))
+  const rolling = found.length > rolls.length
   useEffect(() => {
-    const timer = setTimeout(close, rolls.length || result.warnings.length ? 20000 : 6000)
+    const timer = setTimeout(close, found.length || result.warnings.length ? 20000 : 6000)
     return () => clearTimeout(timer)
-  }, [result.at, rolls.length])
+  }, [result.at, found.length])
   const name = (id?: string) => id ? room.publicActors.find(item => item.id === id)?.name : undefined
   return <section className="action-result" role="region" aria-label={'ผล ' + result.name}>
     <header><b>{result.name}</b>
       <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
-    {!rolls.length && !result.warnings.length && <p className="action-result-wait">{result.rollIds.length ? '' : 'ส่งแล้ว'}</p>}
+    {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : 'ส่งแล้ว'}</p>}
     {rolls.map(roll => <div key={roll.id} className="action-result-roll">
       <p><b className="action-result-total">{roll.total}</b>{roll.outcome && <span className="action-result-outcome"> · {roll.outcome}</span>}
         {roll.critical && <span> · คริติคัล</span>}{name(roll.targetId) && <span> → {name(roll.targetId)}</span>}</p>
       <p className="action-result-label">{roll.label}</p>
     </div>)}
+    {rolling && <p className="action-result-wait action-result-rolling" role="status">กำลังทอย…</p>}
     {rolls.length > 0 && <button type="button" className="action-result-more" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />} ที่มาของตัวเลข</button>}
     {open && <dl className="action-result-breakdown">{rolls.map(roll => <div key={roll.id}>

@@ -7,7 +7,7 @@ import { playDiceSound } from './sound.ts'
 import { currentPace } from '../../state/pacing.ts'
 import './dice3d/reveal.css'
 import { diceFor } from './dice3d/plan.ts'
-import { enqueue, fadeTime, hold, inAttack, landsWithHp, loadLimit, readingTime, release, rollLimit, useWaiting } from './dice3d/waiting.ts'
+import { enqueue, fadeTime, flatLanding, hold, inAttack, landsWithHp, loadLimit, readingTime, release, rollLimit, useWaiting } from './dice3d/waiting.ts'
 
 type Reveal = { roll: Roll; outcome: DiceOutcome; key: number }
 const shapes: Record<number, string> = {
@@ -30,8 +30,9 @@ const shapes: Record<number, string> = {
  */
 export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const sound = usePrefs(state => state.sound)
-  // 3D dice unless switched off or motion is reduced (the app setting or the system one).
-  const dice3d = usePrefs(state => state.dice3d && !state.reduceMotion) && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  // Dice move unless motion is reduced (the app setting or the system one); 3D unless that is switched off too.
+  const animate = !usePrefs(state => state.reduceMotion) && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const dice3d = usePrefs(state => state.dice3d) && animate
   const [settled, setSettled] = useState<number>()
   const [failed, setFailed] = useState<number>()
   const [leaving, setLeaving] = useState<number>()
@@ -55,7 +56,8 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
       return { roll, outcome: diceOutcome(roll), key: ++counter.current }
     }))
     queue.current = waiting
-    if (dice3d) hold(waiting.filter(({ roll }) => diceFor(roll) || landsWithHp(roll)).map(({ roll }) => roll.id))
+    // 0.32.1: every roll whose dice move on this screen waits for them, 3D or flat (Codex QA: results showed mid-roll).
+    if (animate) hold(waiting.map(({ roll }) => roll.id))
     release(skipped.map(({ roll }) => roll.id))
     if (current) setQueued(true)
     else next()
@@ -72,8 +74,14 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const list = current && current.key !== failed && dice3d ? diceFor(current.roll) : undefined
   const attack = Boolean(current && inAttack(current.roll))
   const rolling = Boolean(list) && settled !== current?.key
-  // The result is out with the total, or at once when no dice are on their way.
-  useEffect(() => { if (current && !rolling && !landsWithHp(current.roll)) release([current.roll.id]) }, [current, rolling])
+  // The result is out with the total: when the 3D dice rest, or when the flat die has landed.
+  useEffect(() => { if (current && list && !rolling && !landsWithHp(current.roll)) release([current.roll.id]) }, [current, rolling])
+  useEffect(() => {
+    if (!current || list || landsWithHp(current.roll)) return
+    const id = current.roll.id
+    const timer = setTimeout(() => release([id]), flatLanding)
+    return () => { clearTimeout(timer); release([id]) }
+  }, [current?.key, Boolean(list)])
   const celebrate = Boolean(current && current.outcome !== 'normal')
   // The flat die runs on its CSS clock. An attack keeps one fixed clock from the start,
   // whatever its dice do, so it holds its place between the strike and the damage.

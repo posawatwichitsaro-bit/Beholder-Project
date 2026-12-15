@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Roll } from '../../../../shared/model.ts'
 import { paceTimes } from '../../../state/pacing.ts'
-import { enqueue, fadeTime, hold, inAttack, landsWithHp, loadLimit, readingTime, readyLabels, release, rollLimit, useWaiting } from './waiting.ts'
+import { enqueue, fadeTime, flatLanding, hold, inAttack, landsWithHp, loadLimit, logWaits, readingTime, readyLabels, release, rollLimit, useWaiting, waitingSince } from './waiting.ts'
 
 const roll = (id: string, extra: Partial<Roll> = {}): Roll =>
   ({ id, name: 'DM', label: 'ทอยเต๋า', formula: '1d20', faces: [7], total: 7, modifier: 0, ...extra })
@@ -79,4 +79,22 @@ test('attack rolls and their damage keep the fixed clock; the pace settings are 
   assert.equal(inAttack({ sourceId: 'a' }), false)
   assert.equal(inAttack({}), false)
   assert.deepEqual(paceTimes, { normal: { strike: 1100, damage: 2300 }, slow: { strike: 1650, damage: 3450 }, fast: { strike: 0, damage: 0 } })
+})
+
+test('0.32.1: what a roll did in the log ("Ghoul เสีย 27 HP") waits for the oldest roll still rolling, chat never waits', () => {
+  const rolls = [roll('old', { at: 1000 }), roll('attack', { at: 5000 }), roll('damage', { at: 5000 })]
+  assert.equal(waitingSince(rolls, new Set()), undefined)
+  const since = waitingSince(rolls, new Set(['damage', 'attack']))
+  assert.equal(since, 5000)
+  assert.equal(logWaits({ kind: 'hp', at: 5003 }, since), true, 'written in the same command, a moment later')
+  assert.equal(logWaits({ kind: 'combat', at: 5003 }, since), true)
+  assert.equal(logWaits({ kind: 'hp', at: 4000 }, since), false, 'older lines stay')
+  assert.equal(logWaits({ kind: 'chat', at: 6000 }, since), false)
+  assert.equal(logWaits({ kind: 'join', at: 6000 }, since), false)
+  assert.equal(logWaits({ kind: 'hp', at: 6000 }, waitingSince(rolls, new Set())), false, 'nothing rolling: everything shows')
+  assert.equal(waitingSince([roll('untimed')], new Set(['untimed'])), undefined, 'rolls from before times were kept never hold the log')
+})
+
+test('0.32.1: the flat die holds its result only until it lands, well inside the reveal', () => {
+  assert.ok(flatLanding >= 600 && flatLanding <= 900)
 })

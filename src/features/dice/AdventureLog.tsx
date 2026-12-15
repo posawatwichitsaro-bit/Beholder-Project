@@ -7,7 +7,7 @@ import { usePrefs } from '../../state/prefs.ts'
 import { diceOutcome } from './diceOutcome.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { timeline } from './timeline.ts'
-import { useWaiting } from './dice3d/waiting.ts'
+import { logWaits, useWaiting, waitingSince } from './dice3d/waiting.ts'
 
 const icons: Record<LogEntry['kind'], ReactNode> = {
   chat: <MessageCircle size={14} />, scene: <MapIcon size={14} />, combat: <Swords size={14} />,
@@ -34,6 +34,8 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
   // Rolls whose dice still move: out of sight, yet in the list, so screen readers hear them as before.
   const waiting = useWaiting(state => state.ids)
   const entries = useMemo(() => timeline(room.rolls, room.log ?? []), [room.rolls, room.log])
+  // 0.32.1: what a roll did ("Ghoul เสีย 27 HP") waits with that roll's dice too.
+  const since = waitingSince(room.rolls, waiting)
   useEffect(() => {
     const element = list.current
     if (element && pinnedToBottom.current) element.scrollTop = element.scrollHeight
@@ -88,7 +90,7 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
           </li>
         }
         const entry = item.entry
-        return <li key={item.id} className={'log-' + entry.kind + (entry.to ? ' log-whisper' : '')}>
+        return <li key={item.id} className={'log-' + entry.kind + (entry.to ? ' log-whisper' : '') + (logWaits(entry, since) ? ' dice-waiting' : '')}>
           <span className="log-icon" aria-hidden="true">{entry.kind === 'combat' && entry.text === 'จบการต่อสู้' ? <Flag size={14} /> : icons[entry.kind]}</span>
           <span className="log-body">{entry.name && <span className="log-who">{entry.name}</span>}
             {entry.to && <span className="log-whisper-tag"> กระซิบถึง {entry.to === room.me.id ? 'คุณ' : memberName(entry.to)}</span>} {entry.text}</span>

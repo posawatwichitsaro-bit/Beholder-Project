@@ -4,6 +4,7 @@ import type { Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { nextLivingTurn } from '../../../shared/model.ts'
 import { AreaAttack, DamageTypeSelect } from './CombatEffects.tsx'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
+import { useWaiting } from '../dice/dice3d/waiting.ts'
 import type { Area, AreaKind } from '../../../shared/area.ts'
 
 type Send = (command: Record<string, unknown>) => Promise<boolean>
@@ -50,6 +51,7 @@ function TurnActions({ actor, targetId, targets, setTarget, send, advanced, deat
 
 export function CombatPanel({ room, scene, targetId, setTarget, send, close, advanced, shape, preview, chooseArea, clearArea }: Props) {
   const movable = useMovable('combat-panel')
+  const waiting = useWaiting(state => state.ids)
   // One click to start: everyone on the board is in, or whoever fought here last time.
   const [excluded, setExcluded] = useState<string[]>(() => scene?.lastParticipants
     ? scene.tokens.map(token => token.actorId).filter(id => !scene.lastParticipants!.includes(id)) : [])
@@ -65,7 +67,8 @@ export function CombatPanel({ room, scene, targetId, setTarget, send, close, adv
   const participants = scene?.tokens.map(token => token.actorId).filter(id => !excluded.includes(id)) ?? []
   const targets = room.actors.filter(actor => actor.id !== current?.actorId && actor.life !== 'dead' && scene?.tokens.some(token => token.actorId === actor.id))
   const queue = room.combatQueue ?? []
-  const results = room.rolls.filter(roll => roll.sceneId === scene?.id && roll.sourceId && roll.outcome).slice(-4).reverse()
+  // 0.32.1: a result joins the list once its dice have settled on this screen.
+  const results = room.rolls.filter(roll => roll.sceneId === scene?.id && roll.sourceId && roll.outcome && !waiting.has(roll.id)).slice(-4).reverse()
   const scenePublished = Boolean(scene && scene.id === room.activeSceneId)
   async function run(command: Record<string, unknown>) {
     if (busy) return false

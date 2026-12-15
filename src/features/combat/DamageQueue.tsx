@@ -3,6 +3,7 @@ import type { DamageKind, Roll, Snapshot } from '../../../shared/model.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
 import { DamageTypeSelect } from './CombatEffects.tsx'
+import { useWaiting } from '../dice/dice3d/waiting.ts'
 
 function QueueItem({ roll, name, send, sceneId }: { roll: Roll; name: string; send: Send; sceneId?: string }) {
   const [amount, setAmount] = useState(String(Math.max(0, roll.total)))
@@ -48,7 +49,9 @@ function QueueItem({ roll, name, send, sceneId }: { roll: Roll; name: string; se
  * there is no panel to open; the auto-damage switch lives in its header.
  */
 export function DamageQueue({ room, send }: { room: Snapshot; send: Send }) {
-  const queue = room.combatQueue ?? []
+  // 0.32.1: a hit joins the queue once its dice have settled on the DM's screen.
+  const waiting = useWaiting(state => state.ids)
+  const queue = (room.combatQueue ?? []).filter(roll => !waiting.has(roll.id))
   const movable = useMovable('damage-queue')
   if (room.me.role !== 'dm' || !queue.length) return null
   const name = (id?: string) => room.publicActors.find(actor => actor.id === id)?.name ?? 'ตัวละคร'
