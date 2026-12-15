@@ -2,7 +2,8 @@ import { api, commandId, json } from '../lib/api.ts'
 import { refreshRoom } from './connection.ts'
 import { roomPath, useRoomStore } from './roomStore.ts'
 import { placingCommands, useBoardLayer } from './boardLayer.ts'
-import { unheldCommand } from './pacing.ts'
+import { hpHolds, rebaseCommand, writtenOn } from './pacing.ts'
+import type { Written } from './pacing.ts'
 
 export type Command = Record<string, unknown>
 export type Send = (command: Command) => Promise<boolean>
@@ -29,9 +30,11 @@ export function sendCommand(command: Command, created?: (sceneId: string) => voi
     useRoomStore.getState().setError('ส่งคำสั่งถี่เกินไป รอสักครู่แล้วลองอีกครั้ง')
     return Promise.resolve(false)
   }
+  // 0.32.1 r5: what a write of vitals was made on, as the sender saw it; it goes out made on the latest server state.
+  const { command: bare, written } = writtenOn(command, useRoomStore.getState().room)
   queued++
   useRoomStore.setState(state => ({ pending: state.pending + 1 }))
-  const run = tail.then(() => deliver(command, created, answered)).finally(() => {
+  const run = tail.then(() => deliver(bare, written, created, answered)).finally(() => {
     queued--
     useRoomStore.setState(state => ({ pending: Math.max(0, state.pending - 1) }))
   })
@@ -39,7 +42,7 @@ export function sendCommand(command: Command, created?: (sceneId: string) => voi
   return run
 }
 
-async function deliver(command: Command, created?: (sceneId: string) => void, answered?: (receipt: Record<string, unknown>) => void): Promise<boolean> {
+async function deliver(command: Command, written: Written | undefined, created?: (sceneId: string) => void, answered?: (receipt: Record<string, unknown>) => void): Promise<boolean> {
   const store = useRoomStore.getState()
   const room = store.room
   if (!room) return false
@@ -49,14 +52,16 @@ async function deliver(command: Command, created?: (sceneId: string) => void, an
     // 0.21: the DM's new pieces go to "Layers ที่เลือกอยู่".
     const layer = useBoardLayer.getState().layer
     const layered = room.me.role === 'dm' && layer !== 'board' && command.layer === undefined && placingCommands.has(String(command.type)) ? { layer } : {}
-    // 0.32.1: a sheet saved while its creature's vitals are held on screen keeps the real ones (state/pacing.ts).
-    const payload = json({ ...unheldCommand(command, room), ...layered, privateRoll: silent, commandId: commandId(), revision: room.revision })
+    // 0.32.1 r5: held vitals are for the eye only; a sheet or condition list goes out made on the server's latest.
+    const payload = json({ ...rebaseCommand(command, written, room), ...layered, privateRoll: silent, commandId: commandId(), revision: room.revision })
     let receipt: { sceneId?: string; notice?: string }
     try { receipt = await api(roomPath(room.id) + '/commands', payload) }
     catch (error) {
       if (!(error instanceof TypeError)) throw error
       receipt = await api(roomPath(room.id) + '/commands', payload)
     }
+    // Accepted: the sender's own change shows at once, even on a creature whose hit is still held.
+    if (written) hpHolds.accept(command, written)
     await refreshRoom(room.id).catch(() => {})
     if (receipt.sceneId) created?.(receipt.sceneId)
     answered?.(receipt as Record<string, unknown>)

@@ -908,7 +908,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     if (!barSheet || !command) return
     const list = parseConditions(barSheet.conditions)
     const has = list.some(item => item.name === name)
-    void command({ type: 'conditions', actorId: barSheet.id, conditions: has ? list.filter(item => item.name !== name) : [...list, { name }] })
+    void command({ type: 'conditions', actorId: barSheet.id, conditions: has ? list.filter(item => item.name !== name) : [...list, { name }], base: barSheet })
   }
 
   useEffect(() => {

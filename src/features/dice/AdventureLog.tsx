@@ -31,15 +31,16 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
   const setSound = usePrefs(state => state.setSound)
   const list = useRef<HTMLOListElement>(null)
   const pinnedToBottom = useRef(true)
-  // Rolls whose dice still move: out of sight, yet in the list, so screen readers hear them as before.
+  // Rolls whose dice still move, and what they did ("Ghoul เสีย 27 HP", 0.32.1), are not in the list yet: not on screen
+  // and not for screen readers either (0.32.1 r5), so the live list announces each line when it shows.
   const waiting = useWaiting(state => state.ids)
-  const entries = useMemo(() => timeline(room.rolls, room.log ?? []), [room.rolls, room.log])
-  // 0.32.1: what a roll did ("Ghoul เสีย 27 HP") waits with that roll's dice too.
+  const all = useMemo(() => timeline(room.rolls, room.log ?? []), [room.rolls, room.log])
   const since = waitingSince(room.rolls, waiting)
+  const entries = all.filter(item => item.type === 'roll' ? !waiting.has(item.roll.id) : !logWaits(item.entry, since))
   useEffect(() => {
     const element = list.current
     if (element && pinnedToBottom.current) element.scrollTop = element.scrollHeight
-  }, [entries.length, waiting])
+  }, [entries.length])
 
   async function submit() {
     const text = message.trim()
@@ -74,7 +75,7 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
         if (item.type === 'roll') {
           const roll = item.roll
           const outcome = diceOutcome(roll)
-          return <li key={item.id} className={'log-roll' + (roll.undone ? ' log-undone' : '') + (waiting.has(roll.id) ? ' dice-waiting' : '')} data-outcome={outcome}>
+          return <li key={item.id} className={'log-roll' + (roll.undone ? ' log-undone' : '')} data-outcome={outcome}>
             <span className="log-icon" aria-hidden="true"><Dices size={14} /></span>
             <span className="log-body">
               <span className="log-who">{roll.name}</span> {roll.label}{roll.privateTo ? ' · ลับ' : ''}
@@ -90,7 +91,7 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
           </li>
         }
         const entry = item.entry
-        return <li key={item.id} className={'log-' + entry.kind + (entry.to ? ' log-whisper' : '') + (logWaits(entry, since) ? ' dice-waiting' : '')}>
+        return <li key={item.id} className={'log-' + entry.kind + (entry.to ? ' log-whisper' : '')}>
           <span className="log-icon" aria-hidden="true">{entry.kind === 'combat' && entry.text === 'จบการต่อสู้' ? <Flag size={14} /> : icons[entry.kind]}</span>
           <span className="log-body">{entry.name && <span className="log-who">{entry.name}</span>}
             {entry.to && <span className="log-whisper-tag"> กระซิบถึง {entry.to === room.me.id ? 'คุณ' : memberName(entry.to)}</span>} {entry.text}</span>

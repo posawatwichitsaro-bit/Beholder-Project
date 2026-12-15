@@ -17,7 +17,7 @@ export function ConditionEditor({ actor, send }: { actor: Actor; send: Send }) {
   const [open, setOpen] = useState(false)
   const [rounds, setRounds] = useState('')
   const active = rankConditions(parseConditions(actor.conditions))
-  const save = (list: ActiveCondition[]) => send({ type: 'conditions', actorId: actor.id, conditions: list })
+  const save = (list: ActiveCondition[]) => send({ type: 'conditions', actorId: actor.id, conditions: list, base: actor })
   const has = (name: string) => active.some(item => conditionBase(item.name).base === name)
   const exhaustion = active.find(item => conditionBase(item.name).base === 'Exhaustion')
   const level = exhaustion ? conditionBase(exhaustion.name).level! : 0

@@ -16,5 +16,3 @@
 .dice-reveal.dice-reveal[data-3d][data-stage=leaving] { animation: dice-out .45s ease-in forwards; }
 /* Dice come in over the side of the tray instead of appearing at a hard line. */
 .dice-reveal-3d canvas { --edge: min(28px, 3%); mask-image: linear-gradient(90deg, transparent, #000 var(--edge), #000 calc(100% - var(--edge)), transparent); }
-/* An Adventure Log line whose dice still move: only screen readers get it yet. */
-.adventure-log-list .dice-waiting { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

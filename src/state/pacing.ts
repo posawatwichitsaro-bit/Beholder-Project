@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import type { Actor, DamageEvent, Roll, Snapshot } from '../../shared/model.ts'
+import type { DamageEvent, Roll, Snapshot } from '../../shared/model.ts'
+import { conditionBase, formatConditions, parseConditions } from '../../shared/conditions.ts'
+import type { ActiveCondition } from '../../shared/conditions.ts'
 import { landsWithHp, whenReleased } from '../features/dice/dice3d/waiting.ts'
 import { usePrefs } from './prefs.ts'
 import type { AttackPace } from './prefs.ts'
@@ -79,6 +81,13 @@ export const hpHolds = {
       holds.set(actorId, { ...now, waits: Math.max(0, now.waits - 1) })
       notify()
     }
+  },
+  /** The user's own accepted write shows at once on a held creature: their change, made on the held vitals. */
+  accept(command: Record<string, unknown>, written: Written) {
+    const held = holds.get(written.actorId)
+    if (!active(held)) return
+    holds.set(written.actorId, { ...held, sheet: changedOn(command, written.base, held.sheet), view: changedOn(command, written.base, held.view) })
+    notify()
   },
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
   get version() { return version },
@@ -194,15 +203,83 @@ function anyEnded(from: number, to: number) {
 }
 
 /**
- * A sheet sent while its creature is held must not write the held vitals back over the real ones (0.32.1 r4): any vital
- * the sender left as it was shown goes out with its true value. Values the user really changed go out as typed.
+ * 0.32.1 r5: held vitals are for the eye only. A write is made on what its sender saw (`base`: the creature as the
+ * sheet, editor or picker had it), so before it goes out it is made again on the server's latest vitals: whatever the
+ * user left as they saw it follows the server, and their own change goes on top.
+ *   - HP and Temp HP move by the user's change: a level's HP gain keeps the damage that landed meanwhile.
+ *   - Conditions merge by name: one the user added or removed, on the latest list.
+ *   - Anything else the user changed goes out as they set it.
+ * The same merge onto the held vitals shows the user's own accepted change at once, even while a hit is held.
  */
-export function unheldCommand<T extends Record<string, unknown>>(command: T, room: Pick<Snapshot, 'actors'> | undefined): T {
-  if (command.type !== 'sheet' || typeof command.actorId !== 'string' || !command.sheet || typeof command.sheet !== 'object') return command
-  const held = hpHolds.get(command.actorId)?.sheet
-  const actor = room?.actors.find(item => item.id === command.actorId) as Actor | undefined
-  if (!held || !actor) return command
-  const sheet = { ...(command.sheet as Record<string, unknown>) }
-  for (const key of vitalKeys) if (key in held && same(sheet[key], held[key])) sheet[key] = (actor as Record<string, unknown>)[key]
-  return { ...command, sheet }
+export function rebaseVitals(sent: Record<string, unknown>, base: Vitals, onto: Vitals): Record<string, unknown> {
+  const out = { ...sent }
+  for (const key of vitalKeys) {
+    if (!(key in sent)) continue
+    const [mine, seen, latest] = [sent[key], base[key], onto[key]]
+    if (same(mine, seen)) out[key] = latest
+    else if ((key === 'hp' || key === 'tempHp') && typeof mine === 'number' && typeof seen === 'number' && typeof latest === 'number') {
+      const max = key === 'hp' && typeof sent.maxHp === 'number' ? sent.maxHp : Infinity
+      out[key] = Math.max(0, Math.min(max, latest + mine - seen))
+    } else if (key === 'conditions' && typeof mine === 'string' && typeof seen === 'string' && typeof latest === 'string') {
+      out[key] = formatConditions(mergeConditions(parseConditions(seen), parseConditions(mine), parseConditions(latest)))
+    } else out[key] = mine
+  }
+  return out
+}
+
+const conditionKey = (item: ActiveCondition) => conditionBase(item.name).base
+const sameCondition = (a: ActiveCondition, b: ActiveCondition) => a.name === b.name && (a.rounds ?? 0) === (b.rounds ?? 0)
+/** The user's change to a condition list (from `base`, what they saw, to `sent`) made on another list (`onto`). */
+export function mergeConditions(base: ActiveCondition[], sent: ActiveCondition[], onto: ActiveCondition[]): ActiveCondition[] {
+  const kept = new Set(sent.map(conditionKey))
+  const removed = new Set(base.map(conditionKey).filter(key => !kept.has(key)))
+  const changed = sent.filter(item => !base.some(old => sameCondition(old, item)))
+  const touched = new Set(changed.map(conditionKey))
+  return [...onto.filter(item => !removed.has(conditionKey(item)) && !touched.has(conditionKey(item))), ...changed]
+}
+
+/** The commands that send a creature's vitals as values: a whole sheet, or its condition list. */
+const writesVitals = (command: Record<string, unknown>) => typeof command.actorId === 'string'
+  && ((command.type === 'sheet' && Boolean(command.sheet) && typeof command.sheet === 'object') || (command.type === 'conditions' && Array.isArray(command.conditions)))
+
+/** What a vitals write was made on: the creature, and its vitals as the sender saw them. */
+export type Written = { actorId: string; base: Vitals }
+
+/**
+ * When a command is made: what it writes and on what. `command.base` is the creature the sender built it from (an editor
+ * passes the creature as it opened); without it, what this screen shows now. `base` itself is never sent.
+ */
+export function writtenOn(command: Record<string, unknown>, room: Pick<Snapshot, 'actors'> | undefined): { command: Record<string, unknown>; written?: Written } {
+  const { base, ...bare } = command
+  if (!writesVitals(bare)) return { command: bare }
+  const actorId = bare.actorId as string
+  const actor = room?.actors.find(item => item.id === actorId)
+  const seen = base && typeof base === 'object' ? vitalsOf(base) : actor && { ...vitalsOf(actor), ...hpHolds.get(actorId)?.sheet }
+  return { command: bare, written: seen ? { actorId, base: seen } : undefined }
+}
+
+/** The command as it goes out: its vitals made again on the server's latest (`room`, the real snapshot). */
+export function rebaseCommand(command: Record<string, unknown>, written: Written | undefined, room: Pick<Snapshot, 'actors'> | undefined) {
+  const actor = written && room?.actors.find(item => item.id === written.actorId)
+  if (!written || !actor) return command
+  return onto(command, written.base, vitalsOf(actor)) ?? command
+}
+
+function onto(command: Record<string, unknown>, base: Vitals, latest: Vitals): Record<string, unknown> | undefined {
+  if (command.type === 'sheet') return { ...command, sheet: rebaseVitals(command.sheet as Record<string, unknown>, base, latest) }
+  if (command.type === 'conditions') return { ...command, conditions: mergeConditions(parseConditions(String(base.conditions ?? '')),
+    command.conditions as ActiveCondition[], parseConditions(String(latest.conditions ?? ''))) }
+  return undefined
+}
+
+/** The vitals a write changes, as they come out on `side` (only what that side carries). */
+function changedOn(command: Record<string, unknown>, base: Vitals, side: Vitals | undefined): Vitals | undefined {
+  if (!side) return side
+  const made = onto(command, base, side)
+  if (!made) return side
+  const values: Record<string, unknown> = made.type === 'sheet' ? made.sheet as Record<string, unknown>
+    : { conditions: formatConditions(made.conditions as ActiveCondition[]) }
+  const next = { ...side }
+  for (const key of vitalKeys) if (key in values && side[key] !== undefined) next[key] = values[key]
+  return next
 }

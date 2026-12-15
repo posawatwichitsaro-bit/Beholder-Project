@@ -905,7 +905,9 @@ export function Table({ account, changeAccount }: AccountProps) {
       openEditor={(initial, report) => { setWizard(false); setSheet({ initial: initial ?? blankSheet(), report }) }} />}
     {sheet && <SheetEditor initial={sheet.initial} editInventory={!sheet.actor} report={sheet.report} copy={sheet.template ? () => { saveToLibrary(sheet.template!.sheet); setSheet(undefined) } : undefined}
       cancel={() => setSheet(undefined)} save={value => void send({
-      type: sheet.asTemplate ? 'template' : 'sheet', actorId: sheet.actor?.id, templateId: sheet.template?.id, kind: value.kind, sheet: value
+      type: sheet.asTemplate ? 'template' : 'sheet', actorId: sheet.actor?.id, templateId: sheet.template?.id, kind: value.kind, sheet: value,
+      // 0.32.1 r5: the creature as the editor opened, so fields left alone follow the server, not the screen then.
+      base: sheet.actor
     }).then(ok => { if (ok) { setSheet(undefined); openPanel('sheets') } })} />}
   </main>
 }
