@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useShownHp } from '../../state/pacing.ts'
 import { ArrowBigUpDash, Copy, HeartPulse, Pencil, Shield, Footprints, Sparkles, Swords, Zap } from 'lucide-react'
 import { abilities, sizes } from '../../../shared/model.ts'
 import type { Ability, Actor, Scene, Snapshot } from '../../../shared/model.ts'
@@ -47,6 +48,8 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
   openTab?: { tab: 'spells'; at: number }
 }) {
   const dm = room.me.role === 'dm'
+  // 0.32.1 r3: the HP shown drops with the board's, when this screen's damage dice are done (the edit form keeps the true value).
+  const hp = useShownHp()(actor.id, actor.hp)
   const xpRoom = room.settings?.advancement === 'xp'
   const overloaded = actor.kind === 'pc' && room.settings?.encumbrance !== false && carryingLoad(actor).over
   const [tab, setTab] = useState<Tab>(openTab?.tab ?? 'overview')
@@ -162,11 +165,11 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
       <div className="sheet-hp">
         <div className="sheet-hp-line">
           <HeartPulse size={16} aria-hidden="true" />
-          <span className="sheet-hp-text">{actor.hp}/{actor.maxHp}</span>
+          <span className="sheet-hp-text">{hp}/{actor.maxHp}</span>
           <span className="sheet-hp-label">HP</span>
           {actor.tempHp > 0 && <span className="sheet-temp">+{actor.tempHp} Temp</span>}
         </div>
-        <HpBar hp={actor.hp} max={actor.maxHp} temp={actor.tempHp} side={actor.kind === 'monster' ? 'foe' : 'ally'} label={'HP ของ ' + actor.name} surface="parchment" height={10} />
+        <HpBar hp={hp} max={actor.maxHp} temp={actor.tempHp} side={actor.kind === 'monster' ? 'foe' : 'ally'} label={'HP ของ ' + actor.name} surface="parchment" height={10} />
       </div>
       <div className="sheet-stat"><Shield size={14} aria-hidden="true" /><b>{actor.ac}</b><span>AC</span></div>
       <button type="button" className="sheet-stat sheet-rollable" {...menu('initiative')} onClick={() => roll('initiative')} aria-label={'ทอย Initiative ' + signed(actor.initiative)}>

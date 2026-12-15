@@ -1,5 +1,6 @@
 import { Footprints } from 'lucide-react'
-import { currentPace, shownHp, useHpHold } from '../../state/pacing.ts'
+import { currentPace, hpSafety, shownHp, useHpHold } from '../../state/pacing.ts'
+import { rollingDamageFor, useWaiting, whenReleased } from '../dice/dice3d/waiting.ts'
 import { TransformControls, TransformHandles } from './TransformHandles.tsx'
 import type { Shape } from './TransformHandles.tsx'
 import { hiddenLayer, isLocked, layerOf, layers } from '../../../shared/layers.ts'
@@ -291,16 +292,32 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     const { damage: wait } = currentPace()
     for (const event of events) {
       if (damageSeen.current.has(event.id)) continue
-      const show = Date.now() + wait
-      damageSeen.current.set(event.id, show)
       const before = lastShown.current.get(event.actorId)
-      if (wait && before !== undefined) useHpHold.getState().hold(event.actorId, before, show)
-      setTimeout(() => {
+      const land = () => {
+        damageSeen.current?.set(event.id, Date.now())
         setDamageTick(tick => tick + 1)
         const token = scene.tokens.find(item => item.actorId === event.actorId)
         const creature = room.publicActors.find(actor => actor.id === event.actorId)
         if (token && creature && creature.hp === 0 && !usePrefs.getState().reduceMotion) pixi.current?.floatOver(token.id, '☠', '#e8e0d0')
-      }, wait)
+      }
+      // 0.32.1 r3 (owner): auto damage drops the HP when this screen's damage dice are done, with the Log line and the
+      // label (DiceReveal releases the roll no earlier than the paced moment). A safety deadline keeps nothing stuck.
+      const roll = rollingDamageFor(room.rolls, event, useWaiting.getState().ids)
+      if (roll) {
+        damageSeen.current.set(event.id, Number.MAX_SAFE_INTEGER)
+        const end = before !== undefined ? useHpHold.getState().holdForDice(event.actorId, before) : () => {}
+        let landed = false
+        let stop = () => {}
+        let safety: ReturnType<typeof setTimeout> | undefined
+        const finish = () => { if (landed) return; landed = true; clearTimeout(safety); stop(); end(); land() }
+        safety = setTimeout(finish, hpSafety)
+        stop = whenReleased(roll.id, finish)
+        continue
+      }
+      const show = Date.now() + wait
+      damageSeen.current.set(event.id, show)
+      if (wait && before !== undefined) useHpHold.getState().hold(event.actorId, before, show)
+      setTimeout(land, wait)
     }
   }, [scene.damageEvents])
   useEffect(() => { for (const actor of room.publicActors) lastShown.current.set(actor.id, shownHp(actor.id, actor.hp, holds)) })
@@ -1093,7 +1110,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
           <span className="selection-bar-name">
             <Crosshair size={14} aria-hidden="true" />
             <b>{barActor?.name ?? barObject?.name}</b>
-            {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(barActor.hp) : barActor.hp + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
+            {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(shownHp(barActor.id, barActor.hp, holds)) : shownHp(barActor.id, barActor.hp, holds) + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
             {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
               <Footprints className="bh-movement" size={14} aria-hidden="true" /> {econText.move(barBudget.speed - barBudget.used, barBudget.speed)}{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
