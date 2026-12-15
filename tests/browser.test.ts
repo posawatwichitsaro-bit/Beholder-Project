@@ -1406,6 +1406,9 @@ test('dice label: the small result label waits for the dice, never loses a roll,
     assert.ok(times['label ' + total] - start < Math.max(strike, 700) + 120, pace + ': label at ' + Math.round(times['label ' + total] - start))
     assert.ok(Math.abs(times['history ' + total] - times['label ' + total]) < 50, pace + ': label at ' + Math.round(times['label ' + total] - start) + ', history at ' + Math.round(times['history ' + total] - start))
     await page.waitForFunction(text => ('total ' + text) in (window as unknown as { rollMarks: object }).rollMarks, damage, { timeout: 10000 })
+    // The label and the history line come out in the commit after the dice rest: wait for them, the moments say when.
+    await page.waitForFunction(text => ['label ', 'history '].every(kind => (kind + text) in (window as unknown as { rollMarks: object }).rollMarks), damage, { timeout: 5000 })
+      .catch(async () => assert.fail(pace + ': the damage label never came ' + JSON.stringify(await attack.marks())))
     const after = await attack.marks()
     const left = await wolf()
     const moments = { hp: after['hp ' + left] - start, dice: after['total ' + damage] - start, label: after['label ' + damage] - start, history: after['history ' + damage] - start }
