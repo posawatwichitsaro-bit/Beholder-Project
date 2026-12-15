@@ -1365,8 +1365,8 @@ test('dice label: the small result label waits for the dice, never loses a roll,
   await gone()
 
   // An attack at every pace: the d20 rests, with its label, before the strike, which keeps its moment.
-  // The HP drop keeps its moment too. The damage shows in the label and the open history once both the HP drop
-  // and its own dice are done (0.32.1 retest: it showed at the HP drop, before its dice had started).
+  // The damage shows in the label, the open history and the HP once both the paced moment and its own dice are
+  // done (0.32.1 retest: it showed at the HP drop, before its dice had started; r3: the HP waits for them too).
   await command({ type: 'settings', settings: { autoDamage: true } })
   await command({ type: 'combat', sceneId, participants: (await state()).scenes[0].tokens.map(token => token.actorId) })
   for (const [pace, strike, drop] of [['normal', 1100, 2300], ['slow', 1650, 3450], ['fast', 0, 0]] as const) {
@@ -1413,7 +1413,8 @@ test('dice label: the small result label waits for the dice, never loses a roll,
     const left = await wolf()
     const moments = { hp: after['hp ' + left] - start, dice: after['total ' + damage] - start, label: after['label ' + damage] - start, history: after['history ' + damage] - start }
     t.diagnostic(pace + ' ' + JSON.stringify({ strike: Math.round(times.strike - start), ...Object.fromEntries(Object.entries(moments).map(([key, value]) => [key, Math.round(value)])) }))
-    assert.ok(Math.abs(moments.hp - drop) < 200, pace + ': HP drops at ' + Math.round(moments.hp))
+    // 0.32.1 r3 (owner): the HP on the board drops with them too, when the damage dice are done (never before the pace).
+    assert.ok(Math.abs(moments.hp - Math.max(drop, moments.dice)) < 200, pace + ': HP drops at ' + Math.round(moments.hp) + ', its dice at ' + Math.round(moments.dice))
     assert.ok(Math.abs(moments.label - Math.max(moments.hp, moments.dice)) < 100, pace + ': damage label at ' + Math.round(moments.label) + ', HP at ' + Math.round(moments.hp) + ', its dice at ' + Math.round(moments.dice))
     assert.ok(Math.abs(moments.history - moments.label) < 50, pace + ': damage in the history at ' + Math.round(moments.history))
     // 0.32.1 QA: with the attack's and the damage's labels up, they stay in the gap under the Action Bar.
@@ -2705,6 +2706,66 @@ test('0.32.1 QA: no total, damage or HP change shows before this screen\'s dice 
   timing.still = Math.round(quiet['hp ' + second.damage] - (quiet['start ' + second.attack] ?? quiet['hp ' + second.damage]))
   assert.ok(timing.still < 300, 'reduced motion: no dice to wait for, ' + timing.still)
   t.diagnostic('HP line after the attack reveal starts (ms) ' + JSON.stringify(timing))
+})
+
+test('0.32.1 r3: with auto damage the other seats\' board HP bar drops when their own damage dice are done, 3D and flat', { timeout: 180000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, join, url, sceneId, galen, ghoul } = await duelTable(browser, 'Board HP waits', true)
+  const solid = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await join(solid, 'Solid')
+  const flat = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await flat.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}'), dice3d: false })))
+  await join(flat, 'Flat')
+  const token = (await state()).scenes[0].tokens.find(item => item.actorId === ghoul.id)!.id
+  const seats = { solid, flat }
+  const watch: Record<string, Awaited<ReturnType<typeof watchResults>>> = {}
+  for (const [name, page] of Object.entries(seats)) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    watch[name] = await watchResults(page)
+    // Every frame, the HP the board draws on the Ghoul's token (a player sees it as a percentage).
+    await page.evaluate(id => {
+      const changes: [number, string][] = []
+      Object.assign(window, { boardHp: changes })
+      const tick = () => {
+        const board = (window as unknown as { beholderBoard?: { tokens: Map<string, { look: string }> } }).beholderBoard
+        const hp = /"hp":\{"hp":(\d+)/.exec(board?.tokens.get(id)?.look ?? '')?.[1]
+        if (hp && hp !== changes.at(-1)?.[1]) changes.push([performance.now(), hp])
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }, token)
+  }
+  const hpLog = (page: Page) => page.evaluate(() => (window as unknown as { boardHp: [number, string][] }).boardHp)
+  // A natural 1 misses: go again until the damage follows.
+  let fresh: Snapshot['rolls'] = []
+  for (let tries = 0; tries < 10 && fresh.length < 2; tries++) {
+    for (const page of [solid, flat]) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+    const before = (await state()).rolls.length
+    await command(mira, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: galen.id, targetId: ghoul.id })
+    fresh = (await state()).rolls.slice(before)
+  }
+  assert.equal(fresh.length, 2, 'a hit with its damage')
+  const damage = fresh[1].total
+  for (const page of [solid, flat]) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+  await solid.waitForTimeout(300)
+  const timing: Record<string, unknown> = {}
+  for (const [name, page] of Object.entries(seats)) {
+    const changes = await hpLog(page)
+    const done = (await watch[name].done(damage))!
+    const marks = await watch[name].marks()
+    assert.ok(done, name + ': its damage dice played')
+    assert.equal(changes.length, 2, name + ': the board HP changed once ' + JSON.stringify(changes))
+    const drop = changes[1][0]
+    timing[name] = { dropAfterDamageDice: Math.round(drop - done), dropAfterAttackStart: Math.round(drop - marks['start ' + fresh[0].total]), hp: changes.map(change => change[1]) }
+    t.diagnostic(name + ' ' + JSON.stringify({ timing: timing[name], marks: Object.fromEntries(Object.entries(marks).map(([key, value]) => [key, Math.round(value)])), changes }))
+    assert.ok(drop >= done - 20, name + ': no HP change on the board before the damage dice are done: ' + Math.round(drop - done) + ' ms')
+    assert.ok(drop - done < 300, name + ': and right after them: ' + Math.round(drop - done) + ' ms')
+    if (name === 'flat') assert.ok(marks['flat ' + damage], 'the flat die played on the 3D-off seat')
+  }
+  t.diagnostic('board HP drop (ms) ' + JSON.stringify(timing))
+  for (const page of [dm, mira, solid, flat]) await page.close()
 })
 
 async function startTable(page: Page, name: string) {
