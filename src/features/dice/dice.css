@@ -66,6 +66,12 @@
 /* 0.32.1: over the Action Bar, not on it. An open bottom sheet on a phone leaves no room, so there the dice stay put. */
 .table:has(.action-bar:not(.sheet)) .dice-reveal { bottom: calc(150px + var(--ab-height, 0px) + 8px); }
 .table:has(.action-bar.sheet.collapsed) .dice-reveal { bottom: calc(140px + var(--ab-height, 0px) + 8px); }
+/* 0.32.1 QA: an open Action Bar sheet takes the lower 60 % of a phone, so the throw lands over it instead of behind it:
+   above the sheet (under dialogs at 5), low over its buttons so the total clears the turn pieces. It never takes a tap. */
+@media (max-width: 640px) {
+  .table:has(.action-bar.sheet:not(.collapsed)) .dice-reveal { bottom: 16px; z-index: 4; }
+  .table:has(.action-bar.sheet:not(.collapsed)):has(.dice-bar.open .dice-history) .dice-reveal { z-index: 3; }
+}
 
 /* ---------- Adventure Log ---------- */
 .adventure-log { display: flex; flex-direction: column; gap: 8px; min-height: 100%; }
@@ -315,6 +321,12 @@
 @keyframes roll-feed-in { from { opacity: 0; transform: translateX(24px); } }
 @keyframes roll-feed-out { to { opacity: 0; transform: translateX(16px); } }
 @media (max-width: 640px) { .roll-feed { right: 8px; bottom: 110px; } .roll-feed li:not(:last-child) { display: none; } }
+/* 0.32.1 QA: with the Action Bar up, the labels fit the gap under it (from 94 px to the bar at 150 px): the newest two, a little tighter. */
+@media (min-width: 761px) {
+  .table:has(.action-bar:not(.sheet)) .roll-feed { gap: 2px; }
+  .table:has(.action-bar:not(.sheet)) .roll-feed li { padding-block: 1px; }
+  .table:has(.action-bar:not(.sheet)) .roll-feed li:nth-last-child(n+3) { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .roll-feed li { animation: roll-feed-out .01s linear 5.4s forwards; } }
 
 /* 0.23 feedback: the roll button keeps one size whatever is picked; the clear button keeps its slot. */

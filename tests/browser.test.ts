@@ -1412,6 +1412,15 @@ test('dice label: the small result label waits for the dice, never loses a roll,
     assert.ok(Math.abs(moments.hp - drop) < 200, pace + ': HP drops at ' + Math.round(moments.hp))
     assert.ok(Math.abs(moments.label - moments.hp) < 100, pace + ': damage label at ' + Math.round(moments.label) + ', HP at ' + Math.round(moments.hp))
     assert.ok(Math.abs(moments.history - moments.label) < 50, pace + ': damage in the history at ' + Math.round(moments.history))
+    // 0.32.1 QA: with the attack's and the damage's labels up, they stay in the gap under the Action Bar.
+    const labels = await page.evaluate(() => {
+      const bar = document.querySelector('.action-bar')!.getBoundingClientRect()
+      return [...document.querySelectorAll('.roll-feed li')].filter(item => getComputedStyle(item).display !== 'none').map(item => {
+        const box = item.getBoundingClientRect()
+        return { top: Math.round(box.top), bar: Math.round(bar.bottom), clear: box.top >= bar.bottom || box.left >= bar.right || box.right <= bar.left }
+      })
+    })
+    assert.ok(labels.length >= 2 && labels.every(label => label.clear), pace + ': labels clear of the Action Bar ' + JSON.stringify(labels))
     await gone()
   }
 
@@ -2430,6 +2439,202 @@ test('0.32 QA: a waiting Concentration save stands above the Action Bar, so its 
     await waiting.waitFor({ state: 'detached' })
     await mira.close()
   }
+})
+
+/**
+ * 0.32.1 QA: one table through the API for the dice tests below. Galen (Mira's) fights a Ghoul with lots of HP
+ * (low on the map, clear of the turn pieces), and it is Galen's turn. `autoDamage` as given.
+ */
+async function duelTable(browser: Browser, name: string, autoDamage: boolean) {
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name, member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  const join = async (page: Page, member: string) =>
+    assert.equal((await page.request.post(base + '/api/join', { data: { invite: room.invite, name: member, role: 'player' } })).status(), 200)
+  const mira = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await join(mira, 'Mira')
+  await command(dm, { type: 'scene', name: 'Crypt', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command(dm, { type: 'activate', sceneId })
+  // Totals never meet: the attack is 16–35, its damage 51–58.
+  await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Fighter 5', hp: 40, maxHp: 44, ac: 17, attack: 15, damage: '1d8+50' } })
+  const galen = (await state()).actors.find(actor => actor.name === 'Galen')!
+  await command(mira, { type: 'place', sceneId, actorId: galen.id, role: 'character', x: 6, y: 7 })
+  await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, ac: 10 }, x: 7, y: 7 })
+  const ghoul = (await state()).actors.find(actor => actor.name === 'Ghoul')!
+  if (autoDamage) await command(dm, { type: 'settings', settings: { autoDamage: true } })
+  await command(dm, { type: 'combat', sceneId, participants: [galen.id, ghoul.id] })
+  if ((await state()).scenes[0].combat!.order[0].actorId !== galen.id) await command(dm, { type: 'next', sceneId })
+  return { dm, mira, room, path, state, command, join, sceneId, galen, ghoul, url: base + '/room/' + room.id }
+}
+
+/**
+ * Per frame, when each kind of result first shows a total, and when that total's own dice started, settled (3D)
+ * or landed (flat die). Lets a test say "nothing told this number before this screen's dice did".
+ */
+async function watchResults(page: Page) {
+  await page.evaluate(() => {
+    const marks: Record<string, number> = {}
+    Object.assign(window, { resultMarks: marks })
+    const note = (key: string) => { marks[key] ??= performance.now() }
+    const seen = (element: Element) => element.getBoundingClientRect().width > 0 && !element.closest('.dice-waiting') && getComputedStyle(element).visibility === 'visible'
+    const tick = () => {
+      const reveal = document.querySelector<HTMLElement>('.dice-reveal')
+      const total = reveal?.querySelector<HTMLElement>('.dice-reveal-total')?.dataset.text
+      if (reveal) note('start ' + total)
+      if (reveal?.querySelector('.dice-reveal-text[data-settled]')) note('settled ' + total)
+      if (reveal?.querySelector('.dice-reveal-die')) note('flat ' + total)
+      for (const item of document.querySelectorAll('.action-result-total')) if (seen(item)) note('card ' + item.textContent)
+      for (const item of document.querySelectorAll('.damage-queue .queue-line')) if (seen(item)) note('queue ' + /โดน (-?\d+)/.exec(item.textContent ?? '')?.[1])
+      for (const item of document.querySelectorAll('.combat-history b')) if (seen(item)) note('latest ' + /^(-?\d+)/.exec(item.textContent ?? '')?.[1])
+      for (const item of document.querySelectorAll('.adventure-log-list .log-hp')) if (seen(item)) note('hp ' + /เสีย (\d+) HP/.exec(item.textContent ?? '')?.[1])
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  const marks = () => page.evaluate(() => (window as unknown as { resultMarks: Record<string, number> }).resultMarks)
+  return {
+    marks,
+    /** When this screen's dice for `total` were done: the 3D total at rest, or the flat die landed (dice.css, .75 s). */
+    done: async (total: number) => {
+      const all = await marks()
+      return all['settled ' + total] ?? (all['flat ' + total] !== undefined ? all['flat ' + total] + 700 : undefined)
+    }
+  }
+}
+
+/** Galen attacks the Ghoul from the Action Bar (the result card is part of that flow), again after a natural 1. */
+async function barAttack(page: Page, state: () => Promise<Snapshot>) {
+  for (let tries = 0; tries < 10; tries++) {
+    const before = (await state()).rolls.length
+    // After a miss the Action is spent: the button warns (⚠) but still works.
+    await page.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(page, 7, 7)
+    await page.mouse.click(at.x, at.y)
+    await page.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click({ timeout: 5000 }).catch(async error => {
+      await page.screenshot({ path: process.env.BEHOLDER_SHOTS ? process.env.BEHOLDER_SHOTS + '/bar-attack-failed.png' : 'bar-attack-failed.png' })
+      throw error
+    })
+    let fresh: Snapshot['rolls'] = []
+    for (let wait = 0; wait < 50 && !fresh.length; wait++) { await page.waitForTimeout(100); fresh = (await state()).rolls.slice(before) }
+    if (fresh[0] && fresh[0].outcome !== 'พลาด') return { attack: fresh[0].total, damage: fresh[1].total }
+    await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+  }
+  throw new Error('no hit in 10 tries')
+}
+
+test('0.32.1 QA: on a phone an open Action Bar never hides the dice or their total, whoever rolls', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
+    const { dm, mira, command, url } = await duelTable(browser, 'Phone dice ' + viewport.width, false)
+    // Mira's own seat, on a phone.
+    const cookies = await mira.context().cookies()
+    await mira.close()
+    const phone = await seat(browser, { viewport, hasTouch: true, isMobile: true })
+    await phone.context().addCookies(cookies)
+    await phone.goto(url)
+    await phone.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    const bar = phone.getByRole('region', exact('Action Bar ของ Galen'))
+    await bar.waitFor()
+    const open = bar.locator('.action-bar-toggle[aria-expanded=false]')
+    if (await open.count()) await open.click()
+    assert.ok(await bar.evaluate(element => element.classList.contains('sheet') && !element.classList.contains('collapsed')), 'the Action Bar is the open sheet')
+    // Fully on screen, under the turn pieces, and drawn on top of everything at its middle and corners.
+    const check = (selector: string) => phone.evaluate(what => {
+      const element = document.querySelector<HTMLElement>(what)!
+      const box = element.getBoundingClientRect()
+      const turn = Math.max(0, ...[...document.querySelectorAll('.initiative-bar, .turn-banner')].map(item => item.getBoundingClientRect().bottom))
+      const reveal = document.querySelector<HTMLElement>('.dice-reveal')!
+      reveal.style.pointerEvents = 'auto'
+      const inset = Math.min(12, box.width / 4, box.height / 4)
+      const points = [[box.left + box.width / 2, box.top + box.height / 2], [box.left + inset, box.top + inset], [box.right - inset, box.top + inset], [box.left + inset, box.bottom - inset], [box.right - inset, box.bottom - inset]]
+      const covered = points.filter(([x, y]) => !reveal.contains(document.elementFromPoint(x, y))).map(([x, y]) => Math.round(x) + ',' + Math.round(y) + ' ' + document.elementFromPoint(x, y)?.className)
+      reveal.style.pointerEvents = ''
+      return { box: [box.left, box.top, box.right, box.bottom].map(Math.round), turn: Math.round(turn), inside: box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, belowTurn: box.top >= turn, covered }
+    }, selector)
+    const expectClear = (what: string, seen: Awaited<ReturnType<typeof check>>) => {
+      assert.ok(seen.inside && seen.belowTurn && !seen.covered.length, viewport.width + 'x' + viewport.height + ' ' + what + ' ' + JSON.stringify(seen))
+    }
+    // The DM's 8 dice, then Mira's own d20.
+    for (const [who, formula] of [[dm, '8d6-61'], [phone, '1d20+40']] as const) {
+      await command(who, { type: 'roll', formula })
+      await phone.locator('.dice-reveal-3d[data-ready] canvas').waitFor({ timeout: 10000 })
+      await phone.waitForTimeout(300)
+      assert.ok(await phone.locator('.dice-reveal-text:not([data-settled])').count(), formula + ': still rolling')
+      expectClear(formula + ' dice while rolling', await check('.dice-reveal-3d'))
+      await phone.locator('.dice-reveal-text[data-settled]').waitFor({ timeout: 10000 })
+      expectClear(formula + ' dice at rest', await check('.dice-reveal-3d'))
+      expectClear(formula + ' total at rest', await check('.dice-reveal-text'))
+      t.diagnostic(viewport.width + 'x' + viewport.height + ' ' + formula + ' ' + JSON.stringify({ dice: (await check('.dice-reveal-3d')).box, total: (await check('.dice-reveal-text')).box, bar: (await bar.boundingBox()) }))
+      await phone.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+    }
+    await phone.close()
+    await dm.close()
+  }
+})
+
+test('0.32.1 QA: no total, damage or HP change shows before this screen\'s dice for it are done: result card, DM queue and latest results, Adventure Log', { timeout: 180000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  // Auto damage off: the hit waits in the DM's queue.
+  const table = await duelTable(browser, 'Spoilers', false)
+  const { dm, mira, state, command, join, url } = table
+  // A seat with 3D dice off (the flat die still moves) and one with reduced motion (no dice to wait for).
+  const flat = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await flat.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}'), dice3d: false })))
+  await join(flat, 'Flat')
+  const still = await seat(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
+  await join(still, 'Still')
+  // Mira's dice bundle comes late, like a slow phone: her card must not show the hit while it loads.
+  await mira.route('**/assets/tray-*.js', async route => { await new Promise(resolve => setTimeout(resolve, 3000)); await route.continue() })
+  for (const page of [dm, mira, flat, still]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  await openPanel(dm, 'การต่อสู้')
+  await dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' }).waitFor()
+  for (const page of [flat, still, mira]) await openPanel(page, 'บันทึกการผจญภัย')
+  const watch = { dm: await watchResults(dm), mira: await watchResults(mira), flat: await watchResults(flat), still: await watchResults(still) }
+
+  // 1. The attacker's result card, and 2. the DM's queue and latest results.
+  const first = await barAttack(mira, state)
+  await mira.locator('.action-result-total', { hasText: String(first.damage) }).waitFor({ timeout: 20000 })
+  await dm.locator('.damage-queue .queue-line', { hasText: 'โดน ' + first.damage }).waitFor({ timeout: 20000 })
+  const card = await watch.mira.marks(), desk = await watch.dm.marks()
+  const miraAttack = await watch.mira.done(first.attack), miraDamage = await watch.mira.done(first.damage)
+  const dmAttack = await watch.dm.done(first.attack), dmDamage = await watch.dm.done(first.damage)
+  t.diagnostic('shown after own dice done (ms) ' + JSON.stringify({ first,
+    card: { attack: Math.round(card['card ' + first.attack] - miraAttack!), damage: Math.round(card['card ' + first.damage] - miraDamage!) },
+    dm: { latest: Math.round(desk['latest ' + first.attack] - dmAttack!), queue: Math.round(desk['queue ' + first.damage] - dmDamage!) } }))
+  assert.ok(miraAttack && card['card ' + first.attack] >= miraAttack - 20, 'the card shows the hit only once Mira\'s d20 is done')
+  assert.ok(miraDamage && card['card ' + first.damage] >= miraDamage - 20, 'and the damage once its dice are')
+  assert.ok(card['card ' + first.attack] - card['start ' + first.attack] > 1000, 'the late bundle held the card: ' + Math.round(card['card ' + first.attack] - card['start ' + first.attack]))
+  assert.ok(dmAttack && desk['latest ' + first.attack] >= dmAttack - 20, 'the DM\'s latest results wait for the DM\'s d20')
+  assert.ok(dmDamage && desk['queue ' + first.damage] >= dmDamage - 20, 'the queue waits for the DM\'s damage dice')
+  for (const page of [dm, mira]) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+
+  // 3. Auto damage on: "Ghoul เสีย N HP" waits with the HP drop on a 3D screen and a flat-die screen; with reduced motion it is there at once.
+  await command(dm, { type: 'settings', settings: { autoDamage: true } })
+  const second = await barAttack(mira, state)
+  for (const page of [mira, flat, still]) await page.locator('.adventure-log-list .log-hp:not(.dice-waiting)', { hasText: 'เสีย ' + second.damage + ' HP' }).waitFor({ timeout: 15000 })
+  const timing: Record<string, number> = {}
+  for (const [name, seen] of [['mira', watch.mira], ['flat', watch.flat]] as const) {
+    const marks = await seen.marks()
+    timing[name] = Math.round(marks['hp ' + second.damage] - marks['start ' + second.attack])
+    assert.ok(marks['hp ' + second.damage] >= (await seen.done(second.attack))! - 20, name + ': the HP line waits for the d20')
+    assert.ok(timing[name] > 2000, name + ': and comes with the HP drop (2300 ms), not at ' + timing[name])
+  }
+  assert.ok((await watch.flat.marks())['flat ' + second.attack], 'the flat die played on the 3D-off seat')
+  const quiet = await watch.still.marks()
+  timing.still = Math.round(quiet['hp ' + second.damage] - (quiet['start ' + second.attack] ?? quiet['hp ' + second.damage]))
+  assert.ok(timing.still < 300, 'reduced motion: no dice to wait for, ' + timing.still)
+  t.diagnostic('HP line after the attack reveal starts (ms) ' + JSON.stringify(timing))
 })
 
 async function startTable(page: Page, name: string) {
