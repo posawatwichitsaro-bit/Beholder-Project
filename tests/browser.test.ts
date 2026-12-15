@@ -2768,6 +2768,146 @@ test('0.32.1 r3: with auto damage the other seats\' board HP bar drops when thei
   for (const page of [dm, mira, solid, flat]) await page.close()
 })
 
+/**
+ * 0.32.1 r4: per frame, every place a viewer can read Galen's (or the Ghoul's) HP or something that follows from it,
+ * as text, so a test can say when each first changed.
+ */
+async function watchVitals(page: Page, tokenId: string, name: string) {
+  await page.evaluate(({ tokenId, name }) => {
+    const changes: Record<string, [number, string][]> = {}
+    Object.assign(window, { vitalChanges: changes })
+    const text = (selector: string) => document.querySelector(selector)?.textContent?.trim()
+    const tick = () => {
+      const board = (window as unknown as { beholderBoard?: { tokens: Map<string, { look: string }> } }).beholderBoard
+      const entry = [...document.querySelectorAll('.initiative-entry')].find(item => item.textContent?.includes(name))
+      const order = [...document.querySelectorAll('.combat-order li')].find(item => item.textContent?.includes(name))
+      const now: Record<string, string | undefined> = {
+        board: /"hp":\{"hp":(\d+),"maxHp":\d+(?:,"temp":(\d+))?/.exec(board?.tokens.get(tokenId)?.look ?? '')?.slice(1).join('/'),
+        sheetHp: text(`article[aria-label="ชีต ${name}"] .sheet-hp-text`),
+        sheetTemp: text(`article[aria-label="ชีต ${name}"] .sheet-temp`) ?? 'none',
+        deathSaves: document.querySelector(`article[aria-label="ชีต ${name}"] .sheet-death`) ? 'shown' : 'none',
+        initiativeHp: document.querySelector(`[aria-label="HP ของ ${name}"]`)?.getAttribute('aria-valuenow') ?? undefined,
+        initiativeTag: entry ? entry.querySelector('.initiative-tag')?.textContent ?? '' : undefined,
+        initiativeDown: entry ? String(entry.classList.contains('turn-down')) : undefined,
+        dmOrder: order?.querySelector('small')?.textContent ?? undefined,
+        dmTarget: text('.combat-target span'),
+        card: text(`aside[aria-label="การ์ด ${name}"] .token-card-stats`)
+      }
+      for (const [key, value] of Object.entries(now)) {
+        if (value === undefined) continue
+        const list = changes[key] ??= []
+        if (list.at(-1)?.[1] !== value) list.push([performance.now(), value])
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, { tokenId, name })
+  return () => page.evaluate(() => (window as unknown as { vitalChanges: Record<string, [number, string][]> }).vitalChanges)
+}
+
+test('0.32.1 r4: a lethal hit and a Temp HP hit show nothing that follows from the new HP before the viewer\'s damage dice: sheet, Death Saves, Initiative, board, DM panel and card', { timeout: 300000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const results: Record<string, unknown> = {}
+  for (const dice3d of [true, false]) for (const kind of ['lethal', 'temp'] as const) {
+    const label = (dice3d ? '3d' : 'flat') + ' ' + kind
+    const { dm, mira, state, command, url, sceneId, galen, ghoul } = await duelTable(browser, 'Vitals ' + label, true)
+    // The Ghoul always hits (61–80, never a damage total) for 41–44 (Galen 32/41 falls, not dead) or 9–12 (all into 20 Temp HP).
+    await command(dm, { type: 'sheet', actorId: ghoul.id, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, ac: 10, attack: 60, damage: kind === 'lethal' ? '1d4+40' : '1d4+8' } })
+    await command(dm, { type: 'sheet', actorId: galen.id, sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Fighter 5', hp: 32, maxHp: 41, tempHp: kind === 'temp' ? 20 : 0, ac: 17, attack: 15, damage: '1d8+50' } })
+    await command(dm, { type: 'next', sceneId })
+    if (!dice3d) await mira.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}'), dice3d: false })))
+    const token = (await state()).scenes[0].tokens.find(item => item.actorId === galen.id)!.id
+    for (const page of [dm, mira]) {
+      await page.goto(url)
+      await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    }
+    // Galen's player has the sheet open; the DM the combat panel (Galen picked) and Galen's token card.
+    await openPanel(mira, 'ชีตในห้อง')
+    const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+    if (!await sheet.count()) await mira.getByRole('button', exact('Galen')).click()
+    await sheet.locator('.sheet-hp-text', { hasText: '32/41' }).waitFor()
+    await openPanel(dm, 'การต่อสู้')
+    const panel = dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' })
+    await panel.getByRole('combobox').first().selectOption({ label: 'Galen' }).catch(() => {})
+    const over = await squareAt(dm, 6, 7)
+    await dm.mouse.move(over.x, over.y)
+    await dm.locator('aside[aria-label="การ์ด Galen"]').waitFor({ timeout: 5000 })
+    const watch = { mira: await watchResults(mira), dm: await watchResults(dm) }
+    const vitals = { mira: await watchVitals(mira, token, 'Galen'), dm: await watchVitals(dm, token, 'Galen') }
+    await mira.waitForTimeout(300)
+    let fresh: Snapshot['rolls'] = []
+    for (let tries = 0; tries < 10 && fresh.length < 2; tries++) {
+      for (const page of [dm, mira]) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+      const before = (await state()).rolls.length
+      await command(dm, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: ghoul.id, targetId: galen.id })
+      fresh = (await state()).rolls.slice(before)
+    }
+    assert.equal(fresh.length, 2, label + ': a hit with its damage')
+    const damage = fresh[1].total
+    for (const page of [dm, mira]) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+    await mira.waitForTimeout(300)
+    const after = (await state()).actors.find(actor => actor.id === galen.id)!
+    assert.equal(after.hp, kind === 'lethal' ? 0 : 32, label + ': the server took it off')
+    for (const [seat, page] of [['mira', mira], ['dm', dm]] as const) {
+      const done = (await watch[seat].done(damage))!
+      const changes = await vitals[seat]()
+      assert.ok(done, label + ' ' + seat + ': its damage dice played')
+      const moved = Object.fromEntries(Object.entries(changes).filter(([, list]) => list.length > 1).map(([key, list]) => [key, { at: Math.round(list[1][0] - done), from: list[0][1], to: list.at(-1)![1] }]))
+      results[label + ' ' + seat] = moved
+      t.diagnostic(label + ' ' + seat + ' (ms after its damage dice) ' + JSON.stringify(moved))
+      const expected = seat === 'mira'
+        ? kind === 'lethal' ? ['board', 'sheetHp', 'deathSaves', 'initiativeHp', 'initiativeTag', 'initiativeDown'] : ['board', 'sheetTemp']
+        : kind === 'lethal' ? ['board', 'initiativeHp', 'initiativeTag', 'dmOrder', 'card'] : ['board', 'card']
+      for (const key of expected) assert.ok(moved[key], label + ' ' + seat + ': ' + key + ' changed in the end ' + JSON.stringify(changes[key]))
+      for (const [key, change] of Object.entries(moved)) {
+        assert.ok(change.at >= -20, label + ' ' + seat + ': ' + key + ' changed ' + -change.at + ' ms before the damage dice were done (' + change.from + ' → ' + change.to + ')')
+        assert.ok(change.at < 300, label + ' ' + seat + ': ' + key + ' and right after them, not ' + change.at + ' ms later')
+      }
+      void page
+    }
+    for (const page of [dm, mira]) await page.close()
+  }
+})
+
+test('0.32.1 r4: with reduced motion every HP surface, the board bar included, shows a hit at once, with the Log', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, join, url, sceneId, galen, ghoul } = await duelTable(browser, 'Reduced HP', true)
+  const still = await seat(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
+  await join(still, 'Still')
+  const token = (await state()).scenes[0].tokens.find(item => item.actorId === ghoul.id)!.id
+  await still.goto(url)
+  await still.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await openPanel(still, 'บันทึกการผจญภัย')
+  const vitals = await watchVitals(still, token, 'Ghoul')
+  await still.evaluate(() => {
+    const marks: Record<string, number> = {}
+    Object.assign(window, { logMarks: marks })
+    const tick = () => {
+      if (!marks.hp && [...document.querySelectorAll('.adventure-log-list .log-hp')].some(item => !item.closest('.dice-waiting'))) marks.hp = performance.now()
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  await still.waitForTimeout(300)
+  let fresh: Snapshot['rolls'] = []
+  for (let tries = 0; tries < 10 && fresh.length < 2; tries++) {
+    const before = (await state()).rolls.length
+    await command(mira, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: galen.id, targetId: ghoul.id })
+    fresh = (await state()).rolls.slice(before)
+  }
+  assert.equal(fresh.length, 2, 'a hit with its damage')
+  await still.locator('.adventure-log-list .log-hp').waitFor()
+  await still.waitForTimeout(3500)
+  const board = (await vitals()).board
+  const log = await still.evaluate(() => (window as unknown as { logMarks: { hp: number } }).logMarks.hp)
+  t.diagnostic('reduced motion: board HP ' + JSON.stringify(board) + ' · Log line at ' + Math.round(log))
+  assert.ok(board.length === 2, 'the board bar changed once ' + JSON.stringify(board))
+  assert.ok(Math.abs(board[1][0] - log) < 150, 'the board bar changes with the Log line, not ' + Math.round(board[1][0] - log) + ' ms later')
+  for (const page of [dm, mira, still]) await page.close()
+})
+
 async function startTable(page: Page, name: string) {
   const field = page.getByLabel('ชื่อห้อง')
   const write = page.getByRole('button', exact('เขียนเรื่องใหม่'))
