@@ -72,6 +72,13 @@
   .table:has(.action-bar.sheet:not(.collapsed)) .dice-reveal { bottom: 16px; z-index: 4; }
   .table:has(.action-bar.sheet:not(.collapsed)):has(.dice-bar.open .dice-history) .dice-reveal { z-index: 3; }
 }
+/* 0.32.1 retest: the DM's combat panel takes the lower 53 % of a phone (legacy.css), which leaves the board too short to
+   lift the dice over the Action Bar: the total went off the top. There the throw hangs from the turn pieces instead and
+   falls over the top of the panel (above it, under dialogs), never taking a tap. tray.ts reads --dice-anchor. */
+@media (max-width: 710px) {
+  .table.with-combat .workspace .dice-reveal.dice-reveal { --dice-anchor: top; top: var(--hud-below-turn, 12px); bottom: auto; z-index: 4; }
+  .table.with-combat:has(.dice-bar.open .dice-history) .workspace .dice-reveal.dice-reveal { z-index: 3; }
+}
 
 /* ---------- Adventure Log ---------- */
 .adventure-log { display: flex; flex-direction: column; gap: 8px; min-height: 100%; }

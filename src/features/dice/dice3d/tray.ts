@@ -65,8 +65,11 @@ function measure(host: HTMLElement, count: number) {
   const table = host.closest('.table')
   const turn = [...table?.querySelectorAll('.initiative-bar, .turn-banner') ?? []]
     .map(element => element.getBoundingClientRect().bottom).filter(bottom => bottom < window.innerHeight / 2)
-  const room = host.getBoundingClientRect().bottom - host.offsetTop - 8 - Math.max(0, ...turn)
-  const height = turn.length ? Math.min(full, Math.max(160, room)) : full
+  // Hung from the turn pieces (the DM's combat panel on a phone, dice.css), the throw may reach down to the screen's edge.
+  const fromTop = host.parentElement && getComputedStyle(host.parentElement).getPropertyValue('--dice-anchor').trim() === 'top'
+  const room = fromTop ? window.innerHeight - 16 - host.getBoundingClientRect().top
+    : host.getBoundingClientRect().bottom - host.offsetTop - 8 - Math.max(0, ...turn)
+  const height = turn.length || fromTop ? Math.min(full, Math.max(160, room)) : full
   if (phone) return { width: Math.max(1, window.innerWidth - 24), height, inset: 56 }
   const box = host.getBoundingClientRect()
   const centre = (box.left + box.right) / 2
