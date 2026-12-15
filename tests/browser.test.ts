@@ -2493,6 +2493,8 @@ async function watchResults(page: Page) {
       for (const item of document.querySelectorAll('.damage-queue .queue-line')) if (seen(item)) note('queue ' + /โดน (-?\d+)/.exec(item.textContent ?? '')?.[1])
       for (const item of document.querySelectorAll('.combat-history b')) if (seen(item)) note('latest ' + /^(-?\d+)/.exec(item.textContent ?? '')?.[1])
       for (const item of document.querySelectorAll('.adventure-log-list .log-hp')) if (seen(item)) note('hp ' + /เสีย (\d+) HP/.exec(item.textContent ?? '')?.[1])
+      for (const item of document.querySelectorAll('.roll-feed li')) if (seen(item)) for (const number of item.textContent?.match(/\d+/g) ?? []) note('label ' + number)
+      for (const item of document.querySelectorAll('.adventure-log-list .log-roll .log-total')) if (seen(item)) note('row ' + item.textContent)
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
@@ -2579,6 +2581,47 @@ test('0.32.1 QA: on a phone an open Action Bar never hides the dice or their tot
   }
 })
 
+test('0.32.1 retest: on a phone the DM\'s open combat panel never pushes a player\'s total off the screen', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, command, url } = await duelTable(browser, 'DM phone dice', false)
+  const cookies = await dm.context().cookies()
+  for (const viewport of [{ width: 390, height: 844 }, { width: 390, height: 667 }]) {
+    const phone = await seat(browser, { viewport, hasTouch: true, isMobile: true })
+    await phone.context().addCookies(cookies)
+    await phone.goto(url)
+    await phone.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    await openPanel(phone, 'การต่อสู้')
+    await phone.getByRole('complementary', { name: 'แผงต่อสู้ DM' }).waitFor()
+    // Mira rolls on her turn; the DM watches her dice.
+    await command(mira, { type: 'roll', formula: '4d6' })
+    await phone.locator('.dice-reveal-text[data-settled]').waitFor({ timeout: 10000 })
+    await phone.waitForTimeout(700)
+    const seen = await phone.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+      const total = box('.dice-reveal-total'), text = box('.dice-reveal-text'), dice = box('.dice-reveal-3d')
+      const turn = Math.max(0, ...[...document.querySelectorAll('.initiative-bar, .turn-banner')].map(item => item.getBoundingClientRect().bottom))
+      const reveal = document.querySelector<HTMLElement>('.dice-reveal')!
+      reveal.style.pointerEvents = 'auto'
+      const hit = document.elementFromPoint(total.left + total.width / 2, total.top + total.height / 2)
+      reveal.style.pointerEvents = ''
+      return { text: [text.left, text.top, text.right, text.bottom].map(Math.round), dice: [dice.left, dice.top, dice.right, dice.bottom].map(Math.round), turn: Math.round(turn),
+        height: innerHeight, width: innerWidth, onTop: reveal.contains(hit), opacity: getComputedStyle(document.querySelector('.dice-reveal-total')!, '::after').opacity }
+    })
+    t.diagnostic(viewport.width + 'x' + viewport.height + ' ' + JSON.stringify(seen))
+    if (process.env.BEHOLDER_SHOTS) await phone.screenshot({ path: process.env.BEHOLDER_SHOTS + '/dm-phone-' + viewport.height + '-settled.png' })
+    const [left, top, right, bottom] = seen.text
+    assert.ok(top >= 0 && left >= 0 && right <= seen.width && bottom <= seen.height, viewport.height + ': the total is on screen ' + JSON.stringify(seen))
+    assert.ok(top >= seen.turn, viewport.height + ': under the turn pieces ' + JSON.stringify(seen))
+    assert.ok(seen.dice[3] <= seen.height, viewport.height + ': the dice too ' + JSON.stringify(seen))
+    assert.ok(seen.onTop && seen.opacity === '1', viewport.height + ': and readable, on top of the panel ' + JSON.stringify(seen))
+    await phone.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+    await phone.close()
+  }
+  await mira.close()
+  await dm.close()
+})
+
 test('0.32.1 QA: no total, damage or HP change shows before this screen\'s dice for it are done: result card, DM queue and latest results, Adventure Log', { timeout: 180000 }, async t => {
   const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
   t.after(() => browser.close())
@@ -2604,6 +2647,18 @@ test('0.32.1 QA: no total, damage or HP change shows before this screen\'s dice 
 
   // 1. The attacker's result card, and 2. the DM's queue and latest results.
   const first = await barAttack(mira, state)
+  // 0.32.1 retest: while its dice roll, the hit keeps its place in the queue without numbers, so the queue and the
+  // combat panel's "ยังมีผลรอจัดการ" (it counts every pending result) agree.
+  const queueCard = dm.getByRole('region', exact('ผลรอจัดการ'))
+  await queueCard.locator('.queue-rolling', { hasText: 'กำลังทอย' }).waitFor({ timeout: 3000 })
+  const rollingText = await queueCard.innerText()
+  assert.match(rollingText, /รอการตัดสิน · 1/, rollingText)
+  assert.ok(!rollingText.includes(String(first.damage)) && !await queueCard.getByRole('button', exact('หัก HP')).count(), 'no damage and nothing to apply yet: ' + rollingText)
+  const panel = dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' })
+  await panel.getByRole('button', exact('เทิร์นถัดไป')).click()
+  await panel.getByText('ยังมีผลรอจัดการ ส่งเทิร์นต่อเลยไหม?').waitFor()
+  assert.equal(await queueCard.locator('.queue-item').count(), 1, 'the prompt asks about the one result the queue shows')
+  await panel.getByRole('button', exact('ยกเลิก')).click()
   await mira.locator('.action-result-total', { hasText: String(first.damage) }).waitFor({ timeout: 20000 })
   await dm.locator('.damage-queue .queue-line', { hasText: 'โดน ' + first.damage }).waitFor({ timeout: 20000 })
   const card = await watch.mira.marks(), desk = await watch.dm.marks()
@@ -2621,14 +2676,25 @@ test('0.32.1 QA: no total, damage or HP change shows before this screen\'s dice 
 
   // 3. Auto damage on: "Ghoul เสีย N HP" waits with the HP drop on a 3D screen and a flat-die screen; with reduced motion it is there at once.
   await command(dm, { type: 'settings', settings: { autoDamage: true } })
+  // New damage totals (71–78), so no mark from the first hit stands in for this one; marks start over.
+  await command(dm, { type: 'sheet', actorId: table.galen.id, sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Fighter 5', hp: 40, maxHp: 44, ac: 17, attack: 15, damage: '1d8+70' } })
+  for (const page of [mira, flat, still]) await page.evaluate(() => { for (const key of Object.keys((window as unknown as { resultMarks: object }).resultMarks)) delete (window as unknown as { resultMarks: Record<string, number> }).resultMarks[key] })
   const second = await barAttack(mira, state)
   for (const page of [mira, flat, still]) await page.locator('.adventure-log-list .log-hp:not(.dice-waiting)', { hasText: 'เสีย ' + second.damage + ' HP' }).waitFor({ timeout: 15000 })
+  // Then let the damage dice finish everywhere, so their end is known even if the line came before it.
+  for (const page of [mira, flat]) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
   const timing: Record<string, number> = {}
   for (const [name, seen] of [['mira', watch.mira], ['flat', watch.flat]] as const) {
     const marks = await seen.marks()
     timing[name] = Math.round(marks['hp ' + second.damage] - marks['start ' + second.attack])
+    const damageDone = (await seen.done(second.damage))!
     assert.ok(marks['hp ' + second.damage] >= (await seen.done(second.attack))! - 20, name + ': the HP line waits for the d20')
     assert.ok(timing[name] > 2000, name + ': and comes with the HP drop (2300 ms), not at ' + timing[name])
+    // 0.32.1 retest: and never before the damage dice that decided it are done here (it came at the HP drop, before they even started).
+    assert.ok(damageDone && marks['hp ' + second.damage] >= damageDone - 20, name + ': the HP line waits for the damage dice: ' + Math.round(marks['hp ' + second.damage] - damageDone))
+    assert.ok(marks['label ' + second.damage] >= damageDone - 20, name + ': so does the small label by the board: ' + Math.round(marks['label ' + second.damage] - damageDone))
+    assert.ok(marks['row ' + second.damage] >= damageDone - 20, name + ': and the damage row in the log: ' + Math.round(marks['row ' + second.damage] - damageDone))
+    timing[name + 'AfterDamageDice'] = Math.round(marks['hp ' + second.damage] - damageDone)
   }
   assert.ok((await watch.flat.marks())['flat ' + second.attack], 'the flat die played on the 3D-off seat')
   const quiet = await watch.still.marks()
