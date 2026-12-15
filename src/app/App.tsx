@@ -91,8 +91,15 @@ function Join(props: AccountProps) {
  * the lobby is shown with the server's message; signing in from there loads
  * the room again because the account email changes.
  */
+// 0.32.1: opening a room link fetches the board renderer while the app starts, not ~3 s later when the board mounts.
+if (typeof location !== 'undefined' && location.pathname.startsWith('/room/')) void import('../features/board/pixiBoard.ts').catch(() => {})
+
 function RoomRoute(props: AccountProps) {
   const { id = '' } = useParams()
+  // 0.32.1: fetch the board renderer alongside the room, not after it. Started only when the board mounts, it was
+  // ready ~3 s after the HUD on a slow link and its first heavy frame hit the player's first scroll (Codex QA 0.32.1).
+  // Also covers coming from the lobby, where the line above did not run.
+  useEffect(() => { void import('../features/board/pixiBoard.ts').catch(() => {}) }, [])
   const location = useLocation()
   const enter = useEnterRoom()
   const room = useRoomStore(state => state.room)

@@ -1,4 +1,8 @@
-import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js'
+// 0.32.1: Pixi's browser extensions and WebGL renderer travel in this chunk. Left to Pixi they load in two more
+// round trips after it, and on a slow link the board's first (heavy) frame then lands while the player is already
+// scrolling the Initiative list (Codex QA 0.32.1: 124–204 ms frames on the first scroll).
+import 'pixi.js/browser'
+import { Application, Container, Graphics, Sprite, Text, Texture, WebGLRenderer } from 'pixi.js'
 import type { AreaOutline } from '../../../shared/area.ts'
 import type { Point } from './gestures.ts'
 import { gridLines } from './geometry.ts'
@@ -85,6 +89,8 @@ function forcedRenderer() {
 
 export class PixiBoard {
   readonly app: Application
+  /** WebGL (the bundled renderer) or a fallback picked with ?renderer=. For debugging through window.beholderBoard. */
+  readonly webgl: boolean
   // A render group: panning and zooming change only its transform; the drawing commands inside stay cached.
   private world = new Container({ isRenderGroup: true })
   private screen = new Container()
@@ -122,6 +128,7 @@ export class PixiBoard {
 
   private constructor(app: Application) {
     this.app = app
+    this.webgl = app.renderer instanceof WebGLRenderer
     this.gridHolder.addChild(this.gridLayer)
     this.fogLayer.addChild(this.fogBorder)
     this.world.addChild(this.mapLayer, this.gridHolder, this.terrainLayer, this.areaLayer, this.objectLayer, this.tokenLayer, this.roofLayer, this.fogLayer, this.wallLayer, this.rulerLayer, this.effectLayer)
@@ -159,6 +166,7 @@ export class PixiBoard {
   }
 
   destroy() {
+    this.destroyed = true
     this.effects.clear()
     for (const texture of this.textures.values()) texture.destroy(false)
     this.textures.clear()
@@ -197,15 +205,31 @@ export class PixiBoard {
     g.stroke(hasMap ? { width: 1, color: '#140d0a', alpha: .6 } : { width: 1, color: '#f5e3c0', alpha: .11 })
   }
 
+  private destroyed = false
+  private mapRequest = 0
+  private mapBitmap?: ImageBitmap
   setMap(image?: HTMLImageElement) {
-    this.dirty = true
+    const request = ++this.mapRequest
     // The map has a texture of its own (not the shared cache): a player's masked map is replaced as they
     // explore, and each old copy is freed here instead of piling up in GPU memory.
-    this.mapSprite?.destroy({ texture: true, textureSource: true })
-    this.mapSprite = undefined
-    if (!image) return
-    this.mapSprite = new Sprite(Texture.from(image, true))
-    this.mapLayer.addChild(this.mapSprite)
+    const swap = (source?: HTMLImageElement | ImageBitmap) => {
+      this.dirty = true
+      this.mapSprite?.destroy({ texture: true, textureSource: true })
+      this.mapBitmap?.close()
+      this.mapSprite = undefined
+      this.mapBitmap = source instanceof ImageBitmap ? source : undefined
+      if (!source) return
+      this.mapSprite = new Sprite(Texture.from(source, true))
+      this.mapLayer.addChild(this.mapSprite)
+    }
+    if (!image) { swap(); return }
+    // 0.32.1: decode off the main thread first; a 2000 px map otherwise decodes inside a frame (~30 ms at DPR 2).
+    // The old map stays until the new one is ready, so a player's map never blinks out as they explore.
+    if (typeof createImageBitmap !== 'function') { swap(image); return }
+    createImageBitmap(image).then(bitmap => bitmap, () => image).then(source => {
+      if (request === this.mapRequest && !this.destroyed) swap(source)
+      else if (source instanceof ImageBitmap) source.close()
+    })
   }
 
   private texture(image: HTMLImageElement) {
