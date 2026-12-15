@@ -1365,7 +1365,8 @@ test('dice label: the small result label waits for the dice, never loses a roll,
   await gone()
 
   // An attack at every pace: the d20 rests, with its label, before the strike, which keeps its moment.
-  // The damage shows with the HP drop, in the label and in the open history.
+  // The HP drop keeps its moment too. The damage shows in the label and the open history once both the HP drop
+  // and its own dice are done (0.32.1 retest: it showed at the HP drop, before its dice had started).
   await command({ type: 'settings', settings: { autoDamage: true } })
   await command({ type: 'combat', sceneId, participants: (await state()).scenes[0].tokens.map(token => token.actorId) })
   for (const [pace, strike, drop] of [['normal', 1100, 2300], ['slow', 1650, 3450], ['fast', 0, 0]] as const) {
@@ -1407,10 +1408,10 @@ test('dice label: the small result label waits for the dice, never loses a roll,
     await page.waitForFunction(text => ('total ' + text) in (window as unknown as { rollMarks: object }).rollMarks, damage, { timeout: 10000 })
     const after = await attack.marks()
     const left = await wolf()
-    const moments = { hp: after['hp ' + left] - start, label: after['label ' + damage] - start, history: after['history ' + damage] - start }
+    const moments = { hp: after['hp ' + left] - start, dice: after['total ' + damage] - start, label: after['label ' + damage] - start, history: after['history ' + damage] - start }
     t.diagnostic(pace + ' ' + JSON.stringify({ strike: Math.round(times.strike - start), ...Object.fromEntries(Object.entries(moments).map(([key, value]) => [key, Math.round(value)])) }))
     assert.ok(Math.abs(moments.hp - drop) < 200, pace + ': HP drops at ' + Math.round(moments.hp))
-    assert.ok(Math.abs(moments.label - moments.hp) < 100, pace + ': damage label at ' + Math.round(moments.label) + ', HP at ' + Math.round(moments.hp))
+    assert.ok(Math.abs(moments.label - Math.max(moments.hp, moments.dice)) < 100, pace + ': damage label at ' + Math.round(moments.label) + ', HP at ' + Math.round(moments.hp) + ', its dice at ' + Math.round(moments.dice))
     assert.ok(Math.abs(moments.history - moments.label) < 50, pace + ': damage in the history at ' + Math.round(moments.history))
     // 0.32.1 QA: with the attack's and the damage's labels up, they stay in the gap under the Action Bar.
     const labels = await page.evaluate(() => {
