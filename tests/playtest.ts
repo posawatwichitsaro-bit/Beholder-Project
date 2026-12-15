@@ -233,6 +233,9 @@ await step('One full round', async () => {
     } else {
       await step(`DM resolves pending results and plays ${name}`, async () => {
         const queue = dm.getByRole('region', { name: 'ผลรอจัดการ' })
+        // 0.32.1: a result still rolling on the DM's screen keeps its place as "กำลังทอย…"; the DM waits for its dice.
+        const settled = () => dm.waitForFunction(() => !document.querySelector('.damage-queue .queue-rolling'), null, { timeout: 10_000 })
+        await settled()
         while (await queue.count() && await queue.getByRole('button').first().count()) {
           const apply = queue.getByRole('button', exact('หัก HP'))
           const save = queue.getByRole('button', { name: /^ทอย Save ให้/ })
@@ -251,6 +254,7 @@ await step('One full round', async () => {
           await dm.getByRole('button', exact('ใช้โดยไม่เลือกเป้า')).click()
           await dm.waitForTimeout(500)
         }
+        await settled()
         while (await queue.count() && await queue.getByRole('button', exact('หัก HP')).count()) { await queue.getByRole('button', exact('หัก HP')).first().click(); await dm.waitForTimeout(400) }
         await snap(dm, 'dm-turn-' + name)
       })

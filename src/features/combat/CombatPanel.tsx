@@ -66,6 +66,7 @@ export function CombatPanel({ room, scene, targetId, setTarget, send, close, adv
   const name = (id?: string) => room.actors.find(actor => actor.id === id)?.name ?? 'ตัวละคร'
   const participants = scene?.tokens.map(token => token.actorId).filter(id => !excluded.includes(id)) ?? []
   const targets = room.actors.filter(actor => actor.id !== current?.actorId && actor.life !== 'dead' && scene?.tokens.some(token => token.actorId === actor.id))
+  // Every pending result, still rolling or not: DamageQueue shows the rolling ones as "กำลังทอย…", so its count is this one.
   const queue = room.combatQueue ?? []
   // 0.32.1: a result joins the list once its dice have settled on this screen.
   const results = room.rolls.filter(roll => roll.sceneId === scene?.id && roll.sourceId && roll.outcome && !waiting.has(roll.id)).slice(-4).reverse()
