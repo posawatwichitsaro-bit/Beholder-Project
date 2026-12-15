@@ -72,10 +72,12 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   // Damage already taken off comes out with the HP drop on the board (counted from when the hit was applied:
   // on arrival, or later when the DM confirms it), and never before its own dice here are done
   // (0.32.1 retest: the HP line showed while the damage dice had not even started).
+  // Each hit is paced once: a later snapshot while its dice still roll must not start its clock again.
+  const paced = useRef(new Set<string>())
   useLayoutEffect(() => {
-    const hits = rolls.filter(roll => landsWithHp(roll) && useWaiting.getState().ids.has(roll.id) && !pacing.current.has(roll.id)).map(roll => roll.id)
+    const hits = rolls.filter(roll => landsWithHp(roll) && useWaiting.getState().ids.has(roll.id) && !paced.current.has(roll.id)).map(roll => roll.id)
     if (!hits.length) return
-    for (const id of hits) pacing.current.add(id)
+    for (const id of hits) { pacing.current.add(id); paced.current.add(id) }
     setTimeout(() => {
       for (const id of hits) pacing.current.delete(id)
       release(hits.filter(id => landed.current.has(id)))
