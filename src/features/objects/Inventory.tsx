@@ -81,11 +81,11 @@ export function InventoryPanel({ actor, send, expanded = false }: { actor: Actor
         const plain = weaponAttack(template, actor)
         const attack = plain && withMagicBonus(plain, item.bonus)
         if (!attack) throw new Error('ไอเทมนี้ใช้เป็นการโจมตีไม่ได้')
-        await send({ type: 'sheet', actorId: actor.id, sheet: { ...sheet, attacks: [...(actor.attacks ?? []), { ...attack, name: item.name }] } })
+        await send({ type: 'sheet', actorId: actor.id, base: actor, sheet: { ...sheet, attacks: [...(actor.attacks ?? []), { ...attack, name: item.name }] } })
       } else {
         const armor = armorFromCatalog(template, actor.calculations?.armor, item.bonus)
         if (!armor) throw new Error('ไอเทมนี้สวมใส่ไม่ได้')
-        await send({ type: 'sheet', actorId: actor.id, sheet: { ...sheet, calculations: { ...actor.calculations, armor } } })
+        await send({ type: 'sheet', actorId: actor.id, base: actor, sheet: { ...sheet, calculations: { ...actor.calculations, armor } } })
       }
     } catch (error) { setEquipError((error as Error).message) }
   }

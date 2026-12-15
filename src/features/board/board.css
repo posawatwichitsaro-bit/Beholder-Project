@@ -120,12 +120,18 @@
 .table .action-wheel-item:hover:not(:disabled), .table .action-wheel-item:focus-visible { background: #e0b878; color: #2a1a0e; border-color: #ffd08a; }
 .table .action-wheel-item[aria-pressed=true] { background: #5a4424; border-color: #ffd08a; }
 .table .action-wheel-item:disabled { opacity: .45; }
-.action-wheel-plate { position: absolute; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
-  gap: 6px; width: max-content; max-width: min(440px, 80vw); padding: 6px 10px; border-radius: var(--bh-radius-lg);
+/* Centred under the wheel, but slid sideways to stay between the board tools and an open panel (0.32.1). */
+.action-wheel-plate { --_left: 8px; --_right: 8px; position: absolute; left: 50%;
+  transform: translateX(clamp(var(--_left) - var(--wheel-x), -50%, var(--board-width) - var(--wheel-x) - var(--_right) - 100%)); display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 6px; width: max-content; max-width: min(440px, 80vw, var(--board-width) - var(--_left) - var(--_right)); padding: 6px 10px; border-radius: var(--bh-radius-lg);
   background: var(--bh-parchment); color: var(--bh-ink); box-shadow: var(--bh-shadow-2); pointer-events: auto; animation: bh-rise var(--bh-medium) var(--bh-ease); }
 .table .action-wheel-plate button { min-height: 28px; padding: 0 10px; border: 1px solid var(--bh-parchment-line); border-radius: var(--bh-radius-pill);
   background: transparent; color: var(--bh-ink); font-size: var(--bh-text-sm); }
 .table .action-wheel-plate .action-wheel-page { display: inline-flex; align-items: center; gap: 2px; font-weight: 700; background: var(--bh-ink); color: var(--bh-text-strong); }
+@media (min-width: 761px) {
+  .action-wheel-plate { --_left: 76px; --_right: calc(var(--hud-rail) + 2 * var(--hud-gap)); }
+  .table:has(> .hud-dock:not([hidden])) .action-wheel-plate { --_right: calc(var(--hud-rail) + var(--hud-dock-width) + 2 * var(--hud-gap)); }
+}
 @keyframes bh-wheel-in { from { opacity: 0; transform: rotate(var(--angle)) translateX(calc(var(--ring) * .4)) rotate(calc(var(--angle) * -1)) scale(.6); } }
 @keyframes bh-wheel-hub { from { opacity: 0; transform: scale(.7); } }
 @media (prefers-reduced-motion: reduce) { .table .action-wheel-item, .action-wheel-hub { animation: none; } }

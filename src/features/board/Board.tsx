@@ -1,4 +1,5 @@
-import { currentPace, shownHp, useHpHold } from '../../state/pacing.ts'
+import { Footprints } from 'lucide-react'
+import { currentPace, useDamageLanded } from '../../state/pacing.ts'
 import { TransformControls, TransformHandles } from './TransformHandles.tsx'
 import type { Shape } from './TransformHandles.tsx'
 import { hiddenLayer, isLocked, layerOf, layers } from '../../../shared/layers.ts'
@@ -45,7 +46,7 @@ import { feetMoved, moveCost, speedReasons } from '../../../shared/movement.ts'
 import { speedAllowance } from '../../../shared/actions.ts'
 import { parseConditions, srdConditions } from '../../../shared/conditions.ts'
 import { TurnChips } from '../combat/TurnChips.tsx'
-import { econGlyph, econText } from '../combat/economyText.ts'
+import { econText } from '../combat/economyText.ts'
 import type { ObjectLook, PixiBoard, TokenLook } from './pixiBoard.ts'
 
 /** A token-bar / context command. `roll` makes it a d20 roll with a right-click menu for Advantage or Disadvantage. */
@@ -278,31 +279,21 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       }, wait)
     }
   }, [room.rolls])
-  // 0.22: damage waits for its moment: the HP shown keeps its old value and the number pops later.
-  const damageSeen = useRef<Map<string, number> | undefined>(undefined)
+  // 0.22: damage waits for its moment. `room` is the held one (state/pacing.ts, useHeldRoom in Table): the HP drawn
+  // keeps its old value until then, and the number pops when the event lands (useDamageLanded).
+  const landed = useDamageLanded(state => state.landed)
   const [damageTick, setDamageTick] = useState(0)
-  const holds = useHpHold(state => state.holds)
-  useHpHold(state => state.tick)
-  const lastShown = useRef<Map<string, number>>(new Map())
+  const floated = useRef<Set<string>>(new Set())
   useEffect(() => {
-    const events = scene.damageEvents ?? []
-    if (!damageSeen.current) { damageSeen.current = new Map(events.map(event => [event.id, 0])); return }
-    const { damage: wait } = currentPace()
-    for (const event of events) {
-      if (damageSeen.current.has(event.id)) continue
-      const show = Date.now() + wait
-      damageSeen.current.set(event.id, show)
-      const before = lastShown.current.get(event.actorId)
-      if (wait && before !== undefined) useHpHold.getState().hold(event.actorId, before, show)
-      setTimeout(() => {
-        setDamageTick(tick => tick + 1)
-        const token = scene.tokens.find(item => item.actorId === event.actorId)
-        const creature = room.publicActors.find(actor => actor.id === event.actorId)
-        if (token && creature && creature.hp === 0 && !usePrefs.getState().reduceMotion) pixi.current?.floatOver(token.id, '☠', '#e8e0d0')
-      }, wait)
+    for (const event of scene.damageEvents ?? []) {
+      if (!(event.id in landed) || floated.current.has(event.id)) continue
+      floated.current.add(event.id)
+      setTimeout(() => setDamageTick(tick => tick + 1), 2450)
+      const token = scene.tokens.find(item => item.actorId === event.actorId)
+      const creature = room.publicActors.find(actor => actor.id === event.actorId)
+      if (token && creature && creature.hp === 0 && !usePrefs.getState().reduceMotion) pixi.current?.floatOver(token.id, '☠', '#e8e0d0')
     }
-  }, [scene.damageEvents])
-  useEffect(() => { for (const actor of room.publicActors) lastShown.current.set(actor.id, shownHp(actor.id, actor.hp, holds)) })
+  }, [landed, scene.damageEvents])
   // 0.18: healing pops up over the token for everyone ("+5" in green). The first snapshot only sets the baseline.
   const lastHp = useRef<Map<string, number> | undefined>(undefined)
   useEffect(() => {
@@ -455,7 +446,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         ring: picked ? '#ffd08a' : affected || targetId === token.actorId ? '#ff9e88' : group.includes(token.id) ? '#9fc4f0' : current === token.actorId ? '#ffd08a' : selected === token.actorId ? '#e0b878' : tokenColor(index),
         ringWidth: highlighted ? 4 : 2, current: current === token.actorId, main: mainTokenId === token.id,
         faint: veiled || Boolean(actor && hasCondition(actor, 'Invisible')),
-        hp: actor ? { hp: shownHp(actor.id, actor.hp, holds), maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
+        hp: actor ? { hp: actor.hp, maxHp: actor.maxHp, temp: actor.tempHp, foe: actor.kind === 'monster' } : undefined, marks,
         ac: armor !== undefined && actor ? { value: armor, changed: armor > actor.ac! ? 1 : armor < actor.ac! ? -1 : 0 } : undefined,
         look: (() => {
           const draftHere = shapeDraft?.id === token.id ? shapeDraft : undefined
@@ -469,7 +460,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     board.setTokens(tokens, new Set(draft?.tokenIds ?? []))
     const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture), ...tokens.flatMap(item => item.marks.map(mark => mark.image))].filter((item): item is HTMLImageElement => Boolean(item)))
     board.prune(inUse)
-  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, holds, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY, targeting?.picked.join(',')])
+  }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY, targeting?.picked.join(',')])
   useEffect(() => {
     if (!ready) return
     const areas = outline ? [{ shape: outline, color: '#ffb384' }] : []
@@ -917,7 +908,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     if (!barSheet || !command) return
     const list = parseConditions(barSheet.conditions)
     const has = list.some(item => item.name === name)
-    void command({ type: 'conditions', actorId: barSheet.id, conditions: has ? list.filter(item => item.name !== name) : [...list, { name }] })
+    void command({ type: 'conditions', actorId: barSheet.id, conditions: has ? list.filter(item => item.name !== name) : [...list, { name }], base: barSheet })
   }
 
   useEffect(() => {
@@ -1004,7 +995,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       }} />
     {(scene.damageEvents ?? []).filter(event => {
       // Shown from its paced moment for 2.4 s (events from before this board opened are not replayed).
-      const from = damageSeen.current?.get(event.id)
+      const from = landed[event.id]
       return from !== undefined && from > 0 && Date.now() >= from && Date.now() - from < 2400
     }).map(event => {
       const token = scene.tokens.find(item => item.actorId === event.actorId)
@@ -1095,7 +1086,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
             {barActor && <span className="selection-bar-hp">{barActor.hpHidden ? hpWord(barActor.hp) : barActor.hp + '/' + barActor.maxHp + ' HP'}{barSheet ? ' · AC ' + acOf(barSheet) : barActor.ac !== undefined ? ' · AC ' + acOf({ ac: barActor.ac, effects: barActor.effects }) : ''}</span>}
             {barActor && (barActor.conditions || barActor.effects?.length) ? <span className="selection-bar-conditions"><ConditionBadges creature={barActor} max={4} /></span> : null}
             {barBudget && <span className={'selection-bar-move' + (barBudget.used > barBudget.speed ? ' over' : '')} title={barBudget.reasons.join(' · ') || undefined}>
-              <span aria-hidden="true">{econGlyph.move} </span>{econText.move(barBudget.speed - barBudget.used, barBudget.speed)}{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
+              <Footprints className="bh-movement" size={14} aria-hidden="true" /> {econText.move(barBudget.speed - barBudget.used, barBudget.speed)}{barBudget.reasons.length ? ' · ' + barBudget.reasons[0] : ''}</span>}
           </span>
           {/* 0.28: players get it for their own Character and Companion; reviving stays with the DM. */}
           {quickHp && barActor && (dm || (barSheet?.kind === 'pc' && barSheet.life !== 'dead' && controlsActor(barSheet, room.me.id))) && <form className="quick-hp" onSubmit={async event => {

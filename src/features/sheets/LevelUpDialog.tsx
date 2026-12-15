@@ -44,7 +44,7 @@ export function LevelUpDialog({ actor, send, close }: { actor: Actor; send: Send
     setSaving(true)
     try {
       const { id: _id, ownerId: _owner, templateId: _template, lootResult: _loot, ...sheet } = preview.result.sheet as Actor
-      if (await send({ type: 'sheet', actorId: actor.id, sheet })) close()
+      if (await send({ type: 'sheet', actorId: actor.id, sheet, base: actor })) close()
     } finally { setSaving(false) }
   }
 

@@ -59,11 +59,11 @@ export function RestPanel({ actor, send, inCombat }: { actor: Actor; send: Send;
         </div>
       })}
       {!resources.length && (suggested.length
-        ? <button type="button" onClick={() => void send({ type: 'sheet', actorId: actor.id, sheet: { ...sheet, resources: suggested } })}>
+        ? <button type="button" onClick={() => void send({ type: 'sheet', actorId: actor.id, base: actor, sheet: { ...sheet, resources: suggested } })}>
             เพิ่มทรัพยากรตามคลาส ({suggested.map(entry => entry.name).join(', ')})</button>
         : <p className="sheet-note">คลาสนี้ไม่มีทรัพยากรที่ต้องนับ หรือยังไม่ได้ใส่คลาสและเลเวล</p>)}
       {resources.length > 0 && suggested.length > 0 && <button type="button" className="rest-sync"
-        onClick={() => void send({ type: 'sheet', actorId: actor.id, sheet: { ...sheet, resources: suggested.map(entry => ({ ...entry, used: Math.min(entry.max, resources.find(old => old.name === entry.name)?.used ?? 0) })) } })}>
+        onClick={() => void send({ type: 'sheet', actorId: actor.id, base: actor, sheet: { ...sheet, resources: suggested.map(entry => ({ ...entry, used: Math.min(entry.max, resources.find(old => old.name === entry.name)?.used ?? 0) })) } })}>
         อัปเดตจำนวนตามเลเวลปัจจุบัน</button>}
     </section>
 

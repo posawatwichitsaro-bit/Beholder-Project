@@ -78,6 +78,9 @@
 .queue-line { margin: 0; font-size: var(--bh-text-sm); line-height: 1.45; }
 .queue-line b { font: 700 1.05rem var(--bh-font-display); }
 .queue-line small { display: block; color: var(--bh-ink-muted); font-size: var(--bh-text-xs); }
+/* 0.32.1: its dice are still rolling on this screen: the place is kept, the numbers are not shown yet. */
+.queue-rolling { opacity: .72; }
+.queue-rolling .queue-line { font-style: italic; }
 .queue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .queue-actions select, .queue-actions input { flex: 1 1 90px; background: #f8efdc; border-color: var(--bh-parchment-line); color: var(--bh-ink); min-height: 32px; }
 .table .damage-queue button:not(.primary) { background: transparent; border-color: var(--bh-parchment-line); color: var(--bh-ink); }

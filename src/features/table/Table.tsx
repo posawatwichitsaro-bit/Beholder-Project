@@ -1,4 +1,5 @@
 import { appVersion } from '../../../shared/version.ts'
+import { useHeldRoom } from '../../state/pacing.ts'
 import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
@@ -37,7 +38,7 @@ import { WorldMapPanel, WorldMapPresenter, WorldMapViewer } from '../world/World
 import type { EncounterPlacement } from '../encounters/EncounterPanel.tsx'
 import type { Handout } from '../../../shared/handouts.ts'
 import { DiceReveal } from '../dice/DiceReveal.tsx'
-import { DiceBar, RollFeed } from '../dice/DiceBar.tsx'
+import { DiceBar, RollFeed, HistoryRow } from '../dice/DiceBar.tsx'
 import { usePrefs } from '../../state/prefs.ts'
 import { PersonalLibrary } from '../library/PersonalLibrary.tsx'
 import { ObjectEditor, ObjectActions } from '../objects/Objects.tsx'
@@ -103,7 +104,9 @@ export function Table({ account, changeAccount }: AccountProps) {
   const stored = useRoomStore(state => state.room)
   const lastRoom = useRef(stored)
   if (stored) lastRoom.current = stored
-  const room = lastRoom.current!
+  // 0.32.1: what this viewer may see now. With auto damage a creature's HP and all that follows from it wait for this
+  // screen's damage dice (state/pacing.ts); every panel below reads this held room.
+  const room = useHeldRoom(lastRoom.current!)
   const online = useRoomStore(state => state.online)
   const error = useRoomStore(state => state.error)
   const notice = useRoomStore(state => state.notice)
@@ -484,7 +487,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const turnName = combat && actorName(combat.order[combat.turn].actorId)
   // 0.23: the table's roll history, shown in the dice bar's "ประวัติ" tab (saves to roll and conditions to apply stay here).
   const rollHistory = <div className="dice-history">
-      <ol className="rolls">{[...history].reverse().map(roll => <li key={roll.id}>
+      <ol className="rolls">{[...history].reverse().map(roll => <HistoryRow key={roll.id} id={roll.id}>
         <div><small>{roll.name} · {roll.label}</small><br /><span>{roll.formula}{roll.faces.length > 0 && ' · [' + roll.faces.join(', ') + ']'}{roll.modifier ? ' ' + (roll.modifier > 0 ? '+' : '') + roll.modifier : ''}</span>
           {roll.outcome && <small> · {roll.outcome}</small>}{roll.applied === false && <small className="roll-waiting"> · รอ DM ยืนยัน</small>}{roll.rejected && <small className="roll-rejected"> · DM ไม่ให้เกิดผล</small>}</div><strong>{roll.total}</strong>
         {roll.cast && !roll.cast.resolved && !dm && room.actors.some(item => item.id === roll.targetId) && <div className="inline damage">
@@ -495,7 +498,7 @@ export function Table({ account, changeAccount }: AccountProps) {
         {roll.offer && !roll.offer.dismissed && (dm || (!roll.offer.dmOnly && room.actors.some(item => item.id === roll.offer!.sourceId))) && !room.publicActors.find(item => item.id === roll.offer!.targetId)?.effects?.some(effect => effect.condition === roll.offer!.condition && effect.sourceId === roll.offer!.sourceId)
           && <div className="inline damage"><button onClick={() => void commandHere({ type: 'applyOffer', rollId: roll.id })}>ใส่ {roll.offer.condition} ให้ {actorName(roll.offer.targetId)}</button></div>}
         {dm && roll.targetId && roll.applied === false && <small className="pending-note">รอยืนยันในคิว “รอการตัดสิน”</small>}
-      </li>)}</ol>
+      </HistoryRow>)}</ol>
       {!historyEnded && history.length >= 40 && <button onClick={async () => {
         try {
           const page = await api<Roll[]>(base + '/rolls?before=' + history[0].id)
@@ -844,7 +847,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     <ImageScaleHost />
     <MusicPlayer room={room} />
     <XpAward room={room} scene={scene} send={commandHere} />
-    {sending && <div className="send-status" aria-live="polite">กำลังส่ง…{sending > 1 ? ` (${sending})` : ''}</div>}
+    {sending > 0 && <div className="send-status" aria-live="polite">กำลังส่ง…{sending > 1 ? ` (${sending})` : ''}</div>}
     {(error || notice) && <div className="toast" role={error ? 'alert' : 'status'}>{error || notice}<button aria-label="ปิดข้อความ" onClick={clearMessages}>×</button></div>}
     {manageOpen && dm && <ManageScreen room={room} send={send} close={() => setManageOpen(false)}
       openSheet={target => { setManageOpen(false); showActor(target.id) }}
@@ -902,7 +905,9 @@ export function Table({ account, changeAccount }: AccountProps) {
       openEditor={(initial, report) => { setWizard(false); setSheet({ initial: initial ?? blankSheet(), report }) }} />}
     {sheet && <SheetEditor initial={sheet.initial} editInventory={!sheet.actor} report={sheet.report} copy={sheet.template ? () => { saveToLibrary(sheet.template!.sheet); setSheet(undefined) } : undefined}
       cancel={() => setSheet(undefined)} save={value => void send({
-      type: sheet.asTemplate ? 'template' : 'sheet', actorId: sheet.actor?.id, templateId: sheet.template?.id, kind: value.kind, sheet: value
+      type: sheet.asTemplate ? 'template' : 'sheet', actorId: sheet.actor?.id, templateId: sheet.template?.id, kind: value.kind, sheet: value,
+      // 0.32.1 r5: the creature as the editor opened, so fields left alone follow the server, not the screen then.
+      base: sheet.actor
     }).then(ok => { if (ok) { setSheet(undefined); openPanel('sheets') } })} />}
   </main>
 }

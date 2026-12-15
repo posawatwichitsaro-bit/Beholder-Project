@@ -9,6 +9,22 @@ import { api, json as post } from '../../lib/api.ts'
 import { BeholderEyeIcon, Button, GrimoireIcon } from '../../ui/index.ts'
 import { joinPathFromLink, playedAgo } from './links.ts'
 
+// A hand-drawn compass for the cover, independent of the game map and token art.
+function GuildCompass() {
+  return <svg className="guild-compass" viewBox="-110 -110 220 220" aria-hidden="true" fill="none" stroke="currentColor">
+    <circle r="98" /><circle r="92" strokeWidth="3" strokeDasharray="1 5.02" /><circle r="84" />
+    <circle r="60" strokeDasharray="2 4" /><circle r="36" />
+    {Array.from({ length: 8 }, (_, i) => {
+      const tip = i % 2 ? 69 : 104
+      return <g key={i} transform={'rotate(' + 45 * i + ')'}>
+        <path d={`M-12 -23 L0 -${tip} L12 -23 L0 -9Z`} />
+        <path d={`M0 -9 L0 -${tip} L12 -23Z`} fill="currentColor" />
+      </g>
+    })}
+    <circle r="7" fill="currentColor" />
+  </svg>
+}
+
 export type AccountProps = { account: Account | null; changeAccount: (account: Account | null) => void }
 
 type Filter = 'all' | 'dm' | 'player'
@@ -108,6 +124,7 @@ export function Entry({ invite, roomId, dmLink, enter, initialError, account, ch
     <div className="lobby-body">
       <section className="lobby-shelf" aria-label={invite ? 'เข้าร่วมโต๊ะ' : account ? 'โต๊ะของฉัน' : 'เริ่มเล่น'}>
         {invite ? <form className="lobby-form lobby-join" onSubmit={submit}>
+          <GuildCompass />
           <p className="lobby-kicker">คุณได้รับคำเชิญ</p>
           <h1>เข้าร่วมโต๊ะ</h1>
           <p className="lobby-role-note">{dmLink ? 'ลิงก์นี้เชิญคุณเป็น DM ร่วม · ใช้ได้ครั้งเดียว' : 'คุณจะเข้าร่วมในฐานะผู้เล่น'}</p>
@@ -117,6 +134,7 @@ export function Entry({ invite, roomId, dmLink, enter, initialError, account, ch
           <Button type="submit" variant="primary" size="lg" className="primary" pending={waiting}>{waiting ? 'กำลังเชื่อมต่อ…' : 'เข้าร่วม'}</Button>
         </form> : account ? <>
           <div className="lobby-heading">
+            <GuildCompass />
             <p className="lobby-kicker">ค่ำคืนนี้จะเปิดเรื่องไหนดี</p>
             <h1>ชั้นหนังสือของฉัน</h1>
           </div>
@@ -137,6 +155,7 @@ export function Entry({ invite, roomId, dmLink, enter, initialError, account, ch
           {!tables && <p className="lobby-empty">กำลังหยิบหนังสือลงจากชั้น…</p>}
         </> : <>
           <div className="lobby-heading">
+            <GuildCompass />
             <p className="lobby-kicker">a tabletop grimoire</p>
             <h1>ยินดีต้อนรับ นักผจญภัย</h1>
             <p className="lobby-lead">เปิดโต๊ะให้เพื่อนเข้าร่วมด้วยลิงก์ หรือเข้าสู่ระบบเพื่อเก็บโต๊ะ ชีต และคลังไว้ใช้ได้ทุกเครื่อง</p>

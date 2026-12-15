@@ -1,174 +1,173 @@
 import {
-  ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshStandardMaterial,
-  PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, SRGBColorSpace, Scene, ShadowMaterial, Timer, Vector3, WebGLRenderer
+  InstancedMesh, Object3D, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer
 } from 'three'
 import type { Die } from './plan.ts'
-import { faceLabel } from './plan.ts'
-import { landing, shapeOf } from './shapes.ts'
+import { pose, throwPlan } from './motion.ts'
+import { bevel, resin } from './resin.ts'
+import { wood } from './wood.ts'
+import { playDiceSound } from '../sound.ts'
 
-/**
- * The 3D dice tray (three.js r187, WebGLRenderer). One renderer for the whole
- * page, created the first time dice are shown; its canvas moves into whichever
- * reveal is playing. The loop runs only while dice tumble, then stops on the
- * last frame. Dice land on the faces the server rolled.
- *
- * 0.23: no backdrop. The canvas is transparent and only the dice's shadows
- * fall on an invisible table, so the dice look thrown onto the map itself:
- * they fly up from the dice bar, bounce a few times and settle.
- */
 export type Outcome = 'critical' | 'fumble' | 'normal'
-export const rollMs = 1300
-/** The invisible table the dice rest on (their shadows fall here). */
-const tableZ = -.8
 
-let renderer: WebGLRenderer | undefined
 const scene = new Scene()
-const camera = new PerspectiveCamera(30, 2, .1, 100)
-const timer = new Timer()
-let dice: { group: Group; from: Vector3; to: Vector3; start: Quaternion; end: Quaternion; axis: Vector3; delay: number }[] = []
-let elapsed = 0
-let done: (() => void) | undefined
+const camera = new OrthographicCamera(-1, 1, 1, -1, .1, 120)
+camera.position.set(0, -9, 48)
+camera.lookAt(0, 0, .75)
+let renderer: WebGLRenderer | undefined
+let finish: (() => void) | undefined
+let frameId = 0
+let generation = 0
+
+// Two soft lobes on the map: tight contact occlusion and a wider cast shadow.
+// The footprint grows and fades in flight, without a shadow-map render pass.
+const plane = new PlaneGeometry(1, 1)
+const shadow = new ShaderMaterial({
+  transparent: true, depthWrite: false,
+  vertexShader: `
+    varying vec2 coord;
+    varying float opacity;
+    void main() {
+      coord = position.xy*2.;
+      opacity = instanceMatrix[2][2];
+      gl_Position = projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+    }`,
+  fragmentShader: `
+    varying vec2 coord;
+    varying float opacity;
+    void main() {
+      vec2 contact = coord+vec2(.13,-.15);
+      float ao = exp(-7.*dot(contact,contact));
+      float lobe = max(0.,1.-dot(coord,coord));
+      gl_FragColor = vec4(.04,.018,.012,opacity*(.55*ao+.43*lobe*lobe));
+    }`
+})
 
 function setup() {
-  renderer = new WebGLRenderer({ antialias: true, alpha: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
-  renderer.toneMapping = ACESFilmicToneMapping
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFSoftShadowMap
-  renderer.domElement.className = 'dice-tray-3d'
-  renderer.domElement.setAttribute('aria-hidden', 'true')
-  scene.add(new HemisphereLight(0xfff2dc, 0x3a2418, 1.4))
-  const key = new DirectionalLight(0xffffff, 2.6)
-  key.position.set(-4, 5, 8)
-  key.castShadow = true
-  key.shadow.mapSize.set(1024, 1024)
-  Object.assign(key.shadow.camera, { left: -14, right: 14, top: 10, bottom: -10, near: 1, far: 30 })
-  key.shadow.camera.updateProjectionMatrix()
-  key.shadow.radius = 4
-  scene.add(key)
-  const table = new Mesh(new PlaneGeometry(80, 40), new ShadowMaterial({ opacity: .42 }))
-  table.position.z = tableZ
-  table.receiveShadow = true
-  scene.add(table)
-  camera.position.set(0, -1.2, 10)
-  camera.lookAt(0, 0, 0)
-  timer.connect(document)
-  Object.assign(window, { beholderDice: { renderer, scene } })
-  return renderer
+  const view = new WebGLRenderer({ antialias: true, alpha: true })
+  view.domElement.className = 'dice-tray-3d'
+  view.domElement.setAttribute('aria-hidden', 'true')
+  Object.assign(window, { beholderDice: { renderer: view, scene } })
+  return view
 }
 
-const bodies = new Map<string, MeshStandardMaterial>()
-function body(outcome: Outcome) {
-  let material = bodies.get(outcome)
-  if (!material) {
-    const color = outcome === 'critical' ? '#e8c25a' : outcome === 'fumble' ? '#b8503e' : '#ece0c4'
-    material = new MeshStandardMaterial({ color: new Color(color), roughness: .45, metalness: outcome === 'critical' ? .35 : .05,
-      emissive: new Color(outcome === 'critical' ? '#6a4a10' : '#000000'), flatShading: true })
-    bodies.set(outcome, material)
-  }
-  return material
+/** Keep immutable geometry and the atlas. Release per-throw instance buffers. */
+function clear() {
+  for (const mesh of scene.children) if (mesh instanceof InstancedMesh) mesh.dispose()
+  scene.clear()
 }
 
-const labels = new Map<string, MeshStandardMaterial>()
-function label(text: string) {
-  let material = labels.get(text)
-  if (!material) {
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 128
-    const ctx = canvas.getContext('2d')!
-    ctx.fillStyle = '#2a1a10'
-    ctx.font = '700 ' + (text.length > 2 ? 52 : text.length > 1 ? 64 : 76) + 'px "Cormorant Garamond", Georgia, serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(text, 64, 70)
-    // 6 and 9 get a bar under them so they can't be read upside down.
-    if (text === '6' || text === '9') ctx.fillRect(44, 104, 40, 6)
-    const texture = new CanvasTexture(canvas)
-    texture.colorSpace = SRGBColorSpace
-    material = new MeshStandardMaterial({ map: texture, transparent: true, roughness: .6, depthWrite: false })
-    labels.set(text, material)
-  }
-  return material
-}
-const labelSize: Record<number, number> = { 4: .95, 6: 1.05, 8: .9, 10: .85, 12: .85, 20: .78 }
-const planes = new Map<number, PlaneGeometry>()
-
-function build(die: Die, outcome: Outcome) {
-  const shape = shapeOf(die.sides)
-  const group = new Group()
-  const solid = new Mesh(shape.geometry, body(outcome))
-  solid.castShadow = true
-  group.add(solid)
-  let plane = planes.get(die.sides)
-  if (!plane) planes.set(die.sides, plane = new PlaneGeometry(labelSize[die.sides], labelSize[die.sides]))
-  shape.faces.forEach((face, index) => {
-    const mesh = new Mesh(plane, label(faceLabel(die.sides, index + 1, die.percentile)))
-    mesh.quaternion.copy(landing(face).invert())
-    mesh.position.copy(face.center).addScaledVector(face.normal, .012)
-    group.add(mesh)
-  })
-  return group
+/** The dice get the width between the tool rail and the panels, centred like the total above them. */
+function measure(host: HTMLElement, count: number) {
+  const phone = window.innerWidth <= 760
+  const full = Math.min(count < 3 ? 272 : 316, Math.max(150, window.innerHeight * .4))
+  // In a fight the dice rest above the Action Bar (dice.css) and the total stays under the turn pieces (0.32.1).
+  // Where that leaves less room the whole throw is drawn smaller; its motion is the same.
+  const table = host.closest('.table')
+  const turn = [...table?.querySelectorAll('.initiative-bar, .turn-banner') ?? []]
+    .map(element => element.getBoundingClientRect().bottom).filter(bottom => bottom < window.innerHeight / 2)
+  // Hung from the turn pieces (the DM's combat panel on a phone, dice.css), the throw may reach down to the screen's edge.
+  const fromTop = host.parentElement && getComputedStyle(host.parentElement).getPropertyValue('--dice-anchor').trim() === 'top'
+  const room = fromTop ? window.innerHeight - 16 - host.getBoundingClientRect().top
+    : host.getBoundingClientRect().bottom - host.offsetTop - 8 - Math.max(0, ...turn)
+  const height = turn.length || fromTop ? Math.min(full, Math.max(160, room)) : full
+  if (phone) return { width: Math.max(1, window.innerWidth - 24), height, inset: 56 }
+  const box = host.getBoundingClientRect()
+  const centre = (box.left + box.right) / 2
+  const dock = table?.querySelector(':scope > .hud-dock:not([hidden])')?.getBoundingClientRect()
+  const right = dock?.width ? dock.left - 12 : window.innerWidth - 118
+  return { width: Math.max(360, Math.min(1120, 2 * Math.min(centre - 78, right - centre)) * height / full), height }
 }
 
-const ease = (t: number) => 1 - Math.pow(1 - t, 3)
-const smooth = (t: number) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t)
-
-function frame() {
-  timer.update()
-  elapsed += Math.min(Math.max(timer.getDelta(), 0), .1) * 1000
-  for (const die of dice) {
-    const t = Math.max(0, Math.min(1, (elapsed - die.delay) / (rollMs - die.delay)))
-    // Thrown up from the dice bar: three bounces that shrink, tumbling; settle onto the rolled face over the last half.
-    die.group.position.lerpVectors(die.from, die.to, ease(t))
-    die.group.position.z = Math.abs(Math.sin(t * Math.PI * 3)) * Math.pow(1 - t, 2) * 2.6
-    const spin = new Quaternion().setFromAxisAngle(die.axis, 16 * ease(t)).multiply(die.start)
-    die.group.quaternion.slerpQuaternions(spin, die.end, smooth((t - .45) / .55))
-  }
-  renderer!.render(scene, camera)
-  if (elapsed >= rollMs) {
-    renderer!.setAnimationLoop(null)
-    done?.()
-    done = undefined
-  }
-}
-
-/** Show `list` tumbling in `host` (sized by CSS) and resolve when they have landed. */
-export function playDice(host: HTMLElement, list: Die[], outcome: Outcome) {
-  const view = renderer ?? setup()
+/** `deadline` is the moment an attack needs its dice at rest. Other throws take their natural time. */
+export async function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound = false, deadline?: number) {
+  const cold = !renderer
+  const view = renderer ??= setup()
+  stopDice()
+  const id = generation
+  const tray = measure(host, list.length)
+  const { width, height } = tray
+  // Flight reaches above the resting area, over the space kept for the total.
+  const headroom = Math.min(96, host.offsetTop)
+  host.style.width = width + 'px'
+  host.style.height = height + 'px'
   host.appendChild(view.domElement)
-  const width = Math.max(1, host.clientWidth)
-  const height = Math.max(1, host.clientHeight)
-  view.setSize(width, height, false)
-  camera.aspect = width / height
-  // Pull the camera back far enough for every die to fit across the tray.
-  const span = list.length * 2.5
-  camera.position.z = Math.max(7, span / (2 * Math.tan(15 * Math.PI / 180) * camera.aspect) + 1.5)
+  Object.assign(view.domElement.style, { top: -headroom + 'px', height: height + headroom + 'px' })
+  view.setPixelRatio(Math.min(window.devicePixelRatio || 1, list.length > 24 ? 1 : 2))
+  view.setSize(width, height + headroom, false)
+  const left = () => Math.max(.65, (deadline! - performance.now()) / 1000)
+  const { paths, impacts, half, duration } = throwPlan(list, tray, deadline === undefined ? undefined : left())
+  const aspect = width / height
+  Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half * (1 + 2 * headroom / height), bottom: -half })
   camera.updateProjectionMatrix()
-  for (const old of dice) scene.remove(old.group)
-  dice = list.map((die, index) => {
-    const group = build(die, outcome)
-    scene.add(group)
-    const x = (index - (list.length - 1) / 2) * 2.5
-    const face = shapeOf(die.sides).faces[die.value - 1]
-    return {
-      group, from: new Vector3(x * .4 + (Math.random() - .5) * 2, -7, 0), to: new Vector3(x, (Math.random() - .5) * .6, 0),
-      start: new Quaternion().random(), end: landing(face, (Math.random() - .5) * .5),
-      axis: new Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize(), delay: index * 60
+
+  const groups = new Map<ReturnType<typeof bevel>, InstancedMesh>()
+  const dice = list.map(die => {
+    const geometry = bevel(die)
+    let mesh = groups.get(geometry)
+    if (!mesh) {
+      mesh = new InstancedMesh(geometry, resin(outcome), list.length)
+      mesh.frustumCulled = false
+      mesh.count = 0
+      groups.set(geometry, mesh)
+      scene.add(mesh)
     }
+    return { mesh, index: mesh.count++ }
   })
-  elapsed = 0
-  timer.reset()
-  done?.()
+  const shadows = new InstancedMesh(plane, shadow, list.length)
+  shadows.frustumCulled = false
+  scene.add(shadows)
+  const die = new Object3D(), footprint = new Object3D()
+
+  function draw(time: number) {
+    paths.forEach((path, i) => {
+      const { mesh, index } = dice[i]
+      const z = pose(path, time, die.position, die.quaternion)
+      // Read height from above: the die grows and lifts off its shadow.
+      // Both cues vanish on the wood, so the settled faces stay undistorted.
+      die.scale.setScalar(1 + .1 * z)
+      footprint.position.set(die.position.x + .21 + z * .34, die.position.y - .24 - z * .3, 0)
+      die.position.y += .6 * z
+      die.updateMatrix()
+      mesh.setMatrixAt(index, die.matrix)
+      const size = 3.24 + z * .72
+      footprint.scale.set(size, size, 1 / (1 + 2.5 * z))
+      footprint.updateMatrix()
+      shadows.setMatrixAt(i, footprint.matrix)
+    })
+    shadows.instanceMatrix.needsUpdate = true
+    for (const group of groups.values()) group.instanceMatrix.needsUpdate = true
+    view.render(scene, camera)
+  }
+
+  // Let the driver link the initial shader programs off the drawing path.
+  if (cold) {
+    await view.compileAsync(scene, camera)
+    if (id !== generation) return
+  }
+  draw(0)
+  // Board strike and HP clocks are independent. Compress the playback and
+  // the matching impact times when an attack has a shorter visual budget.
+  const budget = deadline === undefined ? duration : left()
+  const speed = Math.max(1, duration / budget)
+  if (sound) playDiceSound(rate => wood(impacts.map(hit => ({ ...hit, time: hit.time / speed })), rate))
+  const start = performance.now()
   return new Promise<void>(resolve => {
-    done = resolve
-    view.setAnimationLoop(frame)
+    finish = resolve
+    function frame(now: number) {
+      const time = Math.max(0, (now - start) * speed / 1000)
+      draw(time)
+      if (time < duration) frameId = requestAnimationFrame(frame)
+      else { finish = undefined; resolve() }
+    }
+    frameId = requestAnimationFrame(frame)
   })
 }
 
-/** Stop tumbling (the reveal closed early) and take the canvas back out of the page. */
 export function stopDice() {
-  renderer?.setAnimationLoop(null)
+  generation++
+  cancelAnimationFrame(frameId)
   renderer?.domElement.remove()
-  done?.()
-  done = undefined
+  clear()
+  finish?.()
+  finish = undefined
 }

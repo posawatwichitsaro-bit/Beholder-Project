@@ -81,10 +81,10 @@
 /* Controls on the sheet page */
 .sheet-view label { color: var(--bh-ink-muted); font-size: var(--bh-text-xs); }
 .sheet-view input, .sheet-view select { background: #f8efdc; border-color: var(--bh-parchment-line); color: var(--bh-ink); }
-.table .sheet-view button:not(.sheet-icon):not(.sheet-ability-check):not(.sheet-ability-save):not([role=tab]):not(.primary):not(.slot-pip) {
+.table .sheet-view button:where(:not(.sheet-icon,.sheet-ability-check,.sheet-ability-save,[role=tab],.primary,.slot-pip,.item-catalog *)) {
   background: transparent; border-color: var(--bh-parchment-line); color: var(--bh-ink);
 }
-.table .sheet-view button:not(.sheet-icon):not(.sheet-ability-check):not(.sheet-ability-save):not([role=tab]):not(.primary):not(.slot-pip):hover:not(:disabled) {
+.table .sheet-view button:where(:not(.sheet-icon,.sheet-ability-check,.sheet-ability-save,[role=tab],.primary,.slot-pip,.item-catalog *)):hover:not(:disabled) {
   background: var(--bh-ink); color: var(--bh-text-strong); border-color: var(--bh-ink);
 }
 .table .sheet-view .sheet-segment button[aria-pressed=true] { background: var(--bh-ink); color: var(--bh-text-strong); }
@@ -144,8 +144,8 @@
 .table .dialog label { color: var(--bh-ink-muted); }
 .table .dialog input, .table .dialog select, .table .dialog textarea { background: #f8efdc; border-color: var(--bh-parchment-line); color: var(--bh-ink); }
 .table .dialog input[readonly] { background: var(--bh-parchment-3); color: var(--bh-ink-muted); }
-.table .dialog button:not(.primary):not(.danger) { background: transparent; border-color: var(--bh-parchment-line); color: var(--bh-ink); }
-.table .dialog button:not(.primary):not(.danger):hover:not(:disabled) { background: var(--bh-ink); border-color: var(--bh-ink); color: var(--bh-text-strong); }
+.table .dialog button:where(:not(.primary,.danger,.item-catalog *)) { background: transparent; border-color: var(--bh-parchment-line); color: var(--bh-ink); }
+.table .dialog button:where(:not(.primary,.danger,.item-catalog *)):hover:not(:disabled) { background: var(--bh-ink); border-color: var(--bh-ink); color: var(--bh-text-strong); }
 .table .dialog .primary { background: var(--bh-crimson); border-color: var(--bh-crimson); color: var(--bh-crimson-ink); }
 .table .dialog .danger { background: transparent; border-color: #c46a5a; color: #8c1e18; }
 .table .dialog small, .table .dialog .muted { color: var(--bh-ink-muted); }

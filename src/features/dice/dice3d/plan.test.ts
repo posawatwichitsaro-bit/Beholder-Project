@@ -10,8 +10,12 @@ test('a roll becomes the dice it was rolled with, in formula order', () => {
   assert.deepEqual(diceFor({ formula: '1d100', faces: [100] })?.map(die => die.label), ['00', '0'])
 })
 
-test('too many dice, no faces or an unknown die shows no 3D dice', () => {
-  assert.equal(diceFor({ formula: '8d6', faces: [1, 2, 3, 4, 5, 6, 1, 2] }), undefined)
+test('large pools and critical damage are supported while no faces or an unknown die shows no 3D dice', () => {
+  assert.equal(diceFor({ formula: '8d6', faces: [1, 2, 3, 4, 5, 6, 1, 2] })?.length, 8)
+  assert.equal(diceFor({ formula: '100d100', faces: Array(100).fill(100) })?.length, 200)
+  assert.equal(diceFor({ formula: '2d6', faces: [1, 2, 3, 4] })?.length, 4)
+  assert.deepEqual(diceFor({ formula: '1d20+3+1d6(4)', faces: [17, 5] })?.map(d => d.sides), [20, 20])
+  assert.equal(diceFor({ formula: 'd8', faces: [9] }), undefined)
   assert.equal(diceFor({ formula: 'DEX Save DC', faces: [] }), undefined)
   assert.equal(diceFor({ formula: '1d7', faces: [3] }), undefined)
   assert.equal(diceFor({ formula: '2d6', faces: [3] }), undefined, 'faces must match the dice')

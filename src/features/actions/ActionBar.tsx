@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useHudHeight } from '../../ui/useHudHeight.ts'
 import type { CSSProperties } from 'react'
-import { ChevronDown, ChevronUp, Pencil, Plus, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Footprints, Pencil, Plus, X } from 'lucide-react'
 import type { Actor, Scene } from '../../../shared/model.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { rollMenuProps } from '../../ui/RollMenu.tsx'
@@ -10,6 +11,7 @@ import type { BarAction } from './types.ts'
 import { CustomActionForm } from './CustomActionForm.tsx'
 import { ActionOptions, asksOptions } from './ActionOptions.tsx'
 import { readPref, writePref } from './prefs.ts'
+import { ActionIcon } from '../../ui/ActionIcon.tsx'
 import { costMarks } from './costMarks.ts'
 import { econGlyph, econText } from '../combat/economyText.ts'
 
@@ -52,19 +54,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   const [collapsed, setCollapsed] = useState(() => readPref('collapsed', phone))
   const [picking, setPicking] = useState<{ def: BarAction; mode?: RollMode }>()
   const [editing, setEditing] = useState<CustomAction | 'new'>()
-  // 0.31 QA: tell the table how tall the bar stands, so the result card floats above it, never over its buttons.
-  const section = useRef<HTMLElement>(null)
-  useLayoutEffect(() => {
-    const element = section.current
-    const table = element?.closest<HTMLElement>('.table')
-    // 0.32 QA: on phones too — the pending-save card stands above the sheet instead of over its buttons.
-    if (!element || !table) return
-    const measure = () => table.style.setProperty('--ab-height', element.offsetHeight + 'px')
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => { observer.disconnect(); table.style.removeProperty('--ab-height') }
-  }, [phone])
+  const section = useHudHeight<HTMLElement>('--ab-height', true, collapsed ? 'collapsed' : picking?.def.id)
   const toggle = () => setCollapsed(value => { writePref('collapsed', !value); return !value })
   const { header } = model
   const customs = actor.customActions ?? []
@@ -89,7 +79,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
       <span className="ab-res" data-spent={header.reaction.used || undefined} title="คืนเมื่อเริ่มเทิร์นของตัวเอง">
         <i aria-hidden="true">{econGlyph.reaction}</i> {econText.reaction(Boolean(header.reaction.used))}</span>
       {header.movement && <span className="ab-res" data-over={header.movement.left < 0 || undefined} title="ระยะเดินที่เหลือในเทิร์นนี้">
-        <i aria-hidden="true">{econGlyph.move}</i> {econText.move(header.movement.left, header.movement.speed)}</span>}
+        <Footprints className="bh-movement" size={14} aria-hidden="true" /> {econText.move(header.movement.left, header.movement.speed)}</span>}
       {header.disengaged && <span className="ab-res" title="ใช้ Disengage แล้วในเทิร์นนี้">Disengage</span>}
     </>}
     {!header.inCombat && <span className="ab-res ab-free" title="นอกการต่อสู้ไม่นับต้นทุน">นอกการต่อสู้ · ไม่นับต้นทุน</span>}
@@ -116,6 +106,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
         aria-label={def.name} aria-description={warn ? reasons : def.label} title={title}
         {...(rolls(def) ? rollMenuProps(mode => press(def, mode), { title: def.name }) : {})}
         onClick={() => press(def)}>
+        <ActionIcon id={def.id} source={def.source} />
         <span className="ab-cost" aria-hidden="true">{def.cost.length ? def.cost.map(cost => costMarks[cost].glyph).join('') : '○'}</span>
         <span className="ab-name">{warn && <span aria-hidden="true">⚠ </span>}
           {spell && <span className="ab-level" title={spell.level ? 'เวทระดับ ' + spell.level : 'Cantrip'}>{spell.level || 'C'}</span>}

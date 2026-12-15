@@ -3,6 +3,7 @@ import type { DamageKind, Roll, Snapshot } from '../../../shared/model.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
 import { DamageTypeSelect } from './CombatEffects.tsx'
+import { useWaiting } from '../dice/dice3d/waiting.ts'
 
 function QueueItem({ roll, name, send, sceneId }: { roll: Roll; name: string; send: Send; sceneId?: string }) {
   const [amount, setAmount] = useState(String(Math.max(0, roll.total)))
@@ -48,6 +49,9 @@ function QueueItem({ roll, name, send, sceneId }: { roll: Roll; name: string; se
  * there is no panel to open; the auto-damage switch lives in its header.
  */
 export function DamageQueue({ room, send }: { room: Snapshot; send: Send }) {
+  // 0.32.1: a result shows its numbers once its dice have settled on the DM's screen. Until then it holds its place
+  // as "กำลังทอย…", so the count here and the combat panel's "ยังมีผลรอจัดการ" agree (retest: 0 here, yet the prompt).
+  const waiting = useWaiting(state => state.ids)
   const queue = room.combatQueue ?? []
   const movable = useMovable('damage-queue')
   if (room.me.role !== 'dm' || !queue.length) return null
@@ -60,7 +64,9 @@ export function DamageQueue({ room, send }: { room: Snapshot; send: Send }) {
         onChange={event => void send({ type: 'settings', settings: { autoDamage: event.target.checked } })} />หักอัตโนมัติเมื่อโดน</label>
     </header>
     <div className="damage-queue-list">
-      {queue.map(roll => <QueueItem key={roll.id} roll={roll} name={name(roll.targetId ?? roll.cast?.targetId)} send={send} sceneId={roll.sceneId ?? room.activeSceneId} />)}
+      {queue.map(roll => waiting.has(roll.id)
+        ? <article key={roll.id} className="queue-item queue-rolling"><p className="queue-line"><b>{name(roll.targetId ?? roll.cast?.targetId)}</b> กำลังทอย…<small>{roll.label}</small></p></article>
+        : <QueueItem key={roll.id} roll={roll} name={name(roll.targetId ?? roll.cast?.targetId)} send={send} sceneId={roll.sceneId ?? room.activeSceneId} />)}
     </div>
   </section>
 }
