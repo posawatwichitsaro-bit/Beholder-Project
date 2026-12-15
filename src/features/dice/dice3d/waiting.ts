@@ -4,7 +4,9 @@ import type { LogEntry, Roll } from '../../../../shared/model.ts'
 /**
  * Rolls whose dice (3D or the flat die) are still travelling or queued on this screen. Everything that tells a
  * result keeps quiet about exactly these: the small label by the board (RollFeed), the dice history, the Adventure Log,
- * the Action Bar's result card, the DM's queue and latest results, and the rider offers after a hit.
+ * the Action Bar's result card, the DM's latest results, and the rider offers after a hit. The DM's queue keeps
+ * such a result's place as "กำลังทอย…" with no numbers. Damage already taken off waits for its own dice and for
+ * the HP drop on the board, whichever is later (DiceReveal).
  * A roll nobody holds shows at once: reduced motion, a failed load and a skipped reveal need no special case.
  */
 export const useWaiting = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set() }))

@@ -44,6 +44,13 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const counter = useRef(0)
   const [current, setCurrent] = useState<Reveal>()
   const next = () => { setCurrent(queue.current.shift()); setQueued(queue.current.length > 0) }
+  // A roll is out once its dice here are done (or skipped); damage already taken off also waits for its HP drop.
+  const pacing = useRef(new Set<string>())
+  const landed = useRef(new Set<string>())
+  const land = (id: string) => {
+    landed.current.add(id)
+    if (!pacing.current.has(id)) release([id])
+  }
 
   // Before the paint, so an open history never shows a new total for a frame.
   useLayoutEffect(() => {
@@ -58,15 +65,21 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     queue.current = waiting
     // 0.32.1: every roll whose dice move on this screen waits for them, 3D or flat (Codex QA: results showed mid-roll).
     if (animate) hold(waiting.map(({ roll }) => roll.id))
-    release(skipped.map(({ roll }) => roll.id))
+    for (const { roll } of skipped) land(roll.id)
     if (current) setQueued(true)
     else next()
   }, [rolls])
-  // Damage comes out with the HP drop on the board, wherever its dice are by then. That counts from
-  // when the hit was applied: on arrival, or later when the DM confirms it.
+  // Damage already taken off comes out with the HP drop on the board (counted from when the hit was applied:
+  // on arrival, or later when the DM confirms it), and never before its own dice here are done
+  // (0.32.1 retest: the HP line showed while the damage dice had not even started).
   useLayoutEffect(() => {
-    const hits = rolls.filter(roll => landsWithHp(roll) && useWaiting.getState().ids.has(roll.id)).map(roll => roll.id)
-    if (hits.length) setTimeout(() => release(hits), currentPace().damage)
+    const hits = rolls.filter(roll => landsWithHp(roll) && useWaiting.getState().ids.has(roll.id) && !pacing.current.has(roll.id)).map(roll => roll.id)
+    if (!hits.length) return
+    for (const id of hits) pacing.current.add(id)
+    setTimeout(() => {
+      for (const id of hits) pacing.current.delete(id)
+      release(hits.filter(id => landed.current.has(id)))
+    }, currentPace().damage)
   }, [rolls])
   useEffect(() => () => release([...seen.current ?? []]), [])
 
@@ -75,12 +88,12 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const attack = Boolean(current && inAttack(current.roll))
   const rolling = Boolean(list) && settled !== current?.key
   // The result is out with the total: when the 3D dice rest, or when the flat die has landed.
-  useEffect(() => { if (current && list && !rolling && !landsWithHp(current.roll)) release([current.roll.id]) }, [current, rolling])
+  useEffect(() => { if (current && list && !rolling) land(current.roll.id) }, [current, rolling])
   useEffect(() => {
-    if (!current || list || landsWithHp(current.roll)) return
+    if (!current || list) return
     const id = current.roll.id
-    const timer = setTimeout(() => release([id]), flatLanding)
-    return () => { clearTimeout(timer); release([id]) }
+    const timer = setTimeout(() => land(id), flatLanding)
+    return () => { clearTimeout(timer); land(id) }
   }, [current?.key, Boolean(list)])
   const celebrate = Boolean(current && current.outcome !== 'normal')
   // The flat die runs on its CSS clock. An attack keeps one fixed clock from the start,
