@@ -121,3 +121,49 @@ test('an empty PUBLIC_ORIGIN still accepts same-origin browser requests', { time
   assert.equal((await register(base)).status, 201)
   assert.equal((await register('http://evil.example')).status, 403)
 })
+
+test('PUBLIC_ORIGIN accepts a comma-separated list of public addresses for API and WebSocket', { timeout: 30000 }, async t => {
+  const previous = process.env.PUBLIC_ORIGIN
+  const domain = 'https://table.example.com', tailnet = 'https://beholder.tailnet.ts.net'
+  process.env.PUBLIC_ORIGIN = domain + ', ' + tailnet
+  const db = new PGlite()
+  const database = {
+    query: db.query.bind(db),
+    transaction: <T>(work: (query: typeof db.query) => Promise<T>) => db.transaction(transaction => work(transaction.query.bind(transaction)))
+  }
+  const assets = await mkdtemp(join(tmpdir(), 'beholder-origins-'))
+  await migrate(database)
+  const server = await createApp(database, assets)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    if (previous === undefined) delete process.env.PUBLIC_ORIGIN
+    else process.env.PUBLIC_ORIGIN = previous
+    await new Promise<void>(done => server.close(() => done()))
+    await db.close()
+    await rm(assets, { recursive: true, force: true })
+  })
+  const address = server.address()
+  assert(address && typeof address === 'object')
+  const base = 'http://127.0.0.1:' + address.port
+  const create = (origin: string) => fetch(base + '/api/rooms', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ name: 'Origins', member: 'DM' })
+  })
+  const first = await create(domain)
+  assert.equal(first.status, 201)
+  assert.match(first.headers.get('set-cookie') ?? '', /Secure/)
+  assert.equal((await create(tailnet)).status, 201)
+  assert.equal((await create(base)).status, 403)
+  assert.equal((await create('https://evil.example')).status, 403)
+  const room = await first.json()
+  const cookie = first.headers.get('set-cookie')!.split(';')[0]
+  const open = (origin: string) => new Promise<number | 'open'>(done => {
+    const socket = new WebSocket(base.replace(/^http/, 'ws') + '/api/rooms/' + room.id + '/socket', { headers: { Cookie: cookie, Origin: origin } })
+    socket.on('message', () => { socket.terminate(); done('open') })
+    socket.on('error', () => done(0))
+    socket.on('close', code => done(code))
+  })
+  assert.equal(await open(tailnet), 'open')
+  assert.equal(await open(domain), 'open')
+  assert.notEqual(await open('https://evil.example'), 'open')
+})

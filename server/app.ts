@@ -126,12 +126,16 @@ export async function createApp(database: Database, assetDirectory: string, dist
     }
   }
   // Compose passes an empty string when BEHOLDER_PUBLIC_ORIGIN is unset; treat it as unset.
-  const publicOrigin = process.env.PUBLIC_ORIGIN || undefined
-  if (publicOrigin && (new URL(publicOrigin).origin !== publicOrigin || !publicOrigin.startsWith('https://'))) {
-    throw new Error('PUBLIC_ORIGIN must be an HTTPS origin without a trailing slash')
+  // A comma-separated list lets one table answer on several public addresses (e.g. its own domain and a Tailscale link).
+  const publicOrigins = (process.env.PUBLIC_ORIGIN ?? '').split(',').map(origin => origin.trim()).filter(Boolean)
+  for (const origin of publicOrigins) {
+    if (new URL(origin).origin !== origin || !origin.startsWith('https://')) {
+      throw new Error('PUBLIC_ORIGIN must be HTTPS origins without a trailing slash, separated by commas')
+    }
   }
+  const publicOrigin = publicOrigins[0]
   const sameOrigin = (origin: string | undefined, host: string | undefined, secure: boolean) =>
-    origin === undefined || origin === (publicOrigin ?? (host && (secure ? 'https://' : 'http://') + host))
+    origin === undefined || (publicOrigins.length ? publicOrigins.includes(origin) : origin === (host && (secure ? 'https://' : 'http://') + host))
   const allowAttempt = createAuthThrottle()
 
   app.use('/api', (req, res, next) => {
