@@ -19,7 +19,7 @@ import { playerView } from '../shared/vision.ts'
 import { maskedMap } from './mapMask.ts'
 import { createAuthThrottle } from './authThrottle.ts'
 import { accountRoutes } from './account.ts'
-import { accountCookie, activeProfile, profileSecret } from './profiles.ts'
+import { accountCookie, activeProfile, profileSecret, secureCookie } from './profiles.ts'
 import { adoptStoredFiles, encodeImage, fileRoutes, ownerKey, saveFile } from './files.ts'
 import { clientRoutes, sendLargeJson } from './static.ts'
 import type { FileKind } from '../shared/storage.ts'
@@ -43,7 +43,25 @@ function imageType(bytes: Buffer) {
     : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : ''
 }
 
+function parsePublicOrigins(raw = process.env.PUBLIC_ORIGIN) {
+  // Compose passes an empty string when BEHOLDER_PUBLIC_ORIGIN is unset; treat only unset or '' as local mode.
+  // A comma-separated list lets one table answer on several public addresses (e.g. its own domain and a Tailscale link).
+  if (raw === undefined || raw === '') return []
+  const origins = raw.split(',').map(origin => origin.trim()).filter(Boolean)
+  if (!origins.length) {
+    throw new Error('PUBLIC_ORIGIN must be HTTPS origins without a trailing slash, separated by commas')
+  }
+  for (const origin of origins) {
+    if (new URL(origin).origin !== origin || !origin.startsWith('https://')) {
+      throw new Error('PUBLIC_ORIGIN must be HTTPS origins without a trailing slash, separated by commas')
+    }
+  }
+  return origins
+}
+
 export async function createApp(database: Database, assetDirectory: string, dist = 'dist') {
+  const publicOrigins = parsePublicOrigins(process.env.PUBLIC_ORIGIN)
+  const hasPublicOrigin = publicOrigins.length > 0
   const assets = resolve(assetDirectory)
   await mkdir(assets, { recursive: true })
   await adoptStoredFiles(database, assets)
@@ -87,7 +105,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
     return secret
   }
   function setSeat(req: Request, res: Response, room: Room, secret: string) {
-    res.cookie(cookieName, secret, { httpOnly: true, sameSite: 'strict', secure: req.secure || process.env.SECURE_COOKIES === '1' || Boolean(process.env.PUBLIC_ORIGIN), path: '/api/rooms/' + room.id, maxAge: 90 * 86400000 })
+    res.cookie(cookieName, secret, { httpOnly: true, sameSite: 'strict', secure: secureCookie(req, hasPublicOrigin), path: '/api/rooms/' + room.id, maxAge: 90 * 86400000 })
   }
   function send(socket: WebSocket, room: Room, id: string) {
     if (socket.readyState !== WebSocket.OPEN) return
@@ -125,17 +143,8 @@ export async function createApp(database: Database, assetDirectory: string, dist
       if (seat.accountSecret === secret) socket.close(1008)
     }
   }
-  // Compose passes an empty string when BEHOLDER_PUBLIC_ORIGIN is unset; treat it as unset.
-  // A comma-separated list lets one table answer on several public addresses (e.g. its own domain and a Tailscale link).
-  const publicOrigins = (process.env.PUBLIC_ORIGIN ?? '').split(',').map(origin => origin.trim()).filter(Boolean)
-  for (const origin of publicOrigins) {
-    if (new URL(origin).origin !== origin || !origin.startsWith('https://')) {
-      throw new Error('PUBLIC_ORIGIN must be HTTPS origins without a trailing slash, separated by commas')
-    }
-  }
-  const publicOrigin = publicOrigins[0]
   const sameOrigin = (origin: string | undefined, host: string | undefined, secure: boolean) =>
-    origin === undefined || (publicOrigins.length ? publicOrigins.includes(origin) : origin === (host && (secure ? 'https://' : 'http://') + host))
+    origin === undefined || (hasPublicOrigin ? publicOrigins.includes(origin) : origin === (host && (secure ? 'https://' : 'http://') + host))
   const allowAttempt = createAuthThrottle()
 
   app.use('/api', (req, res, next) => {
@@ -147,8 +156,8 @@ export async function createApp(database: Database, assetDirectory: string, dist
     next()
   })
   app.use(express.json({ limit: '128kb' }))
-  app.use('/api/account', accountRoutes(database, renameMembers, closeAccountSockets, allowAttempt))
-  app.use('/api/library', libraryRoutes(database, allowAttempt))
+  app.use('/api/account', accountRoutes(database, renameMembers, closeAccountSockets, allowAttempt, hasPublicOrigin))
+  app.use('/api/library', libraryRoutes(database, allowAttempt, hasPublicOrigin))
   // 0.20: "พื้นที่ของฉัน" and the Token library. Re-compressing a room's picture swaps its id in that room.
   app.use('/api/files', fileRoutes(database, assets, async (roomId, from, to) => {
     const room = await database.transaction(async query => {
@@ -267,7 +276,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
       [hash(secret), member.profileId ?? '', payload]
     )
     if (!previous) res.cookie(clipboardCookie, secret, {
-      httpOnly: true, sameSite: 'strict', secure: req.secure || process.env.SECURE_COOKIES === '1' || Boolean(publicOrigin), path: '/api/rooms'
+      httpOnly: true, sameSite: 'strict', secure: secureCookie(req, hasPublicOrigin), path: '/api/rooms'
     })
     res.json({ copied: pieces.length, skipped })
   })

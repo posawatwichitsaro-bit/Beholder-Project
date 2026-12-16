@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { WebSocket } from 'ws'
 import { createApp } from './app.ts'
@@ -91,74 +91,115 @@ test('account auth upgrades legacy hashes, rotates credentials and enforces sess
   assert(Number(limited.headers.get('retry-after')) > 0)
 })
 
-test('an empty PUBLIC_ORIGIN still accepts same-origin browser requests', { timeout: 30000 }, async t => {
+async function startOriginApp(t: TestContext, origin: string | undefined) {
   const previous = process.env.PUBLIC_ORIGIN
-  process.env.PUBLIC_ORIGIN = ''
-  const db = new PGlite()
-  const database = {
-    query: db.query.bind(db),
-    transaction: <T>(work: (query: typeof db.query) => Promise<T>) => db.transaction(transaction => work(transaction.query.bind(transaction)))
-  }
-  const assets = await mkdtemp(join(tmpdir(), 'beholder-origin-'))
-  await migrate(database)
-  const server = await createApp(database, assets)
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(async () => {
-    if (previous === undefined) delete process.env.PUBLIC_ORIGIN
-    else process.env.PUBLIC_ORIGIN = previous
-    await new Promise<void>(done => server.close(() => done()))
-    await db.close()
-    await rm(assets, { recursive: true, force: true })
-  })
-  const address = server.address()
-  assert(address && typeof address === 'object')
-  const base = 'http://127.0.0.1:' + address.port
-  const register = (origin: string, password = 'new-pass') => fetch(base + '/api/account/session', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
-    body: JSON.stringify({ mode: 'register', email: randomUUID() + '@example.com', password, name: 'Origin' })
-  })
-  assert.equal((await register(base)).status, 201)
-  assert.equal((await register('http://evil.example')).status, 403)
-})
-
-test('PUBLIC_ORIGIN accepts a comma-separated list of public addresses for API and WebSocket', { timeout: 30000 }, async t => {
-  const previous = process.env.PUBLIC_ORIGIN
-  const domain = 'https://table.example.com', tailnet = 'https://beholder.tailnet.ts.net'
-  process.env.PUBLIC_ORIGIN = domain + ', ' + tailnet
+  if (origin === undefined) delete process.env.PUBLIC_ORIGIN
+  else process.env.PUBLIC_ORIGIN = origin
   const db = new PGlite()
   const database = {
     query: db.query.bind(db),
     transaction: <T>(work: (query: typeof db.query) => Promise<T>) => db.transaction(transaction => work(transaction.query.bind(transaction)))
   }
   const assets = await mkdtemp(join(tmpdir(), 'beholder-origins-'))
+  t.after(async () => {
+    if (previous === undefined) delete process.env.PUBLIC_ORIGIN
+    else process.env.PUBLIC_ORIGIN = previous
+    await db.close()
+    await rm(assets, { recursive: true, force: true })
+  })
   await migrate(database)
   const server = await createApp(database, assets)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(async () => {
-    if (previous === undefined) delete process.env.PUBLIC_ORIGIN
-    else process.env.PUBLIC_ORIGIN = previous
-    await new Promise<void>(done => server.close(() => done()))
-    await db.close()
-    await rm(assets, { recursive: true, force: true })
-  })
+  t.after(() => new Promise<void>(done => server.close(() => done())))
   const address = server.address()
   assert(address && typeof address === 'object')
-  const base = 'http://127.0.0.1:' + address.port
+  return 'http://127.0.0.1:' + address.port
+}
+
+async function assertOriginCookies(base: string, origin: string, expectSecure: boolean) {
+  const post = (path: string, body: object, cookie?: string) => fetch(base + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin, ...(cookie ? { Cookie: cookie } : {}) },
+    body: JSON.stringify(body)
+  })
+  const checkSecure = (header: string | null) => {
+    assert(header)
+    if (expectSecure) assert.match(header, /;\s*Secure(?:;|$)/)
+    else assert.doesNotMatch(header, /;\s*Secure(?:;|$)/)
+  }
+  const account = await post('/api/account/session', {
+    mode: 'register', email: randomUUID() + '@example.com', password: 'new-pass', name: 'Origin'
+  })
+  assert.equal(account.status, 201)
+  checkSecure(account.headers.get('set-cookie'))
+  const roomResponse = await post('/api/rooms', { name: 'Origins', member: 'DM' })
+  assert.equal(roomResponse.status, 201)
+  const roomSetCookie = roomResponse.headers.get('set-cookie')
+  checkSecure(roomSetCookie)
+  const room = await roomResponse.json()
+  const roomCookie = roomSetCookie!.split(';')[0]
+  const sceneCommand = await post('/api/rooms/' + room.id + '/commands', {
+    revision: room.revision, commandId: randomUUID(), type: 'scene', name: 'Board', cell: 48, originX: 0, originY: 0
+  }, roomCookie)
+  assert.equal(sceneCommand.status, 200)
+  const roomState = await fetch(base + '/api/rooms/' + room.id, { headers: { Origin: origin, Cookie: roomCookie } })
+  assert.equal(roomState.status, 200)
+  const sceneId = (await roomState.json()).scenes[0].id
+  const clipboard = await post('/api/rooms/' + room.id + '/clipboard', { sceneId, tokenIds: [], objectIds: [] }, roomCookie)
+  assert.equal(clipboard.status, 200)
+  checkSecure(clipboard.headers.get('set-cookie'))
+  return { room, roomCookie }
+}
+
+test('unset PUBLIC_ORIGIN uses local mode without Secure cookies', { timeout: 30000 }, async t => {
+  const base = await startOriginApp(t, undefined)
+  await assertOriginCookies(base, base, false)
+  assert.equal((await fetch(base + '/api/rooms', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' }, body: JSON.stringify({ name: 'Evil', member: 'DM' })
+  })).status, 403)
+})
+
+test('an empty PUBLIC_ORIGIN still accepts same-origin browser requests', { timeout: 30000 }, async t => {
+  const base = await startOriginApp(t, '')
+  await assertOriginCookies(base, base, false)
+  assert.equal((await fetch(base + '/api/account/session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+    body: JSON.stringify({ mode: 'register', email: randomUUID() + '@example.com', password: 'new-pass', name: 'Origin' })
+  })).status, 403)
+})
+
+test('whitespace-only PUBLIC_ORIGIN refuses startup', { timeout: 30000 }, async t => {
+  await assert.rejects(() => startOriginApp(t, '   '), /PUBLIC_ORIGIN/)
+})
+
+test('comma-only PUBLIC_ORIGIN refuses startup', { timeout: 30000 }, async t => {
+  await assert.rejects(() => startOriginApp(t, ' , , '), /PUBLIC_ORIGIN/)
+})
+
+test('one valid PUBLIC_ORIGIN enforces origin and marks all cookies Secure', { timeout: 30000 }, async t => {
+  const domain = 'https://table.example.com'
+  const base = await startOriginApp(t, domain)
+  await assertOriginCookies(base, domain, true)
   const create = (origin: string) => fetch(base + '/api/rooms', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ name: 'Origins', member: 'DM' })
   })
-  const first = await create(domain)
-  assert.equal(first.status, 201)
-  assert.match(first.headers.get('set-cookie') ?? '', /Secure/)
+  assert.equal((await create(base)).status, 403)
+  assert.equal((await create('https://evil.example')).status, 403)
+})
+
+test('PUBLIC_ORIGIN accepts a comma-separated list of public addresses for API and WebSocket', { timeout: 30000 }, async t => {
+  const domain = 'https://table.example.com', tailnet = 'https://beholder.tailnet.ts.net'
+  const base = await startOriginApp(t, domain + ', ' + tailnet)
+  const { room, roomCookie } = await assertOriginCookies(base, domain, true)
+  const create = (origin: string) => fetch(base + '/api/rooms', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ name: 'Origins', member: 'DM' })
+  })
   assert.equal((await create(tailnet)).status, 201)
   assert.equal((await create(base)).status, 403)
   assert.equal((await create('https://evil.example')).status, 403)
-  const room = await first.json()
-  const cookie = first.headers.get('set-cookie')!.split(';')[0]
   const open = (origin: string) => new Promise<number | 'open'>(done => {
-    const socket = new WebSocket(base.replace(/^http/, 'ws') + '/api/rooms/' + room.id + '/socket', { headers: { Cookie: cookie, Origin: origin } })
+    const socket = new WebSocket(base.replace(/^http/, 'ws') + '/api/rooms/' + room.id + '/socket', { headers: { Cookie: roomCookie, Origin: origin } })
     socket.on('message', () => { socket.terminate(); done('open') })
     socket.on('error', () => done(0))
     socket.on('close', code => done(code))

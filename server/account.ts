@@ -9,7 +9,7 @@ import type { Database, Query } from './store.ts'
 
 const cookiePath = '/api'
 
-export function accountRoutes(database: Database, rename: (query: Query, id: string, name: string) => Promise<() => void>, revokeSocket: (secret?: string) => void, allowAttempt: AuthThrottle) {
+export function accountRoutes(database: Database, rename: (query: Query, id: string, name: string) => Promise<() => void>, revokeSocket: (secret?: string) => void, allowAttempt: AuthThrottle, hasPublicOrigin = false) {
   const router = Router()
 
   router.get('/', async (req, res) => {
@@ -44,7 +44,7 @@ export function accountRoutes(database: Database, rename: (query: Query, id: str
       account = rows[0]
       if (!await verifyPassword(database.query, password, rows[0])) throw new Forbidden('อีเมลหรือรหัสผ่านไม่ถูกต้อง')
     }
-    await startProfileSession(database, req, res, accountCookie, cookiePath, account.id)
+    await startProfileSession(database, req, res, accountCookie, cookiePath, account.id, hasPublicOrigin)
     revokeSocket(profileSecret(accountCookie, req.headers.cookie))
     res.status(mode === 'register' ? 201 : 200).json({ email, name: account.name })
   })
@@ -62,7 +62,7 @@ export function accountRoutes(database: Database, rename: (query: Query, id: str
   })
 
   router.delete('/session', async (req, res) => {
-    await endProfileSession(database, req, res, accountCookie, cookiePath)
+    await endProfileSession(database, req, res, accountCookie, cookiePath, hasPublicOrigin)
     revokeSocket(profileSecret(accountCookie, req.headers.cookie))
     res.status(204).end()
   })
