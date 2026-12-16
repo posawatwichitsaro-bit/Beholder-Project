@@ -89,11 +89,15 @@ async function revoke(query: Query, secret?: string) {
   if (secret) await query('DELETE FROM profile_sessions WHERE token_hash=$1', [digest(secret)])
 }
 
-function cookieOptions(req: Request, path: string) {
-  return { path, httpOnly: true, sameSite: 'strict' as const, secure: req.secure || process.env.SECURE_COOKIES === '1' || Boolean(process.env.PUBLIC_ORIGIN) }
+export function secureCookie(req: Request, hasPublicOrigin = false) {
+  return req.secure || process.env.SECURE_COOKIES === '1' || hasPublicOrigin
 }
 
-export async function startProfileSession(database: Database, req: Request, res: Response, cookie: string, path: string, id: string) {
+function cookieOptions(req: Request, path: string, hasPublicOrigin = false) {
+  return { path, httpOnly: true, sameSite: 'strict' as const, secure: secureCookie(req, hasPublicOrigin) }
+}
+
+export async function startProfileSession(database: Database, req: Request, res: Response, cookie: string, path: string, id: string, hasPublicOrigin = false) {
   const secret = randomBytes(32).toString('hex')
   await database.transaction(async query => {
     await revoke(query, profileSecret(cookie, req.headers.cookie))
@@ -101,10 +105,10 @@ export async function startProfileSession(database: Database, req: Request, res:
     await query(`INSERT INTO profile_sessions (token_hash,profile_id,expires_at,idle_expires_at)
       VALUES ($1,$2,now()+interval '30 days',now()+interval '12 hours')`, [digest(secret), id])
   })
-  res.cookie(cookie, secret, { ...cookieOptions(req, path), maxAge: duration })
+  res.cookie(cookie, secret, { ...cookieOptions(req, path, hasPublicOrigin), maxAge: duration })
 }
 
-export async function endProfileSession(database: Database, req: Request, res: Response, cookie: string, path: string) {
+export async function endProfileSession(database: Database, req: Request, res: Response, cookie: string, path: string, hasPublicOrigin = false) {
   await revoke(database.query, profileSecret(cookie, req.headers.cookie))
-  res.clearCookie(cookie, cookieOptions(req, path))
+  res.clearCookie(cookie, cookieOptions(req, path, hasPublicOrigin))
 }

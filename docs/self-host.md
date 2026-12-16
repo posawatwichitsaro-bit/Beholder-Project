@@ -24,6 +24,7 @@
 
 - ทุกคน (รวม DM) เปิด `https://beholder.<tailnet>.ts.net` แล้วคัดลอกลิงก์เชิญจากหน้านั้น
 - เมื่อตั้ง `BEHOLDER_PUBLIC_ORIGIN` แล้ว การเข้าทาง `http://localhost:3000` จะโดนปฏิเสธ (Origin ไม่ตรง)
+- เปิดโต๊ะได้หลายที่อยู่พร้อมกัน (เช่นโดเมนของตัวเองผ่าน Cloudflare Tunnel และลิงก์ Tailscale) ด้วยการคั่นด้วยจุลภาค: `BEHOLDER_PUBLIC_ORIGIN=https://table.example.com,https://beholder.<tailnet>.ts.net`
 - ทุก service ตั้ง `restart: unless-stopped` จึงกลับมาเองหลังรีบูต ถ้า Docker Desktop เปิดตอน login
 - **สำรองข้อมูลอัตโนมัติ (0.18):** service `backup` เริ่มพร้อม profile `tailscale`
   - ทุก 6 ชั่วโมงจะบันทึกฐานข้อมูลที่ `backups\<วันที่_เวลา>\beholder.sql` ไว้ในโฟลเดอร์ที่มี `compose.yaml` และเก็บชุดล่าสุดไว้ 28 ชุด (ประมาณ 1 สัปดาห์)

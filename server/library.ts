@@ -18,7 +18,7 @@ async function libraryOwner(query: Query, cookie?: string) {
   return owner
 }
 
-export function libraryRoutes(database: Database, allowAttempt: AuthThrottle) {
+export function libraryRoutes(database: Database, allowAttempt: AuthThrottle, hasPublicOrigin = false) {
   const router = Router()
   const profile = (req: Request) => libraryOwner(database.query, req.headers.cookie)
   router.post('/session', async (req, res) => {
@@ -47,11 +47,11 @@ export function libraryRoutes(database: Database, allowAttempt: AuthThrottle) {
       if (!await verifyPassword(database.query, password, entry)) throw new Forbidden('ชื่อโปรไฟล์หรือรหัสผ่านไม่ถูกต้อง')
       id = entry.id
     }
-    await startProfileSession(database, req, res, libraryCookie, cookiePath, id)
+    await startProfileSession(database, req, res, libraryCookie, cookiePath, id, hasPublicOrigin)
     res.status(204).end()
   })
   router.delete('/session', async (req, res) => {
-    await endProfileSession(database, req, res, libraryCookie, cookiePath)
+    await endProfileSession(database, req, res, libraryCookie, cookiePath, hasPublicOrigin)
     res.status(204).end()
   })
   router.get('/', async (req, res) => {
