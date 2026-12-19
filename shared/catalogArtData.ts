@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:swarm-of-crawling-claws": "swarm-of-crawling-claws.webp",
+  "srd-5.2.1:swarm-of-bats": "swarm-of-bats.webp",
+  "srd-5.2.1:succubus": "succubus.webp",
+  "srd-5.2.1:stone-golem": "stone-golem.webp",
+  "srd-5.2.1:stone-giant": "stone-giant.webp",
+  "srd-5.2.1:stirge": "stirge.webp",
+  "srd-5.2.1:steam-mephit": "steam-mephit.webp",
+  "srd-5.2.1:spy": "spy.webp",
+  "srd-5.2.1:sprite": "sprite.webp",
+  "srd-5.2.1:spirit-naga": "spirit-naga.webp",
+  "srd-5.2.1:spider": "spider.webp",
+  "srd-5.2.1:sphinx-of-wonder": "sphinx-of-wonder.webp",
+  "srd-5.2.1:sphinx-of-valor": "sphinx-of-valor.webp",
+  "srd-5.2.1:sphinx-of-lore": "sphinx-of-lore.webp",
+  "srd-5.2.1:specter": "specter.webp",
+  "srd-5.2.1:solar": "solar.webp",
   "srd-5.2.1:silver-dragon-wyrmling": "silver-dragon-wyrmling.webp",
   "srd-5.2.1:shrieker-fungus": "shrieker-fungus.webp",
   "srd-5.2.1:shield-guardian": "shield-guardian.webp",
