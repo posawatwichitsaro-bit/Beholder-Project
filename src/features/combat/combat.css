@@ -40,8 +40,6 @@
 .table .initiative-step { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; flex: none; border-radius: 50%; border-color: var(--bh-line); background: var(--bh-surface-2); color: var(--bh-brass-bright); }
 @keyframes ember-ring { 0%, 100% { box-shadow: 0 0 0 3px #e0b878, 0 0 14px #ff8a3d88; } 50% { box-shadow: 0 0 0 3px #ffd08a, 0 0 26px #ff8a3dcc; } }
 
-.combat-vignette { position: absolute; inset: 0; z-index: 1; pointer-events: none; animation: ember-edge 3.2s ease-in-out infinite; }
-@keyframes ember-edge { 0%, 100% { box-shadow: inset 0 0 90px #8a1f1444; } 50% { box-shadow: inset 0 0 140px #b0301e66; } }
 .round-flash { position: absolute; z-index: 4; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; }
 .round-flash::after {
   content: attr(data-text); display: block; white-space: nowrap;
@@ -69,7 +67,8 @@
   background: var(--bh-parchment); color: var(--bh-ink); box-shadow: var(--bh-shadow-3); overflow: hidden;
 }
 .table:has(> .hud-dock:not([hidden])) .damage-queue { right: calc(var(--hud-rail) + 2 * var(--hud-gap) + var(--hud-dock-width)); }
-.with-combat .damage-queue { right: calc(var(--combat-width) + var(--hud-gap)); }
+/* 0.32.2: no .with-combat rule here. The queue lives in .workspace, which already stops at the combat panel
+   (legacy.css), so adding --combat-width again pushed it far left and squeezed the Action Bar. */
 .damage-queue header { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--bh-crimson); color: var(--bh-crimson-ink); flex-wrap: wrap; }
 .damage-queue h2 { flex: 1; margin: 0; font: 700 15px var(--bh-font-heading); color: inherit; }
 .damage-queue header label.queue-check { color: inherit; font-size: 12px; }
@@ -127,7 +126,7 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
   .table:has(> .hud-dock:not([hidden])) .initiative-bar, .table:has(> .hud-dock:not([hidden])) .turn-banner { left: 50%; }
   .damage-queue, .table:has(> .hud-dock:not([hidden])) .damage-queue { right: 8px; left: 8px; width: auto; top: 110px; }
 }
-@media (prefers-reduced-motion: reduce) { .combat-vignette, .initiative-entry[aria-current=step] .initiative-portrait { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .initiative-entry[aria-current=step] .initiative-portrait { animation: none; } }
 
 /* Rest tab: Hit Dice, class resources and the two rests. */
 .rest-panel { display: grid; gap: var(--bh-space-3); }
@@ -276,7 +275,7 @@ ul.token-card-attacks { display: grid; gap: 2px; }
 /* 0.31 (UI audit E): not colour alone. */
 /* Foes in the initiative bar get a second ring; allies keep one. */
 .initiative-entry[data-side='foe'] .initiative-portrait { box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 3px var(--_rim); }
-/* Down (0 HP): grey portrait as well as faded, and the tag says 0 HP. */
+/* Down (0 HP): grey portrait as well as faded; the tag says 0 HP (or ล้มแล้ว where the numbers are hidden). */
 .initiative-entry.turn-down .initiative-portrait { filter: grayscale(1); }
 /* Moved past Speed. */
 .initiative-moved.over::before { content: '⚠ '; }

@@ -141,10 +141,13 @@
 @media (min-width: 641px) {
   .table { --ab-queue-space: calc(var(--hud-rail, 60px) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
   .table:has(> .hud-dock:not([hidden])) { --ab-queue-space: calc(var(--hud-rail, 60px) + var(--hud-dock-width) + 4 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
-  .table.with-combat { --ab-queue-space: calc(var(--combat-width) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  /* 0.32.2: the bar, the queue and the result card all sit in .workspace, which already ends at the combat panel,
+     so the space is the same with or without it. On a narrow screen the gap left of the queue can be tiny:
+     the bar keeps a usable width (min-width wins over max-width) rather than shrinking to a sliver. */
   .table:has(.damage-queue) .action-bar {
     left: 76px; transform: none;
     max-width: calc(100% - 76px - var(--ab-queue-space));
+    min-width: min(320px, calc(100% - 92px));
   }
 }
 @media (max-width: 640px) {
@@ -154,6 +157,13 @@
      view, tuck the sheet to settle it) and the sheet stops below that header. */
   .table:has(.action-bar.sheet:not(.collapsed)) .damage-queue .damage-queue-list { display: none; }
   .table:has(.damage-queue) .action-bar.sheet:not(.collapsed) { max-height: min(60%, calc(100% - 300px)); }
+  /* 0.32.2: with the combat panel open the board (and this sheet) gets only the top half of the phone, where
+     "100% - 300px" left a 20–60px sliver. The folded queue sits just under the turn order, so stop below that,
+     and never go under a usable height. */
+  .table:has(.damage-queue) .action-bar.sheet:not(.collapsed) { max-height: min(60%, max(140px, calc(100% - 300px))); }
+  .table.in-combat:has(.damage-queue) .action-bar.sheet:not(.collapsed) {
+    max-height: min(60%, max(140px, calc(100% - var(--initiative-height, 100px) - 70px)));
+  }
   /* The dice menu, once opened, is what the player is using: it goes over the sheet (history tab included)… */
   .table:has(.dice-bar.open) .action-bar.sheet { z-index: 1; }
   /* …while aiming, the target HUD and its confirm button go over the dice menu. */
@@ -167,7 +177,7 @@
   /* The result card stands above the bar (its height comes from the bar itself), so the bar's toggle stays free. */
   .table .action-result { bottom: calc(150px + var(--ab-height, 0px) + 8px); max-height: calc(100% - 150px - var(--ab-height, 0px) - 80px); overflow: auto; }
   /* With the DM queue on the right, the card moves left of it, like the bar. */
-  .table:has(.damage-queue) .action-result { right: var(--ab-queue-space); }
+  .table:has(.damage-queue) .action-result { right: min(var(--ab-queue-space), calc(100% - min(300px, 100% - 32px) - 8px)); }
 }
 @media (max-width: 640px) {
   /* The dice menu and the sheet both want the lower half: while the dice menu is open the sheet steps away
@@ -229,4 +239,44 @@
   .table:has(.action-bar.sheet:not(.collapsed)) .pending-saves { bottom: calc(var(--ab-height, 0px) + 8px); }
   .table:has(.action-bar.sheet.collapsed) .pending-saves { bottom: calc(140px + var(--ab-height, 0px) + 8px); }
   .table:has(.action-bar.sheet) .pending-saves { max-height: max(120px, calc(100% - var(--ab-height, 0px) - 160px)); overflow: auto; }
+}
+
+/* ---------- 0.32.2: the bar, the DM queue and the result card never overlap ---------- */
+/* Desktop. DamageQueue measures the room left of the queue (queueFit.ts) into data-fit:
+   wide     the bar (and the card above it) fit beside the queue: the rules above.
+   crowded  the bar does not (about 1024 px with the combat panel): it runs under the queue, so the queue climbs to
+            just below the turn order and stops above the bar; the card stays beside the queue, as wide as there is room.
+   stacked  not even the card fits beside it: the card goes under the queue, above the bar, and the queue stops above it. */
+@media (min-width: 641px) {
+  .table .damage-queue[data-fit=crowded], .table .damage-queue[data-fit=stacked] {
+    --queue-top: max(64px, var(--hud-below-turn, 0px));
+    top: var(--queue-top);
+    max-height: calc(100% - var(--queue-top) - 150px - var(--ab-height, 0px) - 8px);
+  }
+  .table:has(.action-result) .damage-queue[data-fit=stacked] {
+    max-height: calc(100% - var(--queue-top) - 150px - var(--ab-height, 0px) - 16px - var(--result-height, 0px));
+  }
+  .table:has(.damage-queue[data-fit=crowded]) .action-result { left: 76px; right: var(--ab-queue-space); width: auto; }
+  .table:has(.damage-queue[data-fit=stacked]) .action-result {
+    left: auto; right: calc(var(--hud-rail, 60px) + var(--hud-gap, 12px)); width: min(330px, calc(100% - 32px));
+    /* Leaves the queue its header and a line. */
+    max-height: calc(100% - max(64px, var(--hud-below-turn, 0px)) - 150px - var(--ab-height, 0px) - 16px - 100px);
+  }
+  .table:has(> .hud-dock:not([hidden])):has(.damage-queue[data-fit=stacked]) .action-result {
+    right: calc(var(--hud-rail) + 2 * var(--hud-gap) + var(--hud-dock-width));
+  }
+}
+/* Phones with the combat panel open: the board has the top half, too little for the turn order, the queue, the card
+   and the sheet. The panel lists the turn order itself, so the queue (folded while the sheet is open) and the card
+   (gone after a few seconds) sit over the turn order, one under the other, and the sheet takes the rest, never
+   less than 110 px: then the card scrolls instead. */
+@media (max-width: 640px) {
+  .table.with-combat .workspace .damage-queue { top: 4px; left: 8px; right: 8px; width: auto; max-height: max(44px, calc(100% - 130px)); }
+  .table.with-combat .workspace .action-result {
+    top: calc(8px + var(--queue-height, 0px)); left: 8px; right: 8px; width: auto; bottom: auto; z-index: 4;
+    max-height: max(40px, calc(100% - 12px - var(--queue-height, 0px) - 110px));
+  }
+  .table.with-combat .workspace .action-bar.sheet.sheet:not(.collapsed) {
+    max-height: min(60%, max(110px, calc(100% - 12px - var(--queue-height, 0px) - var(--result-height, 0px))));
+  }
 }

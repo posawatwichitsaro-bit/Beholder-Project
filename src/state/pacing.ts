@@ -6,6 +6,8 @@ import type { ActiveCondition } from '../../shared/conditions.ts'
 import { landsWithHp, whenReleased } from '../features/dice/dice3d/waiting.ts'
 import { usePrefs } from './prefs.ts'
 import type { AttackPace } from './prefs.ts'
+import { controlsActor } from '../../shared/model.ts'
+import { blindedOn } from '../../shared/vision.ts'
 
 /**
  * Attack pacing (0.22). The server settles an attack at once; every screen plays it in steps:
@@ -136,7 +138,7 @@ const viewedOf = (room: Snapshot, id: string): Viewed => {
 export function useHeldRoom(room: Snapshot): Snapshot {
   const [, rerender] = useState(0)
   const memory = useRef<{ events?: Set<string>; rolls?: Set<string>; queued: Set<string>; raw?: Snapshot; shown?: Snapshot
-    cache?: { room: Snapshot; version: number; at: number; held: Snapshot }; dice: { rollId: string; done: () => void }[]; landed: string[] }>({ queued: new Set(), dice: [], landed: [] })
+    cache?: { room: Snapshot; version: number; at: number; held: Snapshot }; sight?: Sight; blind?: { held: Snapshot; sight: Sight; out: Snapshot }; dice: { rollId: string; done: () => void }[]; landed: string[] }>({ queued: new Set(), dice: [], landed: [] })
   useLayoutEffect(() => hpHolds.subscribe(() => rerender(value => value + 1)), [])
   const mind = memory.current
   for (const roll of room.combatQueue ?? []) if (roll.applied === false) mind.queued.add(roll.id)
@@ -175,12 +177,15 @@ export function useHeldRoom(room: Snapshot): Snapshot {
       for (const event of byHand) setTimeout(() => landNow(event.id), wait)
     }
   }
+  if (mind.raw !== room) mind.sight = seeing(room, mind.sight ?? {})
   mind.raw = room
   const now = Date.now()
   const cached = mind.cache && mind.cache.room === room && mind.cache.version === hpHolds.version && !anyEnded(mind.cache.at, now)
   const held = cached ? mind.cache!.held : withHolds(room, now)
   mind.cache = { room, version: hpHolds.version, at: now, held }
   mind.shown = held
+  // 0.32.2: Blinded empties a player's board only when the condition itself shows on this screen (after their dice).
+  if (!mind.blind || mind.blind.held !== held || mind.blind.sight !== mind.sight) mind.blind = { held, sight: mind.sight!, out: keepSight(room, held, mind.sight!) }
   // After DiceReveal (a child) has put this snapshot's rolls on hold: end each dice-bound hold when its roll is out.
   useLayoutEffect(() => {
     for (const { rollId, done } of mind.dice.splice(0)) {
@@ -193,7 +198,40 @@ export function useHeldRoom(room: Snapshot): Snapshot {
     }
     for (const id of mind.landed.splice(0)) landNow(id)
   })
-  return held
+  return mind.blind.out
+}
+
+/** What each scene's board showed this viewer the last time they could see (0.32.2), by scene id. */
+export type Sight = Record<string, Pick<Snapshot['scenes'][number], 'tokens' | 'objects'>>
+
+/** `sight` with what `room` shows on each scene this viewer is not blind on. */
+export function seeing(room: Snapshot, sight: Sight): Sight {
+  if (room.me.role === 'dm') return sight
+  const next = { ...sight }
+  for (const scene of room.scenes) if (!blindedOn(scene, room.actors, room.me.id)) next[scene.id] = { tokens: scene.tokens, objects: scene.objects }
+  return next
+}
+
+/**
+ * 0.32.2: the server leaves a Blinded player only their own creatures on the board. While the Blinded itself is still
+ * held on this screen (the save or hit that caused it is still rolling), the board keeps what it last showed them, with
+ * their own creatures where they are now, so the empty board never tells the result before the dice do.
+ */
+export function keepSight(room: Snapshot, held: Snapshot, sight: Sight): Snapshot {
+  if (room.me.role === 'dm') return held
+  const me = room.me.id
+  let changed = false
+  const scenes = held.scenes.map(scene => {
+    const before = sight[scene.id]
+    if (!before || !blindedOn(scene, room.actors, me) || blindedOn(scene, held.actors, me)) return scene
+    changed = true
+    const now = new Map(scene.tokens.map(token => [token.id, token]))
+    const mine = (actorId: string) => held.actors.some(actor => actor.id === actorId && controlsActor(actor, me))
+    const tokens = before.tokens.filter(token => now.has(token.id) || !mine(token.actorId)).map(token => now.get(token.id) ?? token)
+    const kept = new Set(tokens.map(token => token.id))
+    return { ...scene, tokens: [...tokens, ...scene.tokens.filter(token => !kept.has(token.id))], objects: before.objects }
+  })
+  return changed ? { ...held, scenes } : held
 }
 
 /** Whether a paced or safety deadline passed between two moments (the held room must be worked out again). */
@@ -242,8 +280,11 @@ export function mergeConditions(base: ActiveCondition[], sent: ActiveCondition[]
 const writesVitals = (command: Record<string, unknown>) => typeof command.actorId === 'string'
   && ((command.type === 'sheet' && Boolean(command.sheet) && typeof command.sheet === 'object') || (command.type === 'conditions' && Array.isArray(command.conditions)))
 
-/** What a vitals write was made on: the creature, and its vitals as the sender saw them. */
-export type Written = { actorId: string; base: Vitals }
+/**
+ * What a vitals write was made on: the creature, and its vitals as the sender saw them. A whole sheet also keeps
+ * every other field as the sender saw it (`sheet`), so only the fields they changed go out as theirs (0.32.2).
+ */
+export type Written = { actorId: string; base: Vitals; sheet?: Record<string, unknown> }
 
 /**
  * When a command is made: what it writes and on what. `command.base` is the creature the sender built it from (an editor
@@ -254,16 +295,48 @@ export function writtenOn(command: Record<string, unknown>, room: Pick<Snapshot,
   if (!writesVitals(bare)) return { command: bare }
   const actorId = bare.actorId as string
   const actor = room?.actors.find(item => item.id === actorId)
+  const opened = base && typeof base === 'object' ? base as Record<string, unknown> : actor as Record<string, unknown> | undefined
   const seen = base && typeof base === 'object' ? vitalsOf(base) : actor && { ...vitalsOf(actor), ...hpHolds.get(actorId)?.sheet }
-  return { command: bare, written: seen ? { actorId, base: seen } : undefined }
+  if (!seen) return { command: bare }
+  return { command: bare, written: { actorId, base: seen, ...(bare.type === 'sheet' && opened ? { sheet: { ...opened } } : {}) } }
+}
+
+const plain = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * 0.32.2: a whole sheet made again on the server's latest sheet, field by field. A field the sender left as they saw it
+ * (`base`) takes the latest value, so a save never puts back another person's field (Speed, AC, notes…) from a stale
+ * copy; a field they changed goes out as they set it. Plain objects (`calculations`, ability scores…) merge the same
+ * way one level down at a time; lists are one field. Vitals are left to `rebaseVitals`.
+ */
+export function rebaseFields(sent: Record<string, unknown>, base: Record<string, unknown>, latest: Record<string, unknown>, skip: readonly string[] = []): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const key of new Set([...Object.keys(sent), ...Object.keys(base), ...Object.keys(latest)])) {
+    const [mine, seen, now] = [sent[key], base[key], latest[key]]
+    let value: unknown
+    if (skip.includes(key) || !(key in sent) && !(key in latest)) value = mine
+    else if (same(mine, seen)) value = now
+    else if (same(seen, now)) value = mine
+    else if (plain(mine) && plain(seen) && plain(now)) value = rebaseFields(mine, seen, now)
+    else value = mine
+    if (value !== undefined) out[key] = value
+    else if (key in sent) out[key] = undefined
+  }
+  return out
 }
 
 /** The command as it goes out: its vitals made again on the server's latest (`room`, the real snapshot). */
 export function rebaseCommand(command: Record<string, unknown>, written: Written | undefined, room: Pick<Snapshot, 'actors'> | undefined) {
   const actor = written && room?.actors.find(item => item.id === written.actorId)
   if (!written || !actor) return command
-  return onto(command, written.base, vitalsOf(actor)) ?? command
+  const made = onto(command, written.base, vitalsOf(actor)) ?? command
+  if (made.type !== 'sheet' || !written.sheet || !plain(made.sheet)) return made
+  // Only the sheet's own fields: what a viewer's snapshot adds to a creature (id, owner, placement) is not sent.
+  const fields = Object.fromEntries(Object.entries(actor).filter(([key]) => !actorOnly.has(key)))
+  return { ...made, sheet: rebaseFields(made.sheet, written.sheet, fields, vitalKeys) }
 }
+/** Creature fields that are not part of a sheet (never sent back in one). */
+const actorOnly = new Set(['id', 'ownerId', 'placedBy', 'templateId', 'temp'])
 
 function onto(command: Record<string, unknown>, base: Vitals, latest: Vitals): Record<string, unknown> | undefined {
   if (command.type === 'sheet') return { ...command, sheet: rebaseVitals(command.sheet as Record<string, unknown>, base, latest) }

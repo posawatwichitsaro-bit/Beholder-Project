@@ -17,7 +17,7 @@ import type { CharacterCalculations, CheckBonus, HitDie, Skill } from '../shared
 import { attackOdds, chooseMode, chosenMode, rollOdds, steadyAimCondition } from '../shared/advantage.ts'
 import type { Odds } from '../shared/advantage.ts'
 import { criticalFrom, magicalCunning, monsterXp, srdFeats, srdSubclasses } from '../shared/progression.ts'
-import { facingOf, key, lightsOf, playerView, seenBy, tokenCenter, tokenSeen, visionOf, wallsForPlayer } from '../shared/vision.ts'
+import { blindedOn, facingOf, key, lightsOf, playerView, seenBy, tokenCenter, tokenSeen, visionOf, wallsForPlayer } from '../shared/vision.ts'
 import type { Wall } from '../shared/vision.ts'
 import { chargeUse } from '../shared/economy.ts'
 import { weaponAbility } from '../shared/combatRiders.ts'
@@ -394,6 +394,14 @@ export function snapshot(room: Room, me: Member): Snapshot {
     view.objects = view.objects?.filter(object => tokenSeen(object, Math.max(object.width, object.height), seen.visible))
     view.view = { visible: [...seen.visible], dimmed: [...seen.dimmed], darkvision: [...seen.darkvision], explored: vision.explored?.[me.id] ?? [] }
     view.vision = { enabled: true, ambient: vision.ambient, walls: wallsForPlayer(vision.walls), lights: vision.lights }
+  }
+  // 0.32.2: a player whose creatures on a scene are all Blinded gets only the creatures they control on its board
+  // (no other token or object, so nothing to read off the page); the turn order still lists everyone, as with Invisible.
+  if (!dm) for (const view of scenes) {
+    const source = room.scenes.find(item => item.id === view.id)!
+    if (!blindedOn(source, room.actors, me.id)) continue
+    view.tokens = view.tokens.filter(token => room.actors.some(actor => actor.id === token.actorId && controlsActor(actor, me.id)))
+    if (view.objects) view.objects = []
   }
   // Opportunity Attack cards go only to whoever controls the creature that may strike.
   if (!dm) for (const view of scenes) if (view.combat?.prompts) {
@@ -2050,7 +2058,9 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       // A whisper goes to one member; the DM sees every whisper (marked as one).
       const to = command.to === undefined || command.to === '' ? undefined : get(room.members, command.to)
       if (to && to.id === member.id) throw new Invalid('กระซิบถึงตัวเองไม่ได้')
-      addLog(room, { kind: 'chat', text: message, name: member.name, ...(to ? { to: to.id, fromId: member.id } : {}) })
+      // 0.32.2: the line keeps the command's id, so the sender's "sending…" copy gives way to it, never shown twice.
+      addLog(room, { kind: 'chat', text: message, name: member.name, ...(to ? { to: to.id, fromId: member.id } : {}) },
+        typeof command.commandId === 'string' ? command.commandId : undefined)
       return {}
     }
     case 'slots': {

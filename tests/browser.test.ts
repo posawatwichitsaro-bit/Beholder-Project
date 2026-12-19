@@ -2786,6 +2786,7 @@ async function watchVitals(page: Page, tokenId: string, name: string) {
         board: /"hp":\{"hp":(\d+),"maxHp":\d+(?:,"temp":(\d+))?/.exec(board?.tokens.get(tokenId)?.look ?? '')?.slice(1).join('/'),
         sheetHp: text(`article[aria-label="ชีต ${name}"] .sheet-hp-text`),
         sheetTemp: text(`article[aria-label="ชีต ${name}"] .sheet-temp`) ?? 'none',
+        wound: document.querySelector('.wound-edge')?.getAttribute('data-down') ?? 'none',
         deathSaves: document.querySelector(`article[aria-label="ชีต ${name}"] .sheet-death`) ? 'shown' : 'none',
         initiativeHp: document.querySelector(`[aria-label="HP ของ ${name}"]`)?.getAttribute('aria-valuenow') ?? undefined,
         initiativeTag: entry ? entry.querySelector('.initiative-tag')?.textContent ?? '' : undefined,
@@ -2858,7 +2859,7 @@ test('0.32.1 r4: a lethal hit and a Temp HP hit show nothing that follows from t
       results[label + ' ' + seat] = moved
       t.diagnostic(label + ' ' + seat + ' (ms after its damage dice) ' + JSON.stringify(moved))
       const expected = seat === 'mira'
-        ? kind === 'lethal' ? ['board', 'sheetHp', 'deathSaves', 'initiativeHp', 'initiativeTag', 'initiativeDown'] : ['board', 'sheetTemp']
+        ? kind === 'lethal' ? ['wound', 'board', 'sheetHp', 'deathSaves', 'initiativeHp', 'initiativeTag', 'initiativeDown'] : ['board', 'sheetTemp']
         : kind === 'lethal' ? ['board', 'initiativeHp', 'initiativeTag', 'dmOrder', 'card'] : ['board', 'card']
       for (const key of expected) assert.ok(moved[key], label + ' ' + seat + ': ' + key + ' changed in the end ' + JSON.stringify(changes[key]))
       for (const [key, change] of Object.entries(moved)) {
@@ -3095,7 +3096,9 @@ test('0.32.1 r5: an Adventure Log line waiting for its dice is not in the page f
   const marks = await mira.evaluate(() => (window as unknown as { logText: Record<string, number> }).logText)
   const done = (await watch.done(damage))!
   t.diagnostic(JSON.stringify({ damage, hpLine: Math.round(marks['hp ' + damage] - done), rolling }))
-  assert.ok(!rolling.includes('เสีย ' + damage + ' HP') && !rolling.includes(String(damage)), 'while the dice roll, the accessibility tree has neither the damage nor the HP line: ' + rolling)
+  // Clock times ("- time: 14:57") are not totals: a damage of 5 or 14 must not match them.
+  const said = rolling.split('\n').filter(line => !/^\s*- time:/.test(line)).join('\n')
+  assert.ok(!said.includes('เสีย ' + damage + ' HP') && !said.match(new RegExp('\\b' + damage + '\\b')), 'while the dice roll, the accessibility tree has neither the damage nor the HP line: ' + rolling)
   assert.ok(marks['hp ' + damage] >= done - 20, 'the HP line enters the page only when the damage dice are done: ' + Math.round(marks['hp ' + damage] - done) + ' ms')
   assert.ok(marks['n ' + damage] >= done - 20, 'so does the damage total')
   assert.ok(marks['hp ' + damage] - done < 300, 'and right then')
@@ -4030,4 +4033,267 @@ test('DM searches the SRD, saves a monster template and places the creature with
   const after = (await (await page.request.get(path)).json() as Snapshot).scenes[0].objects!.find(item => item.name === 'Barrel')!
   assert.deepEqual([after.x, after.y], [barrel.x + 2, barrel.y])
   await page.getByRole('toolbar', { name: 'คำสั่งของ Barrel' }).getByRole('button', exact('โต้ตอบกับ Object')).waitFor()
+})
+
+test('0.32.2: combat reaches both seats and only the wounded player gets the edge', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, url, command, sceneId, galen, ghoul } = await heldTable(browser, 'Battle standard')
+  await mira.setViewportSize({ width: 390, height: 844 })
+  await mira.emulateMedia({ reducedMotion: 'reduce' })
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas).waitFor()
+  }
+  await command(dm, { type: 'combat', sceneId, participants: [galen.id, ghoul.id] })
+  for (const page of [dm, mira]) {
+    const banner = page.locator('.combat-entrance')
+    await banner.waitFor({ timeout: 5000 })
+    assert.equal(await banner.textContent(), 'กำลังต่อสู้')
+    assert.equal(await banner.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
+    if (page === mira) assert.equal(await banner.evaluate(el => getComputedStyle(el).animationName), 'none')
+  }
+  if (process.env.BEHOLDER_SHOTS) {
+    await dm.waitForTimeout(550)
+    await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/combat.png' })
+    await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/combat-mobile.png' })
+  }
+  for (const page of [dm, mira]) {
+    await page.locator('.combat-entrance').waitFor({ state: 'detached', timeout: 5000 })
+    await page.locator('.combat-seal').waitFor()
+  }
+  for (const amount of [24, 8]) {
+    await command(dm, { type: 'adjustHp', sceneId, actorId: galen.id, amount, mode: 'damage' })
+    await mira.locator('.wound-edge[data-down=' + (amount === 8 ? 'true' : 'false') + ']').waitFor({ timeout: 6000 })
+    assert.equal(await mira.locator('.wound-edge').evaluate(el => getComputedStyle(el, '::after').animationName), 'none')
+    assert.equal(await dm.locator('.wound-edge').count(), 0)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/hp-' + (amount === 8 ? 0 : 8) + '.png' })
+  }
+  await command(dm, { type: 'end', sceneId })
+  for (const page of [dm, mira]) await page.locator('.combat-seal').waitFor({ state: 'detached' })
+})
+
+test('0.32.2: a chat line on a slow or failed reply is kept (sending, then failed with a retry) and shows once', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { mira, state, url } = await duelTable(browser, 'Slow chat', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas).waitFor()
+  await openPanel(mira, 'บันทึกการผจญภัย')
+  const log = mira.getByRole('region', exact('บันทึกการผจญภัย')).locator('.adventure-log-list')
+  const box = mira.getByLabel('ข้อความถึงโต๊ะ')
+  const isChat = (body: string | null) => Boolean(body && JSON.parse(body).type === 'chat')
+
+  // A slow reply: the line leaves the box at once and waits as "กำลังส่ง…"; what she types meanwhile stays.
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  await mira.route('**/commands', async route => {
+    if (!isChat(route.request().postData())) return route.continue()
+    await slow
+    await route.continue()
+  })
+  await box.fill('ช้าหน่อยนะ')
+  await mira.getByRole('button', exact('ส่ง')).click()
+  await log.locator('.log-outgoing').filter({ hasText: 'ช้าหน่อยนะ' }).filter({ hasText: 'กำลังส่ง…' }).waitFor()
+  assert.equal(await box.inputValue(), '')
+  await box.fill('ข้อความถัดไป')
+  release()
+  await log.locator('li:not(.log-outgoing)').filter({ hasText: 'ช้าหน่อยนะ' }).waitFor()
+  await log.locator('.log-outgoing').waitFor({ state: 'detached' })
+  assert.equal(await box.inputValue(), 'ข้อความถัดไป', 'the reply no longer wipes what was typed while it was on its way')
+  await mira.unroute('**/commands')
+
+  // No reply at all (both tries): the line stays as failed; its retry sends it, once.
+  await mira.route('**/commands', route => isChat(route.request().postData()) ? route.abort('failed') : route.continue())
+  await box.fill('ได้ยินไหม')
+  await mira.getByRole('button', exact('ส่ง')).click()
+  const failed = log.locator('.log-failed').filter({ hasText: 'ได้ยินไหม' })
+  await failed.getByText('ส่งไม่สำเร็จ').waitFor()
+  await mira.unroute('**/commands')
+  await failed.getByRole('button', exact('ส่งอีกครั้ง: ได้ยินไหม')).click()
+  await log.locator('li:not(.log-outgoing)').filter({ hasText: 'ได้ยินไหม' }).waitFor()
+
+  // The server took it but the reply was lost: the pushed line replaces the failed copy; a retry adds nothing.
+  await mira.route('**/commands', async route => {
+    if (!isChat(route.request().postData())) return route.continue()
+    await route.fetch()
+    await route.fulfill({ status: 502, body: '{}', contentType: 'application/json' })
+  })
+  await box.fill('รับแล้วแต่ตอบหาย')
+  await mira.getByRole('button', exact('ส่ง')).click()
+  await log.locator('li:not(.log-outgoing)').filter({ hasText: 'รับแล้วแต่ตอบหาย' }).waitFor()
+  await log.locator('.log-outgoing').waitFor({ state: 'detached' })
+  await mira.unroute('**/commands')
+  const texts = ((await state()).log ?? []).filter(entry => entry.kind === 'chat').map(entry => entry.text)
+  assert.deepEqual(texts, ['ช้าหน่อยนะ', 'ได้ยินไหม', 'รับแล้วแต่ตอบหาย'], 'each line once')
+  assert.equal(await log.locator('li').filter({ hasText: 'ได้ยินไหม' }).count(), 1, 'and on her screen')
+})
+
+test('0.32.2: two people on one sheet: a save changes only what was edited, so Speed is not put back', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, url, galen } = await duelTable(browser, 'Two editors', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas).waitFor()
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('button', exact('แก้ชีต')).click()
+  const form = mira.getByRole('dialog', exact('แก้ไขชีต'))
+  await form.getByLabel('ชื่อ', { exact: true }).waitFor()
+  // While Mira's editor is open (Speed 30), the DM sets Speed 25 in his own editor.
+  await dm.goto(url)
+  await dm.locator(boardCanvas).waitFor()
+  await openPanel(dm, 'ชีตในห้อง')
+  await dm.getByRole('button', exact('Galen')).click()
+  await dm.getByRole('article', { name: 'ชีต Galen' }).getByRole('button', exact('แก้ชีต')).click()
+  const dmForm = dm.getByRole('dialog', exact('แก้ไขชีต'))
+  await dmForm.getByLabel('ความเร็ว (ฟุต)').fill('25')
+  await dmForm.getByRole('button', exact('บันทึกชีต')).click()
+  await waitInPage(mira, async ([address, id]) => (await (await fetch(address as string)).json()).actors.find((actor: { id: string }) => actor.id === id).speed === 25,
+    [base + '/api/rooms/' + (await state()).id, galen.id] as const)
+  // Mira only renames and saves from her stale copy.
+  await form.getByLabel('ชื่อ', { exact: true }).fill('Galen the Bold')
+  await form.getByRole('button', exact('บันทึกชีต')).click()
+  await form.waitFor({ state: 'detached' })
+  const after = (await state()).actors.find(actor => actor.id === galen.id)!
+  assert.equal(after.name, 'Galen the Bold')
+  assert.equal(after.speed, 25, 'the DM\'s Speed stays')
+})
+
+test('0.32.2: a Blinded player\'s board shows only their own token; the DM\'s shows all; it comes back when it ends', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, galen, ghoul } = await duelTable(browser, 'Blinded board', false)
+  const tokenOf = async (actorId: string) => (await state()).scenes[0].tokens.find(token => token.actorId === actorId)!.id
+  const [hers, its] = [await tokenOf(galen.id), await tokenOf(ghoul.id)]
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  const drawn = (page: Page) => page.evaluate(() => [...(window as unknown as { beholderBoard: { tokens: Map<string, unknown> } }).beholderBoard.tokens.keys()].sort())
+  const until = async (page: Page, ids: string[]) => {
+    const want = JSON.stringify([...ids].sort())
+    for (let tries = 0; tries < 100 && JSON.stringify(await drawn(page)) !== want; tries++) await page.waitForTimeout(100)
+    assert.equal(JSON.stringify(await drawn(page)), want)
+  }
+  await until(mira, [hers, its])
+  await command(dm, { type: 'conditions', actorId: galen.id, conditions: [{ name: 'Blinded' }] })
+  await until(mira, [hers])
+  await until(dm, [hers, its])
+  // Not just covered up: the snapshot she gets has no other token.
+  const seen = (await (await mira.request.get(base + '/api/rooms/' + (await state()).id)).json()) as Snapshot
+  assert.deepEqual(seen.scenes[0].tokens.map(token => token.id), [hers])
+  assert.ok(seen.publicActors.some(actor => actor.id === ghoul.id), 'the Ghoul stays in the turn order')
+  await command(dm, { type: 'conditions', actorId: galen.id, conditions: [] })
+  await until(mira, [hers, its])
+})
+
+test('0.32.2: the DM Action Bar keeps its size beside the combat panel and the queue, and a player sees a downed monster as ล้มแล้ว, not 0 HP', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, sceneId, galen, ghoul } = await duelTable(browser, 'Bar beside queue', false)
+  await command(dm, { type: 'sheet', actorId: ghoul.id, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, ac: 10, attack: 60, damage: '1d4+2' } })
+  await command(dm, { type: 'next', sceneId })
+  assert.equal((await state()).scenes[0].combat!.order[(await state()).scenes[0].combat!.turn].actorId, ghoul.id)
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  await openPanel(dm, 'การต่อสู้')
+  await dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' }).waitFor()
+  const bar = dm.getByRole('region', exact('Action Bar ของ Ghoul'))
+  const normal = (await bar.boundingBox())!
+  // The Ghoul hits Galen from the bar (again after a natural 1) so the hit waits in the DM queue.
+  const queue = dm.locator('.damage-queue .queue-line')
+  for (let tries = 0; tries < 6 && !await queue.count(); tries++) {
+    await bar.getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(dm, 6, 7)
+    await dm.mouse.click(at.x, at.y)
+    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
+    await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
+  }
+  await queue.first().waitFor()
+  await dm.waitForTimeout(500)
+  const box = (await bar.boundingBox())!
+  const queueBox = (await dm.locator('.damage-queue').boundingBox())!
+  t.diagnostic(JSON.stringify({ normal, box, queueBox }))
+  // 0.32.2: it was squeezed to a 44px sliver (the combat panel's width was taken off twice).
+  assert.ok(box.width >= 300 && box.height >= normal.height - 1, 'the bar keeps a usable size: ' + JSON.stringify(box))
+  assert.ok(box.x + box.width <= queueBox.x + 1, 'and stays left of the queue: ' + JSON.stringify({ box, queueBox }))
+  assert.ok(queueBox.x + queueBox.width <= (await dm.locator('.combat-panel').boundingBox())!.x, 'the queue stays out of the combat panel')
+  const card = await dm.locator('.action-result').boundingBox()
+  if (card) assert.ok(card.x >= 0, 'the result card stays on screen: ' + JSON.stringify(card))
+  // Phone: the board has the top half; the open sheet must not shrink to a sliver either.
+  await dm.setViewportSize({ width: 390, height: 844 })
+  const open = dm.getByRole('button', exact('เปิด Action Bar'))
+  if (await open.count()) await open.click()
+  await dm.waitForTimeout(500)
+  const phone = (await bar.boundingBox())!
+  assert.ok(phone.height >= 110, 'the phone sheet keeps a usable height: ' + JSON.stringify(phone))
+
+  // A downed monster: the player reads a word, the DM the number.
+  await command(dm, { type: 'sheet', actorId: ghoul.id, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 0, maxHp: 900, ac: 10 } })
+  const tag = (page: Page) => page.locator('.initiative-entry', { hasText: 'Ghoul' }).locator('.initiative-tag')
+  await mira.locator('.initiative-entry.turn-down', { hasText: 'Ghoul' }).waitFor({ timeout: 10000 })
+  assert.match(await tag(mira).textContent() ?? '', /ล้มแล้ว/)
+  assert.doesNotMatch(await mira.locator('.initiative-bar').textContent() ?? '', /0 HP/, 'no monster HP number for the player')
+  await dm.setViewportSize({ width: 1280, height: 800 })
+  await dm.locator('.initiative-entry.turn-down', { hasText: 'Ghoul' }).waitFor({ timeout: 10000 })
+  assert.match(await tag(dm).textContent() ?? '', /0 HP/)
+  void galen
+})
+
+test('0.32.2: at 1024 px and on small phones the DM Action Bar, the queue and the result card do not overlap', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, command, url, sceneId, ghoul } = await duelTable(browser, 'Bar queue card', false)
+  await command(dm, { type: 'sheet', actorId: ghoul.id, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, ac: 10, attack: 60, damage: '1d4+2' } })
+  await command(dm, { type: 'next', sceneId })
+  await dm.setViewportSize({ width: 1024, height: 768 })
+  await dm.goto(url)
+  await dm.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await openPanel(dm, 'การต่อสู้')
+  await dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' }).waitFor()
+  const bar = dm.getByRole('region', exact('Action Bar ของ Ghoul'))
+  const queue = dm.locator('.damage-queue .queue-line')
+  for (let tries = 0; tries < 6 && !await queue.count(); tries++) {
+    await bar.getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(dm, 6, 7)
+    await dm.mouse.click(at.x, at.y)
+    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
+    await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
+  }
+  await queue.first().waitFor()
+  await dm.locator('.action-result').waitFor()
+  type Box = { x: number, y: number, width: number, height: number }
+  const rects = () => dm.evaluate(() => {
+    const box = (selector: string) => {
+      const element = document.querySelector(selector)
+      if (!element || getComputedStyle(element).visibility === 'hidden') return null
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return width && height ? { x, y, width, height } : null
+    }
+    return { bar: box('.action-bar'), queue: box('.damage-queue'), card: box('.action-result'), panel: box('.combat-panel') }
+  })
+  const meet = (a: Box | null, b: Box | null) => !!a && !!b && a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1
+  const failures: string[] = []
+  for (const [width, height] of [[1024, 768], [1100, 700], [1280, 800], [1440, 900], [390, 844], [360, 740], [320, 568]]) {
+    await dm.setViewportSize({ width, height })
+    const open = dm.getByRole('button', exact('เปิด Action Bar'))
+    if (await open.count()) await open.click()
+    await dm.waitForTimeout(400)
+    const seen = await rects()
+    t.diagnostic(width + 'x' + height + ' ' + JSON.stringify(seen))
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/bar-' + width + 'x' + height + '.png' })
+    const wrong = [
+      !(seen.bar && seen.bar.height >= 100 && seen.bar.width >= 200) && 'the bar is a sliver',
+      meet(seen.bar, seen.queue) && 'the bar meets the queue',
+      meet(seen.bar, seen.card) && 'the bar meets the result card',
+      meet(seen.queue, seen.card) && 'the queue meets the result card',
+      [seen.bar, seen.queue, seen.card].some(item => item && (item.x < 0 || item.x + item.width > width + 1)) && 'off screen'
+    ].filter(Boolean)
+    if (wrong.length) failures.push(width + 'x' + height + ': ' + wrong.join(', ') + ' ' + JSON.stringify(seen))
+  }
+  assert.deepEqual(failures, [])
 })

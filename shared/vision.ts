@@ -293,6 +293,23 @@ export function playerView(scene: Pick<Scene, 'tokens'> & { vision?: SceneVision
   return seen
 }
 
+/**
+ * 0.32.2: whether a player sees nothing on a scene's board. Their eyes are the creatures they own there (not a Temp they
+ * placed, as with vision above); the player is blind when every one of them is Blinded. One that still sees is enough
+ * (a Blinded character with an owned companion who is not). Without a creature of their own on the scene, never.
+ * A blind player's board keeps only the creatures they control; the DM always sees the whole board.
+ */
+export function blindedOn(scene: Pick<Scene, 'tokens'>, actors: Pick<Actor, 'id' | 'ownerId' | 'temp' | 'conditions' | 'effects'>[], memberId: string) {
+  let eyes = 0
+  for (const token of scene.tokens) {
+    const actor = actors.find(item => item.id === token.actorId)
+    if (!actor || actor.ownerId !== memberId || actor.temp) continue
+    if (!hasCondition(actor, 'Blinded')) return false
+    eyes++
+  }
+  return eyes > 0
+}
+
 /** Doors as a player knows them: secret ones they have not been shown are plain walls. */
 export function wallsForPlayer(walls: Wall[] = []): Wall[] {
   return walls.map(wall => wall.door?.secret ? { id: wall.id, a: wall.a, b: wall.b } : wall.door ? { ...wall, door: { open: wall.door.open, locked: wall.door.locked } } : wall)

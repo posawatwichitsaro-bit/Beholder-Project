@@ -15,6 +15,7 @@ import { playTurnSound } from '../dice/sound.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
 import { acOf, hasCondition } from '../../../shared/effects.ts'
 import { TurnChips } from './TurnChips.tsx'
+import { downTag } from './downTag.ts'
 import { econGlyph, econText } from './economyText.ts'
 import { actionCount, attacksPerAction, freshUse } from '../../../shared/economy.ts'
 import { hiddenLayer, layerOf } from '../../../shared/layers.ts'
@@ -75,7 +76,6 @@ export function InitiativeBar({ scene, room, focus, send }: {
   })() : undefined
 
   return <>
-    <div className="combat-vignette" aria-hidden="true" />
     <aside ref={rail} className="initiative-bar" aria-labelledby="turn-initiative-title" {...movable}>
       <MoveHandle id="initiative-bar" label="แถบลำดับเทิร์น" />
       <div className="initiative-emblem">
@@ -105,7 +105,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
             style={{ '--_rim': side === 'foe' ? 'var(--bh-crimson)' : 'var(--bh-hp-ally)' } as CSSProperties}
             aria-label={tokenIndex < 0 ? actor.name + (unseen ? ' · มองไม่เห็น' : ' · ไม่มี Token ในฉาก') : 'ไปที่ Token ' + actor.name}
             title={actor.name + ' · Initiative ' + initiative + (privateVitals ? '' : ' · HP ' + hp + '/' + actor.maxHp)}>
-            <span className="initiative-tag" aria-hidden="true">{active ? (actor.hp === 0 ? 'เล่น · 0 HP' : 'กำลังเล่น') : upNext ? (actor.hp === 0 ? 'ถัดไป · 0 HP' : 'ถัดไป') : actor.hp === 0 ? '0 HP' : ''}</span>
+            <span className="initiative-tag" aria-hidden="true">{downTag(active ? 'เล่น' : upNext ? 'ถัดไป' : '', actor.hp === 0, privateVitals)}</span>
             <span className="initiative-portrait" aria-hidden="true">{actor.portrait ? <img src={actor.portrait} alt="" /> : tokenInitials(actor.name)}</span>
             <HpBar hp={hp} max={actor.maxHp} side={side} label={'HP ของ ' + actor.name} height={4} secret={privateVitals} />
             <span className="initiative-name">{actor.name}{unseen && <small className="initiative-unseen"> · มองไม่เห็น</small>}{layerHidden && <small className="initiative-unseen"> · ซ่อน (DM)</small>}</span>

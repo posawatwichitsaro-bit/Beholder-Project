@@ -1,4 +1,4 @@
-import { api, commandId, json } from '../lib/api.ts'
+import { api, ApiError, commandId, json } from '../lib/api.ts'
 import { refreshRoom } from './connection.ts'
 import { roomPath, useRoomStore } from './roomStore.ts'
 import { placingCommands, useBoardLayer } from './boardLayer.ts'
@@ -52,13 +52,25 @@ async function deliver(command: Command, written: Written | undefined, created?:
     // 0.21: the DM's new pieces go to "Layers ที่เลือกอยู่".
     const layer = useBoardLayer.getState().layer
     const layered = room.me.role === 'dm' && layer !== 'board' && command.layer === undefined && placingCommands.has(String(command.type)) ? { layer } : {}
-    // 0.32.1 r5: held vitals are for the eye only; a sheet or condition list goes out made on the server's latest.
-    const payload = json({ ...rebaseCommand(command, written, room), ...layered, privateRoll: silent, commandId: commandId(), revision: room.revision })
-    let receipt: { sceneId?: string; notice?: string }
-    try { receipt = await api(roomPath(room.id) + '/commands', payload) }
-    catch (error) {
-      if (!(error instanceof TypeError)) throw error
-      receipt = await api(roomPath(room.id) + '/commands', payload)
+    // 0.32.2: a command may bring its own commandId (a chat line kept for "ลองอีกครั้ง"): sent again, the server answers
+    // from its receipt instead of adding it twice. A chat line carries no revision (the server takes it whenever it lands),
+    // so the same line always goes out as the same payload.
+    const own = typeof command.commandId === 'string' ? command.commandId : undefined
+    const free = revisionFree.has(String(command.type))
+    let receipt: { sceneId?: string; notice?: string } | undefined
+    for (let attempt = 0; !receipt; attempt++) {
+      const latest = attempt ? useRoomStore.getState().room : room
+      if (!latest || latest.id !== room.id) return false
+      // 0.32.1 r5: held vitals are for the eye only; a sheet or condition list goes out made on the server's latest.
+      const payload = json({ ...rebaseCommand(command, written, latest), ...layered, privateRoll: silent,
+        commandId: own && !attempt ? own : commandId(), ...(free ? {} : { revision: latest.revision }) })
+      try { receipt = await post(roomPath(room.id) + '/commands', payload) }
+      catch (error) {
+        // 0.32.2: a sheet or condition list that met a newer room (someone else saved meanwhile) is made again on it
+        // and sent once more: only the user's own changes go on top, so nobody's field is put back.
+        if (!written || attempt > 0 || !(error instanceof ApiError) || error.status !== 409) throw error
+        await refreshRoom(room.id)
+      }
     }
     // Accepted: the sender's own change shows at once, even on a creature whose hit is still held.
     if (written) hpHolds.accept(command, written)
@@ -72,6 +84,18 @@ async function deliver(command: Command, written: Written | undefined, created?:
     useRoomStore.getState().setError((error as Error).message)
     await refreshRoom(room.id).catch(() => {})
     return false
+  }
+}
+
+/** Commands the server takes at any revision (they only add): sent without one, so a resend is the same payload. */
+const revisionFree = new Set(['chat'])
+
+/** POST a command; when the browser gets no HTTP response at all, the same payload goes once more. */
+async function post(url: string, payload: RequestInit): Promise<{ sceneId?: string; notice?: string }> {
+  try { return await api(url, payload) }
+  catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    return api(url, payload)
   }
 }
 

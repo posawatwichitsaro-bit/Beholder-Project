@@ -7,5 +7,6 @@ test('the shown release matches package.json', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
   assert.equal(releaseName('0.12.0'), '0.12')
   assert.equal(releaseName('0.32.1'), '0.32.1')
+  assert.equal(releaseName('0.32.2'), '0.32.2')
   assert.equal(appVersion, releaseName(pkg.version))
 })
