@@ -3096,7 +3096,9 @@ test('0.32.1 r5: an Adventure Log line waiting for its dice is not in the page f
   const marks = await mira.evaluate(() => (window as unknown as { logText: Record<string, number> }).logText)
   const done = (await watch.done(damage))!
   t.diagnostic(JSON.stringify({ damage, hpLine: Math.round(marks['hp ' + damage] - done), rolling }))
-  assert.ok(!rolling.includes('เสีย ' + damage + ' HP') && !rolling.includes(String(damage)), 'while the dice roll, the accessibility tree has neither the damage nor the HP line: ' + rolling)
+  // Clock times ("- time: 14:57") are not totals: a damage of 5 or 14 must not match them.
+  const said = rolling.split('\n').filter(line => !/^\s*- time:/.test(line)).join('\n')
+  assert.ok(!said.includes('เสีย ' + damage + ' HP') && !said.match(new RegExp('\\b' + damage + '\\b')), 'while the dice roll, the accessibility tree has neither the damage nor the HP line: ' + rolling)
   assert.ok(marks['hp ' + damage] >= done - 20, 'the HP line enters the page only when the damage dice are done: ' + Math.round(marks['hp ' + damage] - done) + ' ms')
   assert.ok(marks['n ' + damage] >= done - 20, 'so does the damage total')
   assert.ok(marks['hp ' + damage] - done < 300, 'and right then')
