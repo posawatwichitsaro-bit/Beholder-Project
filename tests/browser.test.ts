@@ -4035,7 +4035,7 @@ test('DM searches the SRD, saves a monster template and places the creature with
 test('0.32.2: a chat line on a slow or failed reply is kept (sending, then failed with a retry) and shows once', { timeout: 90000 }, async t => {
   const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
   t.after(() => browser.close())
-  const { dm, mira, state, url } = await duelTable(browser, 'Slow chat', false)
+  const { mira, state, url } = await duelTable(browser, 'Slow chat', false)
   await mira.goto(url)
   await mira.locator(boardCanvas).waitFor()
   await openPanel(mira, 'บันทึกการผจญภัย')
@@ -4085,8 +4085,7 @@ test('0.32.2: a chat line on a slow or failed reply is kept (sending, then faile
   await mira.unroute('**/commands')
   const texts = ((await state()).log ?? []).filter(entry => entry.kind === 'chat').map(entry => entry.text)
   assert.deepEqual(texts, ['ช้าหน่อยนะ', 'ได้ยินไหม', 'รับแล้วแต่ตอบหาย'], 'each line once')
-  await openPanel(dm, 'บันทึกการผจญภัย')
-  assert.equal(await dm.locator('.adventure-log-list li').filter({ hasText: 'ได้ยินไหม' }).count(), 1)
+  assert.equal(await log.locator('li').filter({ hasText: 'ได้ยินไหม' }).count(), 1, 'and on her screen')
 })
 
 test('0.32.2: two people on one sheet: a save changes only what was edited, so Speed is not put back', { timeout: 60000 }, async t => {
