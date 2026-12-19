@@ -165,7 +165,8 @@
 .log-failed .log-body { opacity: 1; }
 .log-failed .log-outcome { color: var(--bh-crimson); font-weight: 700; }
 .log-retry { display: inline-flex; gap: 4px; grid-column: 3 / span 2; }
-.table .log-retry button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+.table .log-retry button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: transparent; border: 1px solid var(--bh-parchment-line); color: var(--bh-ink-strong); }
+.table .log-retry button:first-child { background: var(--bh-crimson); border-color: transparent; color: var(--bh-crimson-ink); }
 
 /* 0.23: the dice bar, the one place for every roll, always on screen at the bottom centre. */
 .dice-bar {
