@@ -29,7 +29,7 @@
   position: absolute;
   z-index: 3;
   pointer-events: none;
-  top: 22%;
+  top: min(35%, 18rem);
   left: 50%;
   width: min(92%, 36rem);
   transform: translateX(-50%);
@@ -69,8 +69,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .combat-entrance { animation: combat-sweep 2.2s both; }
-  .wound-edge[data-down=true]::after {
+  :root:not([data-motion=reduce]) .combat-entrance { animation: combat-sweep 2.2s both; }
+  :root:not([data-motion=reduce]) .wound-edge[data-down=true]::after {
     content: '';
     position: absolute;
     inset: 0;

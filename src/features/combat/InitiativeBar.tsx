@@ -75,7 +75,6 @@ export function InitiativeBar({ scene, room, focus, send }: {
   })() : undefined
 
   return <>
-    <div className="combat-vignette" aria-hidden="true" />
     <aside ref={rail} className="initiative-bar" aria-labelledby="turn-initiative-title" {...movable}>
       <MoveHandle id="initiative-bar" label="แถบลำดับเทิร์น" />
       <div className="initiative-emblem">

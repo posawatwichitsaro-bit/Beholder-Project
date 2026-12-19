@@ -2786,6 +2786,7 @@ async function watchVitals(page: Page, tokenId: string, name: string) {
         board: /"hp":\{"hp":(\d+),"maxHp":\d+(?:,"temp":(\d+))?/.exec(board?.tokens.get(tokenId)?.look ?? '')?.slice(1).join('/'),
         sheetHp: text(`article[aria-label="ชีต ${name}"] .sheet-hp-text`),
         sheetTemp: text(`article[aria-label="ชีต ${name}"] .sheet-temp`) ?? 'none',
+        wound: document.querySelector('.wound-edge')?.getAttribute('data-down') ?? 'none',
         deathSaves: document.querySelector(`article[aria-label="ชีต ${name}"] .sheet-death`) ? 'shown' : 'none',
         initiativeHp: document.querySelector(`[aria-label="HP ของ ${name}"]`)?.getAttribute('aria-valuenow') ?? undefined,
         initiativeTag: entry ? entry.querySelector('.initiative-tag')?.textContent ?? '' : undefined,
@@ -2858,7 +2859,7 @@ test('0.32.1 r4: a lethal hit and a Temp HP hit show nothing that follows from t
       results[label + ' ' + seat] = moved
       t.diagnostic(label + ' ' + seat + ' (ms after its damage dice) ' + JSON.stringify(moved))
       const expected = seat === 'mira'
-        ? kind === 'lethal' ? ['board', 'sheetHp', 'deathSaves', 'initiativeHp', 'initiativeTag', 'initiativeDown'] : ['board', 'sheetTemp']
+        ? kind === 'lethal' ? ['wound', 'board', 'sheetHp', 'deathSaves', 'initiativeHp', 'initiativeTag', 'initiativeDown'] : ['board', 'sheetTemp']
         : kind === 'lethal' ? ['board', 'initiativeHp', 'initiativeTag', 'dmOrder', 'card'] : ['board', 'card']
       for (const key of expected) assert.ok(moved[key], label + ' ' + seat + ': ' + key + ' changed in the end ' + JSON.stringify(changes[key]))
       for (const [key, change] of Object.entries(moved)) {
@@ -4030,4 +4031,42 @@ test('DM searches the SRD, saves a monster template and places the creature with
   const after = (await (await page.request.get(path)).json() as Snapshot).scenes[0].objects!.find(item => item.name === 'Barrel')!
   assert.deepEqual([after.x, after.y], [barrel.x + 2, barrel.y])
   await page.getByRole('toolbar', { name: 'คำสั่งของ Barrel' }).getByRole('button', exact('โต้ตอบกับ Object')).waitFor()
+})
+
+test('0.32.2: combat reaches both seats and only the wounded player gets the edge', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, url, command, sceneId, galen, ghoul } = await heldTable(browser, 'Battle standard')
+  await mira.setViewportSize({ width: 390, height: 844 })
+  await mira.emulateMedia({ reducedMotion: 'reduce' })
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas).waitFor()
+  }
+  await command(dm, { type: 'combat', sceneId, participants: [galen.id, ghoul.id] })
+  for (const page of [dm, mira]) {
+    const banner = page.locator('.combat-entrance')
+    await banner.waitFor({ timeout: 5000 })
+    assert.equal(await banner.textContent(), 'กำลังต่อสู้')
+    assert.equal(await banner.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
+    if (page === mira) assert.equal(await banner.evaluate(el => getComputedStyle(el).animationName), 'none')
+  }
+  if (process.env.BEHOLDER_SHOTS) {
+    await dm.waitForTimeout(550)
+    await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/combat.png' })
+    await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/combat-mobile.png' })
+  }
+  for (const page of [dm, mira]) {
+    await page.locator('.combat-entrance').waitFor({ state: 'detached', timeout: 5000 })
+    await page.locator('.combat-seal').waitFor()
+  }
+  for (const amount of [24, 8]) {
+    await command(dm, { type: 'adjustHp', sceneId, actorId: galen.id, amount, mode: 'damage' })
+    await mira.locator('.wound-edge[data-down=' + (amount === 8 ? 'true' : 'false') + ']').waitFor({ timeout: 6000 })
+    assert.equal(await mira.locator('.wound-edge').evaluate(el => getComputedStyle(el, '::after').animationName), 'none')
+    assert.equal(await dm.locator('.wound-edge').count(), 0)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/hp-' + (amount === 8 ? 0 : 8) + '.png' })
+  }
+  await command(dm, { type: 'end', sceneId })
+  for (const page of [dm, mira]) await page.locator('.combat-seal').waitFor({ state: 'detached' })
 })
