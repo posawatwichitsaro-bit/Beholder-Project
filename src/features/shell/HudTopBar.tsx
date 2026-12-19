@@ -1,5 +1,5 @@
 import { usePing } from '../help/TableStatus.tsx'
-import { Boxes, Menu, Search, Wifi, WifiOff } from 'lucide-react'
+import { Boxes, Menu, Search, Swords, Wifi, WifiOff } from 'lucide-react'
 import { BeholderEyeIcon, Button } from '../../ui/index.ts'
 import { appVersion } from '../../../shared/version.ts'
 
@@ -7,7 +7,8 @@ import { appVersion } from '../../../shared/version.ts'
  * The 58 px bar above the map: menu toggle, where the table is, the DM's
  * publish button, the Command Palette and who you are.
  */
-export function HudTopBar({ sceneName, roomName, preparing, live, canPublish, publish, railOpen, toggleRail, openPalette, openManage, bringParty, online, me, dm }: {
+export function HudTopBar({ fighting, sceneName, roomName, preparing, live, canPublish, publish, railOpen, toggleRail, openPalette, openManage, bringParty, online, me, dm }: {
+  fighting: boolean
   sceneName?: string; roomName: string
   /** DM is looking at a scene players cannot see yet. */
   preparing: boolean
@@ -29,7 +30,9 @@ export function HudTopBar({ sceneName, roomName, preparing, live, canPublish, pu
     <button type="button" className="hud-menu" aria-label="เมนูโต๊ะ" aria-expanded={railOpen} aria-controls="hud-rail" onClick={toggleRail}>
       <Menu size={20} aria-hidden="true" />
     </button>
-    <BeholderEyeIcon size={22} className="hud-brand" />
+    {fighting ? <span className="combat-seal" title="กำลังต่อสู้">
+      <Swords size={18} aria-hidden="true" /><span>กำลังต่อสู้</span>
+    </span> : <BeholderEyeIcon size={22} className="hud-brand" />}
     <div className="table-location hud-location">
       <h1>{sceneName ?? 'กระดาน'}</h1>
       <span>
