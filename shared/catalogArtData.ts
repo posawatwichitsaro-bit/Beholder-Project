@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:awakened-tree": "awakened-tree.webp",
+  "srd-5.2.1:awakened-shrub": "awakened-shrub.webp",
+  "srd-5.2.1:assassin": "assassin.webp",
+  "srd-5.2.1:archmage": "archmage.webp",
+  "srd-5.2.1:archelon": "archelon.webp",
+  "srd-5.2.1:ape": "ape.webp",
+  "srd-5.2.1:ankylosaurus": "ankylosaurus.webp",
+  "srd-5.2.1:ankheg": "ankheg.webp",
+  "srd-5.2.1:animated-rug-of-smothering": "animated-rug-of-smothering.webp",
+  "srd-5.2.1:animated-flying-sword": "animated-flying-sword.webp",
+  "srd-5.2.1:animated-armor": "animated-armor.webp",
+  "srd-5.2.1:ancient-white-dragon": "ancient-white-dragon.webp",
+  "srd-5.2.1:ancient-silver-dragon": "ancient-silver-dragon.webp",
+  "srd-5.2.1:ancient-green-dragon": "ancient-green-dragon.webp",
+  "srd-5.2.1:ancient-gold-dragon": "ancient-gold-dragon.webp",
+  "srd-5.2.1:ancient-copper-dragon": "ancient-copper-dragon.webp",
   "srd-5.2.1:young-white-dragon": "young-white-dragon.webp",
   "srd-5.2.1:young-silver-dragon": "young-silver-dragon.webp",
   "srd-5.2.1:young-red-dragon": "young-red-dragon.webp",
