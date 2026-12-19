@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:clay-golem": "clay-golem.webp",
+  "srd-5.2.1:chuul": "chuul.webp",
+  "srd-5.2.1:chimera": "chimera.webp",
+  "srd-5.2.1:chain-devil": "chain-devil.webp",
+  "srd-5.2.1:centaur-trooper": "centaur-trooper.webp",
+  "srd-5.2.1:cat": "cat.webp",
+  "srd-5.2.1:camel": "camel.webp",
+  "srd-5.2.1:bulette": "bulette.webp",
+  "srd-5.2.1:bugbear-warrior": "bugbear-warrior.webp",
+  "srd-5.2.1:bugbear-stalker": "bugbear-stalker.webp",
+  "srd-5.2.1:brown-bear": "brown-bear.webp",
+  "srd-5.2.1:bronze-dragon-wyrmling": "bronze-dragon-wyrmling.webp",
+  "srd-5.2.1:brass-dragon-wyrmling": "brass-dragon-wyrmling.webp",
+  "srd-5.2.1:bone-devil": "bone-devil.webp",
+  "srd-5.2.1:boar": "boar.webp",
+  "srd-5.2.1:blue-dragon-wyrmling": "blue-dragon-wyrmling.webp",
   "srd-5.2.1:awakened-tree": "awakened-tree.webp",
   "srd-5.2.1:awakened-shrub": "awakened-shrub.webp",
   "srd-5.2.1:assassin": "assassin.webp",
