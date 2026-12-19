@@ -92,8 +92,10 @@ export function damageKind(value: unknown): DamageKind {
 export const sceneOf = (room: Room, actorId: string) => room.scenes.find(scene => scene.tokens.some(token => token.actorId === actorId))?.id
 export const logLimit = 300
 /** Append an Adventure Log entry (keeps the most recent 300). */
-export function addLog(room: Room, entry: Omit<LogEntry, 'id' | 'at'>) {
-  room.log = [...(room.log ?? []), { id: id(), at: Date.now(), ...entry }].slice(-logLimit)
+/** Add a line to the adventure log; `entryId` (a chat line's commandId, 0.32.2) lets the sender match it to what they sent. */
+export function addLog(room: Room, entry: Omit<LogEntry, 'id' | 'at'>, entryId?: string) {
+  const known = entryId && !(room.log ?? []).some(item => item.id === entryId)
+  room.log = [...(room.log ?? []), { id: known ? entryId : id(), at: Date.now(), ...entry }].slice(-logLimit)
 }
 /** End `caster`'s Concentration and every effect tied to it, on anyone. */
 export function breakConcentration(room: Room, caster: Actor, reason: string) {

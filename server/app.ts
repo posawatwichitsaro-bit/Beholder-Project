@@ -280,6 +280,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
     })
     res.json({ copied: pieces.length, skipped })
   })
+  const revisionFree = new Set(['stepCharacter', 'chat'])
   app.post('/api/rooms/:id/commands', async (req, res) => {
     const command = req.body as Command
     if (!command || typeof command.commandId !== 'string' || !uuid.test(command.commandId)) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
@@ -297,8 +298,9 @@ export async function createApp(database: Database, assetDirectory: string, dist
         if (!rows[0].matches) throw new Conflict('รหัสคำสั่งนี้ถูกใช้แล้ว')
         return { receipt: rows[0].result }
       }
-      // An arrow step is relative and checks the current scene, owner and role under the room lock.
-      if (command.type !== 'stepCharacter' && command.revision !== room.revision) throw new Conflict('ข้อมูลเปลี่ยนแล้ว กรุณาลองอีกครั้ง')
+      // An arrow step is relative and checks the current scene, owner and role under the room lock. A chat line
+      // (0.32.2) only adds to the log: one sent while the table moved on is still meant, so it never comes back stale.
+      if (!revisionFree.has(String(command.type)) && command.revision !== room.revision) throw new Conflict('ข้อมูลเปลี่ยนแล้ว กรุณาลองอีกครั้ง')
       const clipboardSecret = command.type === 'pasteBoard' && profileSecret(clipboardCookie, req.headers.cookie)
       const clipboard = clipboardSecret ? (await query<{ pieces: BoardPiece[] }>(
         'SELECT pieces FROM board_clipboards WHERE browser_key=$1 AND account_key=$2',

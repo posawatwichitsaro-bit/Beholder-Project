@@ -4070,3 +4070,119 @@ test('0.32.2: combat reaches both seats and only the wounded player gets the edg
   await command(dm, { type: 'end', sceneId })
   for (const page of [dm, mira]) await page.locator('.combat-seal').waitFor({ state: 'detached' })
 })
+
+test('0.32.2: a chat line on a slow or failed reply is kept (sending, then failed with a retry) and shows once', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { mira, state, url } = await duelTable(browser, 'Slow chat', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas).waitFor()
+  await openPanel(mira, 'บันทึกการผจญภัย')
+  const log = mira.getByRole('region', exact('บันทึกการผจญภัย')).locator('.adventure-log-list')
+  const box = mira.getByLabel('ข้อความถึงโต๊ะ')
+  const isChat = (body: string | null) => Boolean(body && JSON.parse(body).type === 'chat')
+
+  // A slow reply: the line leaves the box at once and waits as "กำลังส่ง…"; what she types meanwhile stays.
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  await mira.route('**/commands', async route => {
+    if (!isChat(route.request().postData())) return route.continue()
+    await slow
+    await route.continue()
+  })
+  await box.fill('ช้าหน่อยนะ')
+  await mira.getByRole('button', exact('ส่ง')).click()
+  await log.locator('.log-outgoing').filter({ hasText: 'ช้าหน่อยนะ' }).filter({ hasText: 'กำลังส่ง…' }).waitFor()
+  assert.equal(await box.inputValue(), '')
+  await box.fill('ข้อความถัดไป')
+  release()
+  await log.locator('li:not(.log-outgoing)').filter({ hasText: 'ช้าหน่อยนะ' }).waitFor()
+  await log.locator('.log-outgoing').waitFor({ state: 'detached' })
+  assert.equal(await box.inputValue(), 'ข้อความถัดไป', 'the reply no longer wipes what was typed while it was on its way')
+  await mira.unroute('**/commands')
+
+  // No reply at all (both tries): the line stays as failed; its retry sends it, once.
+  await mira.route('**/commands', route => isChat(route.request().postData()) ? route.abort('failed') : route.continue())
+  await box.fill('ได้ยินไหม')
+  await mira.getByRole('button', exact('ส่ง')).click()
+  const failed = log.locator('.log-failed').filter({ hasText: 'ได้ยินไหม' })
+  await failed.getByText('ส่งไม่สำเร็จ').waitFor()
+  await mira.unroute('**/commands')
+  await failed.getByRole('button', exact('ส่งอีกครั้ง: ได้ยินไหม')).click()
+  await log.locator('li:not(.log-outgoing)').filter({ hasText: 'ได้ยินไหม' }).waitFor()
+
+  // The server took it but the reply was lost: the pushed line replaces the failed copy; a retry adds nothing.
+  await mira.route('**/commands', async route => {
+    if (!isChat(route.request().postData())) return route.continue()
+    await route.fetch()
+    await route.fulfill({ status: 502, body: '{}', contentType: 'application/json' })
+  })
+  await box.fill('รับแล้วแต่ตอบหาย')
+  await mira.getByRole('button', exact('ส่ง')).click()
+  await log.locator('li:not(.log-outgoing)').filter({ hasText: 'รับแล้วแต่ตอบหาย' }).waitFor()
+  await log.locator('.log-outgoing').waitFor({ state: 'detached' })
+  await mira.unroute('**/commands')
+  const texts = ((await state()).log ?? []).filter(entry => entry.kind === 'chat').map(entry => entry.text)
+  assert.deepEqual(texts, ['ช้าหน่อยนะ', 'ได้ยินไหม', 'รับแล้วแต่ตอบหาย'], 'each line once')
+  assert.equal(await log.locator('li').filter({ hasText: 'ได้ยินไหม' }).count(), 1, 'and on her screen')
+})
+
+test('0.32.2: two people on one sheet: a save changes only what was edited, so Speed is not put back', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, url, galen } = await duelTable(browser, 'Two editors', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas).waitFor()
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('button', exact('แก้ชีต')).click()
+  const form = mira.getByRole('dialog', exact('แก้ไขชีต'))
+  await form.getByLabel('ชื่อ', { exact: true }).waitFor()
+  // While Mira's editor is open (Speed 30), the DM sets Speed 25 in his own editor.
+  await dm.goto(url)
+  await dm.locator(boardCanvas).waitFor()
+  await openPanel(dm, 'ชีตในห้อง')
+  await dm.getByRole('button', exact('Galen')).click()
+  await dm.getByRole('article', { name: 'ชีต Galen' }).getByRole('button', exact('แก้ชีต')).click()
+  const dmForm = dm.getByRole('dialog', exact('แก้ไขชีต'))
+  await dmForm.getByLabel('ความเร็ว (ฟุต)').fill('25')
+  await dmForm.getByRole('button', exact('บันทึกชีต')).click()
+  await waitInPage(mira, async ([address, id]) => (await (await fetch(address as string)).json()).actors.find((actor: { id: string }) => actor.id === id).speed === 25,
+    [base + '/api/rooms/' + (await state()).id, galen.id] as const)
+  // Mira only renames and saves from her stale copy.
+  await form.getByLabel('ชื่อ', { exact: true }).fill('Galen the Bold')
+  await form.getByRole('button', exact('บันทึกชีต')).click()
+  await form.waitFor({ state: 'detached' })
+  const after = (await state()).actors.find(actor => actor.id === galen.id)!
+  assert.equal(after.name, 'Galen the Bold')
+  assert.equal(after.speed, 25, 'the DM\'s Speed stays')
+})
+
+test('0.32.2: a Blinded player\'s board shows only their own token; the DM\'s shows all; it comes back when it ends', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, galen, ghoul } = await duelTable(browser, 'Blinded board', false)
+  const tokenOf = async (actorId: string) => (await state()).scenes[0].tokens.find(token => token.actorId === actorId)!.id
+  const [hers, its] = [await tokenOf(galen.id), await tokenOf(ghoul.id)]
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  const drawn = (page: Page) => page.evaluate(() => [...(window as unknown as { beholderBoard: { tokens: Map<string, unknown> } }).beholderBoard.tokens.keys()].sort())
+  const until = async (page: Page, ids: string[]) => {
+    const want = JSON.stringify([...ids].sort())
+    for (let tries = 0; tries < 100 && JSON.stringify(await drawn(page)) !== want; tries++) await page.waitForTimeout(100)
+    assert.equal(JSON.stringify(await drawn(page)), want)
+  }
+  await until(mira, [hers, its])
+  await command(dm, { type: 'conditions', actorId: galen.id, conditions: [{ name: 'Blinded' }] })
+  await until(mira, [hers])
+  await until(dm, [hers, its])
+  // Not just covered up: the snapshot she gets has no other token.
+  const seen = (await (await mira.request.get(base + '/api/rooms/' + (await state()).id)).json()) as Snapshot
+  assert.deepEqual(seen.scenes[0].tokens.map(token => token.id), [hers])
+  assert.ok(seen.publicActors.some(actor => actor.id === ghoul.id), 'the Ghoul stays in the turn order')
+  await command(dm, { type: 'conditions', actorId: galen.id, conditions: [] })
+  await until(mira, [hers, its])
+})
