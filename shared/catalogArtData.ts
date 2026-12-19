@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:silver-dragon-wyrmling": "silver-dragon-wyrmling.webp",
+  "srd-5.2.1:shrieker-fungus": "shrieker-fungus.webp",
+  "srd-5.2.1:shield-guardian": "shield-guardian.webp",
+  "srd-5.2.1:shambling-mound": "shambling-mound.webp",
+  "srd-5.2.1:shadow": "shadow.webp",
+  "srd-5.2.1:seahorse": "seahorse.webp",
+  "srd-5.2.1:sea-hag": "sea-hag.webp",
+  "srd-5.2.1:scout": "scout.webp",
+  "srd-5.2.1:scorpion": "scorpion.webp",
+  "srd-5.2.1:satyr": "satyr.webp",
+  "srd-5.2.1:salamander": "salamander.webp",
+  "srd-5.2.1:sahuagin-warrior": "sahuagin-warrior.webp",
+  "srd-5.2.1:saber-toothed-tiger": "saber-toothed-tiger.webp",
+  "srd-5.2.1:rust-monster": "rust-monster.webp",
+  "srd-5.2.1:roper": "roper.webp",
+  "srd-5.2.1:riding-horse": "riding-horse.webp",
   "srd-5.2.1:rhinoceros": "rhinoceros.webp",
   "srd-5.2.1:remorhaz": "remorhaz.webp",
   "srd-5.2.1:reef-shark": "reef-shark.webp",
