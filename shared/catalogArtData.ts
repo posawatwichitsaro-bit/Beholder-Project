@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:vampire-familiar": "vampire-familiar.webp",
+  "srd-5.2.1:vampire": "vampire.webp",
+  "srd-5.2.1:unicorn": "unicorn.webp",
+  "srd-5.2.1:tyrannosaurus-rex": "tyrannosaurus-rex.webp",
+  "srd-5.2.1:troll-limb": "troll-limb.webp",
+  "srd-5.2.1:troll": "troll.webp",
+  "srd-5.2.1:triceratops": "triceratops.webp",
+  "srd-5.2.1:treant": "treant.webp",
+  "srd-5.2.1:tough-boss": "tough-boss.webp",
+  "srd-5.2.1:tough": "tough.webp",
+  "srd-5.2.1:tiger": "tiger.webp",
+  "srd-5.2.1:swarm-of-venomous-snakes": "swarm-of-venomous-snakes.webp",
+  "srd-5.2.1:swarm-of-ravens": "swarm-of-ravens.webp",
+  "srd-5.2.1:swarm-of-rats": "swarm-of-rats.webp",
+  "srd-5.2.1:swarm-of-piranhas": "swarm-of-piranhas.webp",
+  "srd-5.2.1:swarm-of-insects": "swarm-of-insects.webp",
   "srd-5.2.1:swarm-of-crawling-claws": "swarm-of-crawling-claws.webp",
   "srd-5.2.1:swarm-of-bats": "swarm-of-bats.webp",
   "srd-5.2.1:succubus": "succubus.webp",
