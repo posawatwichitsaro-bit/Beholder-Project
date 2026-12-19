@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:giant-centipede": "giant-centipede.webp",
+  "srd-5.2.1:giant-boar": "giant-boar.webp",
+  "srd-5.2.1:giant-bat": "giant-bat.webp",
+  "srd-5.2.1:giant-badger": "giant-badger.webp",
+  "srd-5.2.1:giant-ape": "giant-ape.webp",
+  "srd-5.2.1:ghoul": "ghoul.webp",
+  "srd-5.2.1:ghost": "ghost.webp",
+  "srd-5.2.1:ghast": "ghast.webp",
+  "srd-5.2.1:gelatinous-cube": "gelatinous-cube.webp",
+  "srd-5.2.1:gargoyle": "gargoyle.webp",
+  "srd-5.2.1:frost-giant": "frost-giant.webp",
+  "srd-5.2.1:frog": "frog.webp",
+  "srd-5.2.1:flying-snake": "flying-snake.webp",
+  "srd-5.2.1:flesh-golem": "flesh-golem.webp",
+  "srd-5.2.1:fire-giant": "fire-giant.webp",
+  "srd-5.2.1:fire-elemental": "fire-elemental.webp",
   "srd-5.2.1:ettin": "ettin.webp",
   "srd-5.2.1:ettercap": "ettercap.webp",
   "srd-5.2.1:erinyes": "erinyes.webp",
