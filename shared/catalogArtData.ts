@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:green-hag": "green-hag.webp",
+  "srd-5.2.1:green-dragon-wyrmling": "green-dragon-wyrmling.webp",
+  "srd-5.2.1:gray-ooze": "gray-ooze.webp",
+  "srd-5.2.1:gorgon": "gorgon.webp",
+  "srd-5.2.1:gold-dragon-wyrmling": "gold-dragon-wyrmling.webp",
+  "srd-5.2.1:goat": "goat.webp",
+  "srd-5.2.1:gnoll-warrior": "gnoll-warrior.webp",
+  "srd-5.2.1:gladiator": "gladiator.webp",
+  "srd-5.2.1:glabrezu": "glabrezu.webp",
+  "srd-5.2.1:gibbering-mouther": "gibbering-mouther.webp",
+  "srd-5.2.1:giant-wolf-spider": "giant-wolf-spider.webp",
+  "srd-5.2.1:giant-weasel": "giant-weasel.webp",
+  "srd-5.2.1:giant-wasp": "giant-wasp.webp",
+  "srd-5.2.1:giant-vulture": "giant-vulture.webp",
+  "srd-5.2.1:giant-venomous-snake": "giant-venomous-snake.webp",
+  "srd-5.2.1:giant-toad": "giant-toad.webp",
   "srd-5.2.1:giant-shark": "giant-shark.webp",
   "srd-5.2.1:giant-seahorse": "giant-seahorse.webp",
   "srd-5.2.1:giant-scorpion": "giant-scorpion.webp",
