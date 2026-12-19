@@ -4186,3 +4186,58 @@ test('0.32.2: a Blinded player\'s board shows only their own token; the DM\'s sh
   await command(dm, { type: 'conditions', actorId: galen.id, conditions: [] })
   await until(mira, [hers, its])
 })
+
+test('0.32.2: the DM Action Bar keeps its size beside the combat panel and the queue, and a player sees a downed monster as ล้มแล้ว, not 0 HP', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, sceneId, galen, ghoul } = await duelTable(browser, 'Bar beside queue', false)
+  await command(dm, { type: 'sheet', actorId: ghoul.id, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, ac: 10, attack: 60, damage: '1d4+2' } })
+  await command(dm, { type: 'next', sceneId })
+  assert.equal((await state()).scenes[0].combat!.order[(await state()).scenes[0].combat!.turn].actorId, ghoul.id)
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  await openPanel(dm, 'การต่อสู้')
+  await dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' }).waitFor()
+  const bar = dm.getByRole('region', exact('Action Bar ของ Ghoul'))
+  const normal = (await bar.boundingBox())!
+  // The Ghoul hits Galen from the bar (again after a natural 1) so the hit waits in the DM queue.
+  const queue = dm.locator('.damage-queue .queue-line')
+  for (let tries = 0; tries < 6 && !await queue.count(); tries++) {
+    await bar.getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(dm, 6, 7)
+    await dm.mouse.click(at.x, at.y)
+    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
+    await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
+  }
+  await queue.first().waitFor()
+  await dm.waitForTimeout(500)
+  const box = (await bar.boundingBox())!
+  const queueBox = (await dm.locator('.damage-queue').boundingBox())!
+  t.diagnostic(JSON.stringify({ normal, box, queueBox }))
+  // 0.32.2: it was squeezed to a 44px sliver (the combat panel's width was taken off twice).
+  assert.ok(box.width >= 300 && box.height >= normal.height - 1, 'the bar keeps a usable size: ' + JSON.stringify(box))
+  assert.ok(box.x + box.width <= queueBox.x + 1, 'and stays left of the queue: ' + JSON.stringify({ box, queueBox }))
+  assert.ok(queueBox.x + queueBox.width <= (await dm.locator('.combat-panel').boundingBox())!.x, 'the queue stays out of the combat panel')
+  const card = await dm.locator('.action-result').boundingBox()
+  if (card) assert.ok(card.x >= 0, 'the result card stays on screen: ' + JSON.stringify(card))
+  // Phone: the board has the top half; the open sheet must not shrink to a sliver either.
+  await dm.setViewportSize({ width: 390, height: 844 })
+  const open = dm.getByRole('button', exact('เปิด Action Bar'))
+  if (await open.count()) await open.click()
+  await dm.waitForTimeout(500)
+  const phone = (await bar.boundingBox())!
+  assert.ok(phone.height >= 110, 'the phone sheet keeps a usable height: ' + JSON.stringify(phone))
+
+  // A downed monster: the player reads a word, the DM the number.
+  await command(dm, { type: 'sheet', actorId: ghoul.id, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 0, maxHp: 900, ac: 10 } })
+  const tag = (page: Page) => page.locator('.initiative-entry', { hasText: 'Ghoul' }).locator('.initiative-tag')
+  await mira.locator('.initiative-entry.turn-down', { hasText: 'Ghoul' }).waitFor({ timeout: 10000 })
+  assert.match(await tag(mira).textContent() ?? '', /ล้มแล้ว/)
+  assert.doesNotMatch(await mira.locator('.initiative-bar').textContent() ?? '', /0 HP/, 'no monster HP number for the player')
+  await dm.setViewportSize({ width: 1280, height: 800 })
+  await dm.locator('.initiative-entry.turn-down', { hasText: 'Ghoul' }).waitFor({ timeout: 10000 })
+  assert.match(await tag(dm).textContent() ?? '', /0 HP/)
+  void galen
+})
