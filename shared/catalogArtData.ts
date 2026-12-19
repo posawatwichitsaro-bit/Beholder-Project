@@ -455,6 +455,8 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:efreeti": "efreeti.webp",
+  "srd-5.2.1:earth-elemental": "earth-elemental.webp",
   "srd-5.2.1:clay-golem": "clay-golem.webp",
   "srd-5.2.1:chuul": "chuul.webp",
   "srd-5.2.1:chimera": "chimera.webp",
