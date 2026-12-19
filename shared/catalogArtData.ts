@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:young-red-dragon": "young-red-dragon.webp",
+  "srd-5.2.1:young-green-dragon": "young-green-dragon.webp",
+  "srd-5.2.1:young-gold-dragon": "young-gold-dragon.webp",
+  "srd-5.2.1:young-copper-dragon": "young-copper-dragon.webp",
+  "srd-5.2.1:young-bronze-dragon": "young-bronze-dragon.webp",
+  "srd-5.2.1:young-brass-dragon": "young-brass-dragon.webp",
+  "srd-5.2.1:young-blue-dragon": "young-blue-dragon.webp",
+  "srd-5.2.1:young-black-dragon": "young-black-dragon.webp",
+  "srd-5.2.1:xorn": "xorn.webp",
+  "srd-5.2.1:wyvern": "wyvern.webp",
+  "srd-5.2.1:wraith": "wraith.webp",
+  "srd-5.2.1:worg": "worg.webp",
+  "srd-5.2.1:winter-wolf": "winter-wolf.webp",
+  "srd-5.2.1:will-o-wisp": "will-o-wisp.webp",
+  "srd-5.2.1:wight": "wight.webp",
+  "srd-5.2.1:white-dragon-wyrmling": "white-dragon-wyrmling.webp",
   "srd-5.2.1:werewolf": "werewolf.webp",
   "srd-5.2.1:weretiger": "weretiger.webp",
   "srd-5.2.1:wererat": "wererat.webp",
