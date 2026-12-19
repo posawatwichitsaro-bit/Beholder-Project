@@ -322,7 +322,8 @@
     max-height: max(96px, calc(100% - var(--hud-below-turn) - var(--ab-height, 0px) - 12px));
   }
   .table.in-combat:has(.action-result) .action-bar.sheet:not(.collapsed) {
-    max-height: min(60%, calc(100% - var(--hud-below-turn) - 146px));
+    /* 0.32.2: never a sliver (the DM phone with the combat panel has only the top half). */
+    max-height: min(60%, max(120px, calc(100% - var(--hud-below-turn) - 146px)));
   }
   .table.in-combat:has(.action-bar.collapsed) .action-result {
     max-height: max(96px, calc(100% - var(--hud-below-turn) - 210px));

@@ -141,10 +141,13 @@
 @media (min-width: 641px) {
   .table { --ab-queue-space: calc(var(--hud-rail, 60px) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
   .table:has(> .hud-dock:not([hidden])) { --ab-queue-space: calc(var(--hud-rail, 60px) + var(--hud-dock-width) + 4 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
-  .table.with-combat { --ab-queue-space: calc(var(--combat-width) + 3 * var(--hud-gap, 12px) + min(330px, 100% - 32px)); }
+  /* 0.32.2: the bar, the queue and the result card all sit in .workspace, which already ends at the combat panel,
+     so the space is the same with or without it. On a narrow screen the gap left of the queue can be tiny:
+     the bar keeps a usable width (min-width wins over max-width) rather than shrinking to a sliver. */
   .table:has(.damage-queue) .action-bar {
     left: 76px; transform: none;
     max-width: calc(100% - 76px - var(--ab-queue-space));
+    min-width: min(320px, calc(100% - 92px));
   }
 }
 @media (max-width: 640px) {
@@ -154,6 +157,13 @@
      view, tuck the sheet to settle it) and the sheet stops below that header. */
   .table:has(.action-bar.sheet:not(.collapsed)) .damage-queue .damage-queue-list { display: none; }
   .table:has(.damage-queue) .action-bar.sheet:not(.collapsed) { max-height: min(60%, calc(100% - 300px)); }
+  /* 0.32.2: with the combat panel open the board (and this sheet) gets only the top half of the phone, where
+     "100% - 300px" left a 20–60px sliver. The folded queue sits just under the turn order, so stop below that,
+     and never go under a usable height. */
+  .table:has(.damage-queue) .action-bar.sheet:not(.collapsed) { max-height: min(60%, max(140px, calc(100% - 300px))); }
+  .table.in-combat:has(.damage-queue) .action-bar.sheet:not(.collapsed) {
+    max-height: min(60%, max(140px, calc(100% - var(--initiative-height, 100px) - 70px)));
+  }
   /* The dice menu, once opened, is what the player is using: it goes over the sheet (history tab included)… */
   .table:has(.dice-bar.open) .action-bar.sheet { z-index: 1; }
   /* …while aiming, the target HUD and its confirm button go over the dice menu. */
@@ -167,7 +177,7 @@
   /* The result card stands above the bar (its height comes from the bar itself), so the bar's toggle stays free. */
   .table .action-result { bottom: calc(150px + var(--ab-height, 0px) + 8px); max-height: calc(100% - 150px - var(--ab-height, 0px) - 80px); overflow: auto; }
   /* With the DM queue on the right, the card moves left of it, like the bar. */
-  .table:has(.damage-queue) .action-result { right: var(--ab-queue-space); }
+  .table:has(.damage-queue) .action-result { right: min(var(--ab-queue-space), calc(100% - min(300px, 100% - 32px) - 8px)); }
 }
 @media (max-width: 640px) {
   /* The dice menu and the sheet both want the lower half: while the dice menu is open the sheet steps away

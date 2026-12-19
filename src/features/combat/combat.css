@@ -69,7 +69,8 @@
   background: var(--bh-parchment); color: var(--bh-ink); box-shadow: var(--bh-shadow-3); overflow: hidden;
 }
 .table:has(> .hud-dock:not([hidden])) .damage-queue { right: calc(var(--hud-rail) + 2 * var(--hud-gap) + var(--hud-dock-width)); }
-.with-combat .damage-queue { right: calc(var(--combat-width) + var(--hud-gap)); }
+/* 0.32.2: no .with-combat rule here. The queue lives in .workspace, which already stops at the combat panel
+   (legacy.css), so adding --combat-width again pushed it far left and squeezed the Action Bar. */
 .damage-queue header { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--bh-crimson); color: var(--bh-crimson-ink); flex-wrap: wrap; }
 .damage-queue h2 { flex: 1; margin: 0; font: 700 15px var(--bh-font-heading); color: inherit; }
 .damage-queue header label.queue-check { color: inherit; font-size: 12px; }
@@ -276,7 +277,7 @@ ul.token-card-attacks { display: grid; gap: 2px; }
 /* 0.31 (UI audit E): not colour alone. */
 /* Foes in the initiative bar get a second ring; allies keep one. */
 .initiative-entry[data-side='foe'] .initiative-portrait { box-shadow: 0 0 0 2px var(--bh-bg), 0 0 0 3px var(--_rim); }
-/* Down (0 HP): grey portrait as well as faded, and the tag says 0 HP. */
+/* Down (0 HP): grey portrait as well as faded; the tag says 0 HP (or ล้มแล้ว where the numbers are hidden). */
 .initiative-entry.turn-down .initiative-portrait { filter: grayscale(1); }
 /* Moved past Speed. */
 .initiative-moved.over::before { content: '⚠ '; }
