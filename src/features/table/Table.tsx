@@ -16,6 +16,7 @@ import { ItemCatalogPicker } from '../items/ItemCatalogPicker.tsx'
 import { loadMonsterCatalog } from '../manual/catalog.ts'
 import { upgradeFromSrd } from '../../../shared/monsterManual.ts'
 import { Board } from '../board/Board.tsx'
+import { CombatFeedback } from '../combat/CombatFeedback.tsx'
 import { CombatPanel } from '../combat/CombatPanel.tsx'
 import { DamageTypeSelect } from '../combat/CombatEffects.tsx'
 import { hpPopoverPlace, tokenRect } from './hpPopoverPlace.ts'
@@ -672,7 +673,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   ]
 
   return <main className={'table hud' + (combatOpen ? ' with-combat' : '') + (showTurnRail ? ' in-combat' : '')}>
-    <HudTopBar sceneName={scene?.name} roomName={room.name} preparing={preparing} live={Boolean(scene && scene.id === room.activeSceneId)}
+    <HudTopBar fighting={Boolean(published?.combat)} sceneName={scene?.name} roomName={room.name} preparing={preparing} live={Boolean(scene && scene.id === room.activeSceneId)}
       canPublish={preparing} publish={() => void commandHere({ type: 'activate' })}
       railOpen={railOpen} toggleRail={() => setRailOpen(open => !open)} openPalette={() => setPaletteOpen(true)}
       openManage={dm ? () => setManageOpen(true) : undefined} bringParty={partyMissing.length ? { names: partyMissing.map(item => item.name), run: () => void commandHere({ type: 'bringParty' }) } : undefined} online={online} me={room.me.name} dm={dm} />
@@ -802,6 +803,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       </div>}
       <DiceBar room={room} scene={scene} send={commandHere} rolls={room.rolls} history={rollHistory} open={diceOpen} setOpen={setDiceOpen}
         privateRoll={privateRoll} setPrivateRoll={setPrivateRoll} targetId={dm ? combatTarget || boardSelected || undefined : attackTarget || undefined} pickedActorId={boardSelected || undefined} />
+      <CombatFeedback fighting={Boolean(published?.combat)} room={room} />
       <DiceReveal rolls={room.rolls} />
       <RollFeed rolls={room.rolls} />
       {scene && showTurnRail && <InitiativeBar scene={scene} room={room} send={commandHere} focus={actorId => {

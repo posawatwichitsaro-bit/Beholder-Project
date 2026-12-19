@@ -1,0 +1,93 @@
+.combat-seal, .combat-standard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45em;
+  color: #fff2ce;
+  background: linear-gradient(#ffdf9a24, transparent 48%, #21040d55),
+    radial-gradient(ellipse, #a82d35, #55121e 80%);
+  text-shadow: 0 2px 3px #2c0713;
+  font: 700 .88rem/1.5 var(--bh-font-heading);
+}
+
+.combat-seal {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid #cf9b58;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px #320916, 0 2px 5px #0009;
+}
+
+.combat-seal svg, .combat-standard svg { color: #ffda8d; filter: drop-shadow(0 2px 1px #400917); }
+
+@media (max-width: 900px) {
+  .combat-seal { padding: 5px; }
+  .combat-seal span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+}
+
+.combat-entrance {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  top: min(35%, 18rem);
+  left: 50%;
+  width: min(92%, 36rem);
+  transform: translateX(-50%);
+  filter: drop-shadow(0 6px 6px #080208aa);
+}
+
+.combat-standard {
+  position: relative;
+  font-size: clamp(1.6rem, min(7vw, 6vh), 3rem);
+  padding: .3em 0;
+  clip-path: polygon(0 0, 100% 0, 94% 50%, 100% 100%, 0 100%, 6% 50%);
+  border-block: 2px solid #e9be74;
+  box-shadow: inset 0 0 0 4px #460d18, inset 0 0 0 5px #e4a55299, inset 0 0 24px #21010c;
+}
+
+.combat-standard svg { width: 1em; height: 1em; }
+.combat-standard::before, .combat-standard::after {
+  content: '';
+  width: 14%;
+  height: .32em;
+  background: linear-gradient(90deg, transparent, #f0bc68, #fff5b7);
+  clip-path: polygon(0 44%, 80% 44%, 90% 0, 100% 50%, 90% 100%, 80% 56%, 0 56%);
+}
+.combat-standard::after { transform: scaleX(-1); }
+
+.wound-edge {
+  position: fixed;
+  pointer-events: none;
+  z-index: 4;
+  inset: 0;
+  box-shadow: inset 0 0 clamp(28px, 8vmin, 90px) #ff162b;
+  background: radial-gradient(ellipse closest-side, transparent 85%, #ae001400 96%, #af001b66 142%);
+}
+
+.wound-edge[data-down=true] {
+  box-shadow: inset 0 0 5px #ff5448, inset 0 0 clamp(42px, 11vmin, 130px) #c40020;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion=reduce]) .combat-entrance { animation: combat-sweep 2.2s both; }
+  :root:not([data-motion=reduce]) .wound-edge[data-down=true]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 5vmin #ff3232;
+    animation: wound-beat 3.6s ease-in-out infinite;
+  }
+}
+
+@keyframes combat-sweep {
+  0% { transform: translateX(-125%) skewX(-12deg); opacity: 0; }
+  15% { transform: translateX(-48%); opacity: 1; }
+  22%, 80% { transform: translateX(-50%); opacity: 1; }
+  100% { transform: translate(-50%, -30%) scale(.92); opacity: 0; }
+}
+@keyframes wound-beat {
+  0%, 40%, 100% { opacity: 0; }
+  12% { opacity: .55; }
+  24% { opacity: .18; }
+  30% { opacity: .36; }
+}
