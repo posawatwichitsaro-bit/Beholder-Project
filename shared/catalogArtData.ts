@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:mummy-lord": "mummy-lord.webp",
+  "srd-5.2.1:mummy": "mummy.webp",
+  "srd-5.2.1:mule": "mule.webp",
+  "srd-5.2.1:minotaur-skeleton": "minotaur-skeleton.webp",
+  "srd-5.2.1:minotaur-of-baphomet": "minotaur-of-baphomet.webp",
+  "srd-5.2.1:merrow": "merrow.webp",
+  "srd-5.2.1:merfolk-skirmisher": "merfolk-skirmisher.webp",
+  "srd-5.2.1:medusa": "medusa.webp",
+  "srd-5.2.1:mastiff": "mastiff.webp",
+  "srd-5.2.1:marilith": "marilith.webp",
+  "srd-5.2.1:manticore": "manticore.webp",
+  "srd-5.2.1:mammoth": "mammoth.webp",
+  "srd-5.2.1:magmin": "magmin.webp",
+  "srd-5.2.1:magma-mephit": "magma-mephit.webp",
+  "srd-5.2.1:mage": "mage.webp",
+  "srd-5.2.1:lizard": "lizard.webp",
   "srd-5.2.1:lion": "lion.webp",
   "srd-5.2.1:lemure": "lemure.webp",
   "srd-5.2.1:lamia": "lamia.webp",
