@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Dices, Flag, HeartPulse, Map as MapIcon, MessageCircle, Send, Swords, UserPlus, Volume2, VolumeX } from 'lucide-react'
+import { Dices, Flag, HeartPulse, Map as MapIcon, MessageCircle, RotateCcw, Send, Swords, UserPlus, Volume2, VolumeX, X } from 'lucide-react'
 import type { LogEntry, Snapshot } from '../../../shared/model.ts'
 import type { Send as SendCommand } from '../../state/useCommand.ts'
 import { usePrefs } from '../../state/prefs.ts'
@@ -8,6 +8,7 @@ import { diceOutcome } from './diceOutcome.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { timeline } from './timeline.ts'
 import { logWaits, useWaiting, waitingSince } from './dice3d/waiting.ts'
+import { retryChat, sendChat, useChatOutbox, waitingLines } from '../../state/chatOutbox.ts'
 
 const icons: Record<LogEntry['kind'], ReactNode> = {
   chat: <MessageCircle size={14} />, scene: <MapIcon size={14} />, combat: <Swords size={14} />,
@@ -37,10 +38,19 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
   const all = useMemo(() => timeline(room.rolls, room.log ?? []), [room.rolls, room.log])
   const since = waitingSince(room.rolls, waiting)
   const entries = all.filter(item => item.type === 'roll' ? !waiting.has(item.roll.id) : !logWaits(item.entry, since))
+  // 0.32.2: this seat's chat lines still on their way (or that failed), after the table's own lines.
+  const outbox = useChatOutbox(state => state.lines)
+  const dropLine = useChatOutbox(state => state.drop)
+  const outgoing = waitingLines(outbox, room.id, room.log ?? [])
+  useEffect(() => {
+    // A failed line the log holds after all (the reply was lost, not the line) is done.
+    const shown = new Set((room.log ?? []).map(entry => entry.id))
+    for (const line of useChatOutbox.getState().lines) if (shown.has(line.id)) dropLine(line.id)
+  }, [room.log, dropLine])
   useEffect(() => {
     const element = list.current
     if (element && pinnedToBottom.current) element.scrollTop = element.scrollHeight
-  }, [entries.length])
+  }, [entries.length, outgoing.length])
 
   async function submit() {
     const text = message.trim()
@@ -48,14 +58,22 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
     const rollCommand = /^\/r(?:oll)?\s+(.+)$/i.exec(text)
     // "/w Name message" whispers to that member (longest name first, so "Mira B" beats "Mira").
     const whisper = /^\/w\s+(.+)$/i.exec(text)
-    let command: Record<string, unknown> = rollCommand ? { type: 'roll', formula: rollCommand[1].replace(/\s+/g, '') } : { type: 'chat', text, ...(to ? { to } : {}) }
+    if (rollCommand) {
+      const typed = message
+      const ok = await send({ type: 'roll', formula: rollCommand[1].replace(/\s+/g, '') })
+      // Only what was sent leaves the box: anything typed while the roll was on its way stays.
+      if (ok) setMessage(current => current === typed ? '' : current)
+      return
+    }
+    let line = { text, to }
     if (whisper) {
       const target = [...others].sort((a, b) => b.name.length - a.name.length).find(member => whisper[1].toLowerCase().startsWith(member.name.toLowerCase() + ' '))
       if (!target) { setNotice('ไม่พบผู้รับ · พิมพ์ /w ชื่อ ข้อความ'); return }
-      command = { type: 'chat', to: target.id, text: whisper[1].slice(target.name.length + 1).trim() }
+      line = { to: target.id, text: whisper[1].slice(target.name.length + 1).trim() }
     }
-    const ok = await send(command)
-    if (ok) setMessage('')
+    // 0.32.2: a chat line leaves the box at once and waits in the log as "กำลังส่ง…" (a failed one keeps a retry).
+    setMessage('')
+    await sendChat(send, room.id, line.text, line.to || undefined)
   }
 
   return <section className="adventure-log" aria-label="บันทึกการผจญภัย">
@@ -98,6 +116,16 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
           <time className="log-time">{clock(entry.at)}</time>
         </li>
       })}
+      {outgoing.map(line => <li key={line.id} className={'log-chat log-outgoing' + (line.to ? ' log-whisper' : '') + (line.failed ? ' log-failed' : '')}>
+        <span className="log-icon" aria-hidden="true">{icons.chat}</span>
+        <span className="log-body"><span className="log-who">{room.me.name}</span>
+          {line.to && <span className="log-whisper-tag"> กระซิบถึง {memberName(line.to)}</span>} {line.text}
+          <span className="log-outcome" role={line.failed ? 'alert' : undefined}> · {line.failed ? 'ส่งไม่สำเร็จ' : 'กำลังส่ง…'}</span></span>
+        {line.failed && <span className="log-retry">
+          <button type="button" onClick={() => void retryChat(send, line.id)} aria-label={'ส่งอีกครั้ง: ' + line.text} title="ส่งอีกครั้ง"><RotateCcw size={13} aria-hidden="true" /></button>
+          <button type="button" onClick={() => dropLine(line.id)} aria-label={'ทิ้งข้อความ: ' + line.text} title="ทิ้งข้อความ"><X size={13} aria-hidden="true" /></button>
+        </span>}
+      </li>)}
     </ol>
     <form className="adventure-log-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <select aria-label="ส่งถึง" value={to} onChange={event => setTo(event.target.value)} title="กระซิบถึงคนเดียว (DM เห็นทุกการกระซิบ)">

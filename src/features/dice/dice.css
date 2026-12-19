@@ -160,6 +160,13 @@
 .log-whisper-tag { color: #a890d8; font-size: .8em; }
 .adventure-log-form select { max-width: 8.5rem; }
 
+/* 0.32.2: this seat's chat line on its way (faint), or one that failed (red, with retry and discard). */
+.log-outgoing .log-body { opacity: .7; }
+.log-failed .log-body { opacity: 1; }
+.log-failed .log-outcome { color: var(--bh-crimson); font-weight: 700; }
+.log-retry { display: inline-flex; gap: 4px; grid-column: 3 / span 2; }
+.table .log-retry button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+
 /* 0.23: the dice bar, the one place for every roll, always on screen at the bottom centre. */
 .dice-bar {
   position: absolute; z-index: 3; left: 50%; bottom: 10px; transform: translateX(-50%);
