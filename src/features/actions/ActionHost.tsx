@@ -17,6 +17,7 @@ import { ActionBar, costMarks } from './ActionBar.tsx'
 import type { BarAction } from './types.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
+import { useHudHeight } from '../../ui/useHudHeight.ts'
 import { aimPick, maxTargets, needsTarget, withOptions } from './aim.ts'
 import type { Aim } from './aim.ts'
 
@@ -203,6 +204,8 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
 /** One card for any action's result: what happened, the dice behind it on one click, and warnings. */
 function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Result; dm: boolean; close: () => void }) {
   const [open, setOpen] = useState(false)
+  // 0.32.2: the DM queue (desktop, little room) and the phone sheet keep clear of the card by its height (actions.css).
+  const ref = useHudHeight<HTMLElement>('--result-height')
   const found = result.rollIds.length
     ? result.rollIds.map(id => room.rolls.find(roll => roll.id === id)).filter((roll): roll is Roll => Boolean(roll))
     : []
@@ -215,7 +218,7 @@ function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Resul
     return () => clearTimeout(timer)
   }, [result.at, found.length])
   const name = (id?: string) => id ? room.publicActors.find(item => item.id === id)?.name : undefined
-  return <section className="action-result" role="region" aria-label={'ผล ' + result.name}>
+  return <section ref={ref} className="action-result" role="region" aria-label={'ผล ' + result.name}>
     <header><b>{result.name}</b>
       <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
     {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : 'ส่งแล้ว'}</p>}

@@ -4241,3 +4241,57 @@ test('0.32.2: the DM Action Bar keeps its size beside the combat panel and the q
   assert.match(await tag(dm).textContent() ?? '', /0 HP/)
   void galen
 })
+
+test('0.32.2: at 1024 px and on small phones the DM Action Bar, the queue and the result card do not overlap', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, command, url, sceneId, ghoul } = await duelTable(browser, 'Bar queue card', false)
+  await command(dm, { type: 'sheet', actorId: ghoul.id, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, ac: 10, attack: 60, damage: '1d4+2' } })
+  await command(dm, { type: 'next', sceneId })
+  await dm.setViewportSize({ width: 1024, height: 768 })
+  await dm.goto(url)
+  await dm.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await openPanel(dm, 'การต่อสู้')
+  await dm.getByRole('complementary', { name: 'แผงต่อสู้ DM' }).waitFor()
+  const bar = dm.getByRole('region', exact('Action Bar ของ Ghoul'))
+  const queue = dm.locator('.damage-queue .queue-line')
+  for (let tries = 0; tries < 6 && !await queue.count(); tries++) {
+    await bar.getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(dm, 6, 7)
+    await dm.mouse.click(at.x, at.y)
+    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
+    await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
+  }
+  await queue.first().waitFor()
+  await dm.locator('.action-result').waitFor()
+  type Box = { x: number, y: number, width: number, height: number }
+  const rects = () => dm.evaluate(() => {
+    const box = (selector: string) => {
+      const element = document.querySelector(selector)
+      if (!element || getComputedStyle(element).visibility === 'hidden') return null
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return width && height ? { x, y, width, height } : null
+    }
+    return { bar: box('.action-bar'), queue: box('.damage-queue'), card: box('.action-result'), panel: box('.combat-panel') }
+  })
+  const meet = (a: Box | null, b: Box | null) => !!a && !!b && a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1
+  const failures: string[] = []
+  for (const [width, height] of [[1024, 768], [1100, 700], [1280, 800], [1440, 900], [390, 844], [360, 740], [320, 568]]) {
+    await dm.setViewportSize({ width, height })
+    const open = dm.getByRole('button', exact('เปิด Action Bar'))
+    if (await open.count()) await open.click()
+    await dm.waitForTimeout(400)
+    const seen = await rects()
+    t.diagnostic(width + 'x' + height + ' ' + JSON.stringify(seen))
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/bar-' + width + 'x' + height + '.png' })
+    const wrong = [
+      !(seen.bar && seen.bar.height >= 100 && seen.bar.width >= 200) && 'the bar is a sliver',
+      meet(seen.bar, seen.queue) && 'the bar meets the queue',
+      meet(seen.bar, seen.card) && 'the bar meets the result card',
+      meet(seen.queue, seen.card) && 'the queue meets the result card',
+      [seen.bar, seen.queue, seen.card].some(item => item && (item.x < 0 || item.x + item.width > width + 1)) && 'off screen'
+    ].filter(Boolean)
+    if (wrong.length) failures.push(width + 'x' + height + ': ' + wrong.join(', ') + ' ' + JSON.stringify(seen))
+  }
+  assert.deepEqual(failures, [])
+})

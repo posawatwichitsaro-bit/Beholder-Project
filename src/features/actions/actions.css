@@ -240,3 +240,43 @@
   .table:has(.action-bar.sheet.collapsed) .pending-saves { bottom: calc(140px + var(--ab-height, 0px) + 8px); }
   .table:has(.action-bar.sheet) .pending-saves { max-height: max(120px, calc(100% - var(--ab-height, 0px) - 160px)); overflow: auto; }
 }
+
+/* ---------- 0.32.2: the bar, the DM queue and the result card never overlap ---------- */
+/* Desktop. DamageQueue measures the room left of the queue (queueFit.ts) into data-fit:
+   wide     the bar (and the card above it) fit beside the queue: the rules above.
+   crowded  the bar does not (about 1024 px with the combat panel): it runs under the queue, so the queue climbs to
+            just below the turn order and stops above the bar; the card stays beside the queue, as wide as there is room.
+   stacked  not even the card fits beside it: the card goes under the queue, above the bar, and the queue stops above it. */
+@media (min-width: 641px) {
+  .table .damage-queue[data-fit=crowded], .table .damage-queue[data-fit=stacked] {
+    --queue-top: max(64px, var(--hud-below-turn, 0px));
+    top: var(--queue-top);
+    max-height: calc(100% - var(--queue-top) - 150px - var(--ab-height, 0px) - 8px);
+  }
+  .table:has(.action-result) .damage-queue[data-fit=stacked] {
+    max-height: calc(100% - var(--queue-top) - 150px - var(--ab-height, 0px) - 16px - var(--result-height, 0px));
+  }
+  .table:has(.damage-queue[data-fit=crowded]) .action-result { left: 76px; right: var(--ab-queue-space); width: auto; }
+  .table:has(.damage-queue[data-fit=stacked]) .action-result {
+    left: auto; right: calc(var(--hud-rail, 60px) + var(--hud-gap, 12px)); width: min(330px, calc(100% - 32px));
+    /* Leaves the queue its header and a line. */
+    max-height: calc(100% - max(64px, var(--hud-below-turn, 0px)) - 150px - var(--ab-height, 0px) - 16px - 100px);
+  }
+  .table:has(> .hud-dock:not([hidden])):has(.damage-queue[data-fit=stacked]) .action-result {
+    right: calc(var(--hud-rail) + 2 * var(--hud-gap) + var(--hud-dock-width));
+  }
+}
+/* Phones with the combat panel open: the board has the top half, too little for the turn order, the queue, the card
+   and the sheet. The panel lists the turn order itself, so the queue (folded while the sheet is open) and the card
+   (gone after a few seconds) sit over the turn order, one under the other, and the sheet takes the rest, never
+   less than 110 px: then the card scrolls instead. */
+@media (max-width: 640px) {
+  .table.with-combat .workspace .damage-queue { top: 4px; left: 8px; right: 8px; width: auto; max-height: max(44px, calc(100% - 130px)); }
+  .table.with-combat .workspace .action-result {
+    top: calc(8px + var(--queue-height, 0px)); left: 8px; right: 8px; width: auto; bottom: auto; z-index: 4;
+    max-height: max(40px, calc(100% - 12px - var(--queue-height, 0px) - 110px));
+  }
+  .table.with-combat .workspace .action-bar.sheet.sheet:not(.collapsed) {
+    max-height: min(60%, max(110px, calc(100% - 12px - var(--queue-height, 0px) - var(--result-height, 0px))));
+  }
+}

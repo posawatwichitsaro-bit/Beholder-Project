@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { DamageKind, Roll, Snapshot } from '../../../shared/model.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { MoveHandle, useMovable } from '../../ui/index.ts'
+import { useHudHeight } from '../../ui/useHudHeight.ts'
+import { useQueueFit } from './queueFit.ts'
 import { DamageTypeSelect } from './CombatEffects.tsx'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
 
@@ -54,9 +56,13 @@ export function DamageQueue({ room, send }: { room: Snapshot; send: Send }) {
   const waiting = useWaiting(state => state.ids)
   const queue = room.combatQueue ?? []
   const movable = useMovable('damage-queue')
-  if (room.me.role !== 'dm' || !queue.length) return null
+  const shown = room.me.role === 'dm' && queue.length > 0
+  // 0.32.2: the card and the phone sheet stack under the queue, so they need its height and its room on the board.
+  const ref = useHudHeight<HTMLElement>('--queue-height', shown)
+  const fit = useQueueFit(ref, shown)
+  if (!shown) return null
   const name = (id?: string) => room.publicActors.find(actor => actor.id === id)?.name ?? 'ตัวละคร'
-  return <section className="damage-queue" aria-label="ผลรอจัดการ" {...movable}>
+  return <section ref={ref} className="damage-queue" aria-label="ผลรอจัดการ" data-fit={fit} {...movable}>
     <header>
       <MoveHandle id="damage-queue" label="การ์ดรอการตัดสิน" />
       <h2>รอการตัดสิน · {queue.length}</h2>
