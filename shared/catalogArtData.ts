@@ -455,6 +455,22 @@ export const inventoryArt: Readonly<Record<string, string>> = {
   "srd-5.2.1:magic:wings-of-flying": "wings-of-flying.png"
 }
 export const monsterArt: Readonly<Record<string, string>> = {
+  "srd-5.2.1:blood-hawk": "blood-hawk.webp",
+  "srd-5.2.1:blink-dog": "blink-dog.webp",
+  "srd-5.2.1:black-pudding": "black-pudding.webp",
+  "srd-5.2.1:black-dragon-wyrmling": "black-dragon-wyrmling.webp",
+  "srd-5.2.1:black-bear": "black-bear.webp",
+  "srd-5.2.1:berserker": "berserker.webp",
+  "srd-5.2.1:behir": "behir.webp",
+  "srd-5.2.1:bearded-devil": "bearded-devil.webp",
+  "srd-5.2.1:bat": "bat.webp",
+  "srd-5.2.1:basilisk": "basilisk.webp",
+  "srd-5.2.1:barbed-devil": "barbed-devil.webp",
+  "srd-5.2.1:bandit-captain": "bandit-captain.webp",
+  "srd-5.2.1:badger": "badger.webp",
+  "srd-5.2.1:baboon": "baboon.webp",
+  "srd-5.2.1:azer-sentinel": "azer-sentinel.webp",
+  "srd-5.2.1:axe-beak": "axe-beak.webp",
   "srd-5.2.1:ancient-bronze-dragon": "ancient-bronze-dragon.webp",
   "srd-5.2.1:ancient-brass-dragon": "ancient-brass-dragon.webp",
   "srd-5.2.1:ancient-blue-dragon": "ancient-blue-dragon.webp",
