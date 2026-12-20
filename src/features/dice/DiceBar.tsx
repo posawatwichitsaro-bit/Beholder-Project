@@ -105,7 +105,14 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
     if (await send({ type: 'roll', formula: value, ...extra })) clear()
   }
   const d20Menu = rollMenuProps(mode => void roll(d20, mode === 'advantage' ? { advantage: true } : mode === 'disadvantage' ? { disadvantage: true } : {}), { title: 'd20' })
-  const latest = rolls.at(-1)
+  const waiting = useWaiting(state => state.ids)
+  const [latest, setLatest] = useState<Roll>()
+  useEffect(() => {
+    // DiceReveal registers new holds in a sibling layout effect. Reading during
+    // render would briefly put the next total in the live region before that.
+    const held = useWaiting.getState().ids
+    setLatest(rolls.findLast(roll => !held.has(roll.id) && (!roll.privateTo || (dm && roll.privateTo === room.me.id))))
+  }, [rolls, waiting, dm, room.me.id])
   const shown = pinned || open || near || keyboard || Boolean(formula) || modifier !== 0
   const right = edge === 'right'
 
