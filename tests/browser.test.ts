@@ -1214,13 +1214,25 @@ test('0.10: dice tumble in 3D and land on the rolled faces; reduced motion keeps
     assert.equal(response.status(), 200, await response.text())
   }
   await command({ type: 'scene', name: 'Tavern', cell: 48, originX: 0, originY: 0 })
+  // Delay the first module response past the former 2.5 second flat fallback.
+  let resume!: () => void
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  const chunk = /\/tray(?:-[\w-]+\.js|\.ts)(?:\?.*)?$/
+  const requested = page.waitForRequest(chunk)
+  await page.route(chunk, async route => {
+    await gate
+    await route.continue()
+  })
   await page.goto(base + '/room/' + room.id)
   await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
 
-  // A 2d6+1d4 roll: three dice in the reveal, drawn by three.js (lazy-loaded), with no errors.
+  await requested // The table preloads three.js before any roll.
   await command({ type: 'roll', formula: '2d6+1d4' })
   const tray = page.locator('.dice-reveal-3d[data-dice="3"]')
   await tray.waitFor()
+  await page.waitForTimeout(2700)
+  assert.equal(await page.locator('.dice-reveal-die, .dice-reveal [data-settled]').count(), 0)
+  resume()
   await page.locator('.dice-reveal-3d[data-ready=true] canvas').waitFor()
   await page.waitForFunction(() => {
     const dice = (window as unknown as { beholderDice?: { renderer: { info: { render: { calls: number } } } } }).beholderDice
@@ -1322,7 +1334,7 @@ test('dice label: the small result label waits for the dice, never loses a roll,
   assert.ok(Date.now() - shown > 1200, 'the result stays readable after the dice stop')
   await gone()
 
-  // Six at once: every result gets a label, and those without a turn in the tray show theirs straight away.
+  // Six at once: even a burst gets one physical throw per label.
   const totals: number[] = []
   for (let i = 0; i < 6; i++) totals.push((await command({ type: 'roll', formula: '1d4+' + (200 + 10 * i) })).at(-1)!.total)
   for (const total of totals) {
@@ -1332,7 +1344,7 @@ test('dice label: the small result label waits for the dice, never loses a roll,
   for (const total of totals) {
     if (marks['start ' + total]) assert.ok(Math.abs(marks['label ' + total] - marks['total ' + total]) < 120)
   }
-  assert.ok(totals.some(total => !marks['start ' + total]), 'some had no reveal')
+  assert.ok(totals.every(total => marks['start ' + total]), 'each result had its own throw')
   await gone()
 
   // The open history waits like the label, also when its tab is closed and opened again mid-roll.

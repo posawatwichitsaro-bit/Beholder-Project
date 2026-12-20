@@ -41,7 +41,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * Several holds on one creature keep the oldest vitals until the last of them ends.
  */
 type Hold = Viewed & { until: number; waits: number; safety: number; gen: number }
-/** How long a dice-bound hold may last at most, whatever happens to the dice (hidden tab, blocked bundle, a long queue). */
+/** Safety timeout for a hold without a roll subscription. Subscribed holds wait for release. */
 export const hpSafety = 15000
 
 const holds = new Map<string, Hold>()
@@ -64,14 +64,14 @@ export const hpHolds = {
     later(until - Date.now())
     if (!quiet) notify()
   },
-  /** Hold until the returned function is called (or `hpSafety` passes). */
-  holdForDice(actorId: string, before: Viewed, quiet = false) {
+  /** A bound roll releases on landing or unmount. Unbound holds have a safety timeout. */
+  holdForDice(actorId: string, before: Viewed, quiet = false, bound = false) {
     const held = holds.get(actorId)
-    const safety = Date.now() + hpSafety
+    const safety = bound ? Infinity : Date.now() + hpSafety
     const next = active(held) ? { ...held, waits: held.waits + 1, safety: Math.max(held.safety, safety) } : { ...before, until: 0, waits: 1, safety, gen: ++gens }
     holds.set(actorId, next)
     version++
-    later(hpSafety)
+    if (!bound) later(hpSafety)
     if (!quiet) notify()
     let done = false
     return () => {
@@ -167,7 +167,7 @@ export function useHeldRoom(room: Snapshot): Snapshot {
       for (const roll of hits) {
         const mine = freshEvents.filter(event => autoDamageFor([roll], event, mind.queued))
         if (reduced) { mind.landed.push(...mine.map(event => event.id)); continue }
-        for (const id of new Set([roll.targetId!, ...changed])) mind.dice.push({ rollId: roll.id, done: hpHolds.holdForDice(id, viewedOf(before, id), true) })
+        for (const id of new Set([roll.targetId!, ...changed])) mind.dice.push({ rollId: roll.id, done: hpHolds.holdForDice(id, viewedOf(before, id), true, true) })
         for (const event of mine) mind.dice.push({ rollId: roll.id, done: () => landNow(event.id) })
       }
       // HP changed by hand, or applied from the queue: the paced moment, as before.
@@ -189,12 +189,8 @@ export function useHeldRoom(room: Snapshot): Snapshot {
   // After DiceReveal (a child) has put this snapshot's rolls on hold: end each dice-bound hold when its roll is out.
   useLayoutEffect(() => {
     for (const { rollId, done } of mind.dice.splice(0)) {
-      let stop = () => {}
-      let ended = false
-      let safety: ReturnType<typeof setTimeout> | undefined
-      const end = () => { if (ended) return; ended = true; stop(); clearTimeout(safety); done() }
-      safety = setTimeout(end, hpSafety)
-      stop = whenReleased(rollId, end)
+      // A busy table can queue more than 15 seconds of dice. Unmount releases the queue.
+      whenReleased(rollId, done)
     }
     for (const id of mind.landed.splice(0)) landNow(id)
   })

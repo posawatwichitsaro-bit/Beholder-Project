@@ -167,3 +167,25 @@ test('sampled impact timing and audio headroom hold for a crowded tray', t => {
   assert.equal(samples.findIndex(x => x !== 0), Math.round(impacts[0].time * 48000))
   assert.ok(samples.every(x => Math.abs(x) <= .8))
 })
+
+test('fresh handfuls enter beyond either edge and never repeat the same release', t => {
+  seed(t)
+  for (const screen of [desk, phone]) {
+    for (const dice of [one(20), diceFor({ formula: '2d6+1d8', faces: [1, 3, 8] })!,
+      diceFor({ formula: '40d6', faces: Array(40).fill(2) })!]) {
+      const tray = screen(dice.length)
+      const starts = new Set<number>(), edges = new Set<number>()
+      for (let i = 0; i < 12; i++) {
+        const { paths, half } = throwPlan(dice, tray)
+        const first = paths[0].samples[0]
+        starts.add(first.twist)
+        edges.add(Math.sign(first.x))
+        for (const path of paths) {
+          assert.ok(Math.abs(path.samples[0].x) > half * tray.width / tray.height + 1.3)
+        }
+      }
+      assert.equal(starts.size, 12)
+      assert.equal(edges.size, 2)
+    }
+  }
+})

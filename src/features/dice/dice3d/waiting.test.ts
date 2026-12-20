@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Roll } from '../../../../shared/model.ts'
 import { paceTimes } from '../../../state/pacing.ts'
-import { enqueue, fadeTime, flatLanding, hold, inAttack, landsWithHp, loadLimit, logWaits, readingTime, readyLabels, release, rollLimit, useWaiting, waitingSince } from './waiting.ts'
+import { fadeTime, flatLanding, hold, inAttack, landsWithHp, logWaits, readingTime, readyLabels, release, useWaiting, waitingSince } from './waiting.ts'
 
 const roll = (id: string, extra: Partial<Roll> = {}): Roll =>
   ({ id, name: 'DM', label: 'ทอยเต๋า', formula: '1d20', faces: [7], total: 7, modifier: 0, ...extra })
@@ -27,29 +27,17 @@ test('a roll with no 3D dice is never held, so its label appears at once', () =>
   assert.deepEqual(readyLabels(arrive(...rolls), rolls, held()).map(item => item.id), ['flat'])
 })
 
-test('six rolls at once: the three without a reveal show now and the others follow their dice', () => {
+test('six rolls at once: all six follow their own dice', () => {
   const rolls = ['1', '2', '3', '4', '5', '6'].map(id => roll(id))
   const pending = arrive(...rolls)
-  const { queue, skipped } = enqueue([], rolls.map(item => item.id))
+  const queue = rolls.map(item => item.id)
   hold(queue)
-  release(skipped)
   const shown = [readyLabels(pending, rolls, held()).map(item => item.id)]
   for (const id of queue) {
     release([id])
     shown.push(readyLabels(pending, rolls, held()).map(item => item.id))
   }
-  assert.deepEqual(shown, [['1', '2', '3'], ['4'], ['5'], ['6']])
-})
-
-test('a queued roll pushed out by newer ones shows its label instead of losing it', () => {
-  hold(['1', '2', '3'])
-  const { queue, skipped } = enqueue(['1', '2', '3'], ['4', '5'])
-  assert.deepEqual(queue, ['3', '4', '5'])
-  hold(queue)
-  release(skipped)
-  const rolls = ['1', '2', '3', '4', '5'].map(id => roll(id))
-  assert.deepEqual(readyLabels(arrive(...rolls), rolls, held()).map(item => item.id), ['1', '2'])
-  release(queue)
+  assert.deepEqual(shown, [[], ['1'], ['2'], ['3'], ['4'], ['5'], ['6']])
 })
 
 test('a label shows the roll as it is now, and survives one that has left the recent list', () => {
@@ -59,9 +47,7 @@ test('a label shows the roll as it is now, and survives one that has left the re
   assert.equal(ready[1].id, 'old')
 })
 
-test('a stuck load or a hidden tab delays a result by seconds at most, and a queue shortens the wait', () => {
-  assert.ok(loadLimit + rollLimit < 6500)
-  assert.ok(rollLimit > 2750, 'the longest throw still finishes by itself')
+test('a queue shortens the wait', () => {
   assert.ok(readingTime(false, true) < readingTime(false, false))
   assert.ok(readingTime(false, true) >= 700 && readingTime(false, false) + fadeTime >= 1700)
 })

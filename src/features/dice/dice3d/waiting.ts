@@ -7,7 +7,7 @@ import type { LogEntry, Roll } from '../../../../shared/model.ts'
  * the Action Bar's result card, the DM's latest results, and the rider offers after a hit. The DM's queue keeps
  * such a result's place as "กำลังทอย…" with no numbers. Damage already taken off waits for its own dice and for
  * the HP drop on the board, whichever is later (DiceReveal).
- * A roll nobody holds shows at once: reduced motion, a failed load and a skipped reveal need no special case.
+ * A roll nobody holds shows at once: reduced motion and historical rolls need no special case.
  */
 export const useWaiting = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set() }))
 
@@ -19,12 +19,6 @@ export function release(ids: string[]) {
   if (ids.some(id => useWaiting.getState().ids.has(id))) {
     useWaiting.setState(state => ({ ids: new Set([...state.ids].filter(id => !ids.includes(id))) }))
   }
-}
-
-/** Only the newest three reveals wait their turn. Older ones lose the animation, never the result. */
-export function enqueue<T>(queue: T[], fresh: T[]) {
-  const all = [...queue, ...fresh]
-  return { queue: all.slice(-3), skipped: all.slice(0, -3) }
 }
 
 /** Which labels may appear now. `pending` keeps the rest, in the order they arrived. */
@@ -58,11 +52,8 @@ export function whenReleased(id: string, done: () => void) {
 /** Milliseconds a settled result stays readable before it fades. Shorter while more rolls wait. */
 export const readingTime = (celebrate: boolean, queued: boolean) => (celebrate ? 2100 : 1300) - (queued ? 600 : 0)
 export const fadeTime = 450
-/** If the dice have not started, or not finished, by now, the result stops waiting for them. */
-export const loadLimit = 2500
 /** The flat die (no 3D, or 3D failed) has landed and its total starts to pop (dice.css: dice-tumble .75s). */
 export const flatLanding = 750
-export const rollLimit = 3600
 
 /**
  * The time of the oldest roll still waiting, if any. Log lines from then on that tell what a roll did
