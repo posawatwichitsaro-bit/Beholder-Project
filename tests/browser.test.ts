@@ -2904,7 +2904,8 @@ test('0.32.1 r4: with reduced motion every HP surface, the board bar included, s
     }
     requestAnimationFrame(tick)
   })
-  await still.waitForTimeout(300)
+  // A canvas can mount before Pixi draws the token. Record the starting bar before attacking.
+  await still.waitForFunction(() => (window as unknown as { vitalChanges: { board?: unknown[] } }).vitalChanges.board?.length)
   let fresh: Snapshot['rolls'] = []
   for (let tries = 0; tries < 10 && fresh.length < 2; tries++) {
     const before = (await state()).rolls.length
