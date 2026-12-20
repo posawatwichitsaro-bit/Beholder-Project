@@ -7,7 +7,13 @@ import { playDiceSound } from './sound.ts'
 import { currentPace } from '../../state/pacing.ts'
 import './dice3d/reveal.css'
 import { diceFor } from './dice3d/plan.ts'
-import { enqueue, fadeTime, flatLanding, hold, inAttack, landsWithHp, loadLimit, readingTime, release, rollLimit, useWaiting } from './dice3d/waiting.ts'
+import { fadeTime, flatLanding, hold, inAttack, landsWithHp, readingTime, release, useWaiting } from './dice3d/waiting.ts'
+
+async function readyTray() {
+  const tray = await import('./dice3d/tray.ts')
+  await tray.prepareDice()
+  return tray
+}
 
 type Reveal = { roll: Roll; outcome: DiceOutcome; key: number }
 const shapes: Record<number, string> = {
@@ -33,6 +39,14 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   // Dice move unless motion is reduced (the app setting or the system one); 3D unless that is switched off too.
   const animate = !usePrefs(state => state.reduceMotion) && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const dice3d = usePrefs(state => state.dice3d) && animate
+  useEffect(() => {
+    if (!dice3d) return
+    // Let the table paint first. A roll arriving sooner starts the same work immediately.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => { void readyTray().catch(() => {}) })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [dice3d])
   const [settled, setSettled] = useState<number>()
   const [failed, setFailed] = useState<number>()
   const [leaving, setLeaving] = useState<number>()
@@ -44,7 +58,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const counter = useRef(0)
   const [current, setCurrent] = useState<Reveal>()
   const next = () => { setCurrent(queue.current.shift()); setQueued(queue.current.length > 0) }
-  // A roll is out once its dice here are done (or skipped); damage already taken off also waits for its HP drop.
+  // A roll is out once its dice here are done; damage already taken off also waits for its HP drop.
   const pacing = useRef(new Set<string>())
   const landed = useRef(new Set<string>())
   const land = (id: string) => {
@@ -58,14 +72,13 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     if (!seen.current) { seen.current = new Set(rolls.map(roll => roll.id)); return }
     const fresh = rolls.filter(roll => !seen.current!.has(roll.id))
     if (!fresh.length) return
-    const { queue: waiting, skipped } = enqueue(queue.current, fresh.map(roll => {
+    const waiting = fresh.map(roll => {
       seen.current!.add(roll.id)
       return { roll, outcome: diceOutcome(roll), key: ++counter.current }
-    }))
-    queue.current = waiting
+    })
+    queue.current.push(...waiting)
     // 0.32.1: every roll whose dice move on this screen waits for them, 3D or flat (Codex QA: results showed mid-roll).
     if (animate) hold(waiting.map(({ roll }) => roll.id))
-    for (const { roll } of skipped) land(roll.id)
     if (current) setQueued(true)
     else next()
   }, [rolls])
@@ -85,7 +98,6 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   }, [rolls])
   useEffect(() => () => release([...seen.current ?? []]), [])
 
-  // three.js loads with the first 3D roll; a slow or failed load just leaves the flat die.
   const list = current && current.key !== failed && dice3d ? diceFor(current.roll) : undefined
   const attack = Boolean(current && inAttack(current.roll))
   const rolling = Boolean(list) && settled !== current?.key
@@ -98,18 +110,20 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     return () => { clearTimeout(timer); land(id) }
   }, [current?.key, Boolean(list)])
   const celebrate = Boolean(current && current.outcome !== 'normal')
-  // The flat die runs on its CSS clock. An attack keeps one fixed clock from the start,
-  // whatever its dice do, so it holds its place between the strike and the damage.
-  const fixed = Boolean(current) && (attack || !list)
+  const fixed = Boolean(current && !list)
   useEffect(() => {
     if (!fixed) return
-    const timer = setTimeout(next, (celebrate ? 2900 : 2000) + (list ? 900 : 0))
+    const timer = setTimeout(next, celebrate ? 2900 : 2000)
     return () => clearTimeout(timer)
   }, [current, fixed])
-  // Other 3D throws take the time they need, then stay for a reading time after they stop.
+  // Keep the usual attack cadence, but never advance past a slow first throw.
+  const startedAt = useRef(0)
   useEffect(() => {
     if (!current || fixed || rolling || leaving === current.key) return
-    const left = settledAt.current + readingTime(celebrate, queued) - performance.now()
+    const leaveAt = attack
+      ? Math.max(startedAt.current + (celebrate ? 3350 : 2450), settledAt.current + 650)
+      : settledAt.current + readingTime(celebrate, queued)
+    const left = leaveAt - performance.now()
     const timer = setTimeout(() => setLeaving(current.key), Math.max(0, left))
     return () => clearTimeout(timer)
   }, [current, fixed, rolling, queued])
@@ -125,8 +139,12 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     if (!current || !list || !tray.current) return
     let cancelled = false
     const host = tray.current
+    startedAt.current = performance.now()
     // The d20 of an attack rests just before the strike. Damage dice, and throws with more rolls waiting, stay short.
-    const budget = attack ? current.roll.outcome ? currentPace().strike - 60 : 1750 : queue.current.length ? 2000 : undefined
+    const behind = queue.current.length
+    const budget = attack
+      ? current.roll.outcome ? currentPace().strike - 60 : 1750
+      : behind > 2 ? 1050 : behind ? 2000 : undefined
     const deadline = budget === undefined ? undefined : performance.now() + budget
     const settle = () => {
       if (cancelled) return
@@ -138,27 +156,25 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
       setFailed(current.key)
       if (sound) playDiceSound(list)
     }
-    let limit = setTimeout(fail, attack ? loadLimit / 2 : loadLimit)
-    import('./dice3d/tray.ts').then(module => {
-      clearTimeout(limit)
+    let stop: (() => void) | undefined
+    readyTray().then(module => {
       if (cancelled) return
+      stop = module.stopDice
       host.dataset.ready = 'true'
-      // A hidden tab draws no frames, so the result must not depend on them.
-      limit = setTimeout(settle, rollLimit)
       return module.playDice(host, list, current.outcome, sound, deadline)
-    }).then(settle).catch(fail).finally(() => clearTimeout(limit))
-    return () => { cancelled = true; clearTimeout(limit); import('./dice3d/tray.ts').then(module => module.stopDice()).catch(() => {}) }
+    }).then(settle).catch(fail)
+    return () => { cancelled = true; stop?.() }
   }, [current?.key, Boolean(list)])
 
   if (!current) return null
   const { roll, outcome } = current
   const sides = dieOf(roll)
   const banner = outcome === 'critical' ? 'CRITICAL!' : outcome === 'fumble' ? 'พลาดเต็ม ๆ' : ''
-  return <div key={current.key} className="dice-reveal" data-outcome={outcome} data-3d={list ? 'true' : undefined}
+  return <div key={current.key} className="dice-reveal" data-still={!animate || undefined} data-outcome={rolling ? 'normal' : outcome} data-3d={list ? 'true' : undefined}
     data-stage={fixed ? undefined : leaving === current.key ? 'leaving' : 'staying'} aria-hidden="true">
     <div className="dice-reveal-text" data-settled={settled === current.key || undefined}>
       {banner && <span className="dice-reveal-banner" data-text={banner} />}
-      <span className="dice-reveal-total" data-text={String(roll.total)} />
+      <span className="dice-reveal-total" data-text={String(roll.total)}>{list && <i />}</span>
       <span className="dice-reveal-who" data-text={roll.name + ' · ' + roll.label} />
     </div>
     {list ? <div className="dice-reveal-3d" ref={tray} data-dice={list.length} />

@@ -206,3 +206,14 @@ test('0.32.1 r3: whenReleased calls back once the roll stops waiting, or at once
   assert.equal(calls, 2)
   assert.equal(useWaiting.getState().ids.size, 0)
 })
+
+test('a subscribed throw keeps vitals hidden through a long queue until its own release', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  hpHolds.clear()
+  hold(['late'])
+  whenReleased('late', hpHolds.holdForDice('galen', was, false, true))
+  t.mock.timers.tick(hpSafety * 2)
+  assert.equal(withHolds(roomWith(hit)).actors[0].hp, 32)
+  release(['late'])
+  assert.equal(withHolds(roomWith(hit)).actors[0].hp, 0)
+})

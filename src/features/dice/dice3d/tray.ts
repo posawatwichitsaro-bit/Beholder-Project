@@ -16,7 +16,6 @@ camera.lookAt(0, 0, .75)
 let renderer: WebGLRenderer | undefined
 let finish: (() => void) | undefined
 let frameId = 0
-let generation = 0
 
 // Two soft lobes on the map: tight contact occlusion and a wider cast shadow.
 // The footprint grows and fades in flight, without a shadow-map render pass.
@@ -50,6 +49,32 @@ function setup() {
   return view
 }
 
+// A tiny detached render uploads the numeral atlas and links both shader programs.
+// Share this promise with an immediate first roll, even during React remounts.
+let warming: Promise<void> | undefined
+export function prepareDice() {
+  return warming ??= warm().catch(error => {
+    warming = undefined
+    throw error
+  })
+}
+
+async function warm() {
+  const view = renderer ??= setup()
+  view.setSize(8, 8, false)
+  const preview = new Scene()
+  const models = ([4, 6, 8, 10, 12, 20] as const).map(sides =>
+    new InstancedMesh(bevel({ sides, value: 1 }), resin('normal'), 1))
+  models.push(new InstancedMesh(plane, shadow, 1))
+  preview.add(...models)
+  try {
+    await view.compileAsync(preview, camera)
+    view.render(preview, camera)
+  } finally {
+    for (const model of models) model.dispose()
+  }
+}
+
 /** Keep immutable geometry and the atlas. Release per-throw instance buffers. */
 function clear() {
   for (const mesh of scene.children) if (mesh instanceof InstancedMesh) mesh.dispose()
@@ -79,11 +104,9 @@ function measure(host: HTMLElement, count: number) {
 }
 
 /** `deadline` is the moment an attack needs its dice at rest. Other throws take their natural time. */
-export async function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound = false, deadline?: number) {
-  const cold = !renderer
+export function playDice(host: HTMLElement, list: Die[], outcome: Outcome, sound = false, deadline?: number) {
   const view = renderer ??= setup()
   stopDice()
-  const id = generation
   const tray = measure(host, list.length)
   const { width, height } = tray
   // Flight reaches above the resting area, over the space kept for the total.
@@ -105,7 +128,7 @@ export async function playDice(host: HTMLElement, list: Die[], outcome: Outcome,
     const geometry = bevel(die)
     let mesh = groups.get(geometry)
     if (!mesh) {
-      mesh = new InstancedMesh(geometry, resin(outcome), list.length)
+      mesh = new InstancedMesh(geometry, resin('normal'), list.length)
       mesh.frustumCulled = false
       mesh.count = 0
       groups.set(geometry, mesh)
@@ -135,15 +158,14 @@ export async function playDice(host: HTMLElement, list: Die[], outcome: Outcome,
       shadows.setMatrixAt(i, footprint.matrix)
     })
     shadows.instanceMatrix.needsUpdate = true
-    for (const group of groups.values()) group.instanceMatrix.needsUpdate = true
+    for (const group of groups.values()) {
+      group.instanceMatrix.needsUpdate = true
+      // Gold and crimson give away a natural 20 or 1. Light them only at rest.
+      if (time >= duration && outcome !== 'normal') group.material = resin(outcome)
+    }
     view.render(scene, camera)
   }
 
-  // Let the driver link the initial shader programs off the drawing path.
-  if (cold) {
-    await view.compileAsync(scene, camera)
-    if (id !== generation) return
-  }
   draw(0)
   // Board strike and HP clocks are independent. Compress the playback and
   // the matching impact times when an attack has a shorter visual budget.
@@ -152,19 +174,23 @@ export async function playDice(host: HTMLElement, list: Die[], outcome: Outcome,
   if (sound) playDiceSound(rate => wood(impacts.map(hit => ({ ...hit, time: hit.time / speed })), rate))
   const start = performance.now()
   return new Promise<void>(resolve => {
-    finish = resolve
+    // Background tabs suspend RAF. Render the last pose before releasing any result.
+    const fallback = setTimeout(() => {
+      cancelAnimationFrame(frameId)
+      frame(start + duration * 1000 / speed + 1)
+    }, duration * 1000 / speed + 250)
+    finish = () => { clearTimeout(fallback); resolve() }
     function frame(now: number) {
       const time = Math.max(0, (now - start) * speed / 1000)
       draw(time)
       if (time < duration) frameId = requestAnimationFrame(frame)
-      else { finish = undefined; resolve() }
+      else { finish?.(); finish = undefined }
     }
     frameId = requestAnimationFrame(frame)
   })
 }
 
 export function stopDice() {
-  generation++
   cancelAnimationFrame(frameId)
   renderer?.domElement.remove()
   clear()

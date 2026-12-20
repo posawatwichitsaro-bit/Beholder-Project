@@ -42,12 +42,12 @@ function release(die: Die, x: number, y: number, angle: number, speed: number, d
   const radius = Math.max(...vertices.map(v => v.length())) * (1 - bevel) + bevel
   const vx = speed * Math.cos(angle), vy = speed * Math.sin(angle)
   // The hand rarely lets go with the spin that matches the travel.
-  const spin = .85 + random(.5), lean = random(.9)
+  const spin = .92 + random(.78), lean = random(1.18)
   return {
     path: { die, vertices, bevel, samples: [], dt, rest: 0 },
     x, y, vx, vy, ux: vx * spin - vy * lean, uy: vy * spin + vx * lean,
     height: mix(2.35, 3.3, life) + random(.7), vz: mix(2, -1.6, life) + random(2.4),
-    twist: random(9), drag: (drag[die.sides] * (1 + random(.3))) * mix(1.25, 1, life),
+    twist: random(12), drag: (drag[die.sides] * (1 + random(.3))) * mix(1.25, 1, life),
     mass: radius ** 3, radius, lastMoving: 0, lastTouch: 0, bounces: 0, inside: false
   }
 }
@@ -305,8 +305,8 @@ function simulate(list: Die[], tray: Tray, budget: number) {
   const dt = large ? 1 / 40 : 1 / 120
   const life = Math.max(0, Math.min(1, (budget - 1.1) / 1.4))
   const side = Math.random() < .5 ? 1 : -1
-  const heading = (side > 0 ? 0 : Math.PI) + random(large ? .68 : .3)
-  const speed = 13.6 + random(1.8)
+  const heading = (side > 0 ? 0 : Math.PI) + random(large ? .68 : .52)
+  const speed = 13.8 + random(3.2)
   const impacts: Impact[] = []
   let half = zoom(list.length, aspect, inset)
   const walls: Walls = {
@@ -327,7 +327,7 @@ function simulate(list: Die[], tray: Tray, budget: number) {
     // Let go just outside the tray as a loose, uneven cluster. Neighbours
     // cross on the way in and knock each other off their lines.
     const column = Math.floor(i / rows), few = list.length < 3
-    const back = half * aspect + 1.2 + column * 1.7 + Math.random() * (few ? .9 : 1.6)
+    const back = half * aspect + 1.65 + column * 1.7 + Math.random() * (few ? .9 : 1.6)
     const y = few ? (i - (list.length - 1) / 2) * 2.2 + random(1.6) : random(2 * (walls.top - 1))
     const direction = heading + side * (random(few ? .14 : .8) - (few ? .05 : .085) * y)
     return release(die, -side * back, y, direction, speed + random(few ? 2.6 : 6.5) + Math.min(2.6, column * .9), dt, life)
@@ -343,6 +343,11 @@ function simulate(list: Die[], tray: Tray, budget: number) {
         for (let j = i - 1; j >= 0 && a.x - sweep[j].x < 2.25; j--) collide(a, sweep[j], time, step, impacts)
       }
       if (!large) for (const b of bodies) contain(b, walls, time, step, impacts)
+    }
+    // Separating overlapping dice in the hand can push a neighbour over the lip.
+    if (!step && !large) {
+      const advance = Math.max(0, ...bodies.map(b => side * b.x + half * aspect + 1.65))
+      for (const b of bodies) b.x -= side * advance
     }
     let moving = false
     for (const b of bodies) {
@@ -372,8 +377,13 @@ function simulate(list: Die[], tray: Tray, budget: number) {
     // Centre the resting scatter with at least a full radius of clearance.
     half = Math.max((right - left + 3) / (2 * aspect * (1 - inset)), (top - bottom + 3) / 2)
     const cx = (left + right) / 2 - half * aspect * inset, cy = (top + bottom) / 2
-    for (const path of paths) for (const s of path.samples) {
-      s.x -= cx
+    // A very large handful uses an unbounded contact solver. Track the
+    // incoming cluster until first impact, then leave the camera stationary.
+    const edge = half * aspect + 1.65
+    const offset = side * edge + Math.max(...paths.map(p => side * (p.samples[0].x - cx))) * side
+    const flight = Math.min(...paths.map(p => p.samples.findIndex(s => !s.height)))
+    for (const path of paths) for (const [i, s] of path.samples.entries()) {
+      s.x -= cx + offset * Math.max(0, 1 - i / flight) ** 2
       s.y -= cy
     }
   }
