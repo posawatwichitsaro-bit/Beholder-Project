@@ -172,11 +172,11 @@
   border-radius: var(--hud-radius); box-shadow: var(--guild-inlay);
 }
 .table .hud-dock-body .account-form { padding: var(--bh-space-3); }
-.table .hud-dock .actor-item > button:first-child, .table .hud-dock .scene-item,
-.table .hud-dock-body > .section-head button, .table .hud-dock .library-shortcut {
+.table :is(.hud-dock, .hud-windows) .actor-item > button:first-child, .table :is(.hud-dock, .hud-windows) .scene-item,
+.table .hud-dock-body > .section-head button, .table :is(.hud-dock, .hud-windows) .library-shortcut {
   background: var(--hud-key); color: var(--bh-text-strong); box-shadow: var(--hud-raise); border-color: var(--hud-edge);
 }
-.table .hud-dock .scene-item.selected, .table .hud-dock .actor-item > button.selected {
+.table :is(.hud-dock, .hud-windows) .scene-item.selected, .table :is(.hud-dock, .hud-windows) .actor-item > button.selected {
   border-color: var(--hud-gold); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-inset);
 }
 .table .hud-dock-body :is(.library-tools, .token-library, .scene-settings, .handout-actions,
@@ -263,7 +263,7 @@
 }
 .table .toast[role=alert], .bh-toasts .bh-toast[data-tone=error], .lobby-error, .feedback[role=alert] { border-left: 4px solid var(--bh-crimson); }
 .lobby .feedback[role=alert], .lobby-journal .lobby-error { background: #f5d9cb; color: var(--guild-stamp); }
-.table .hud-dock .bh-empty, .manage .manage-empty, .lobby .lobby-empty, .entry > p {
+.table :is(.hud-dock, .hud-windows) .bh-empty, .manage .manage-empty, .lobby .lobby-empty, .entry > p {
   background: var(--guild-underlay); color: var(--hud-secondary); border: 1px dashed var(--hud-edge);
   border-radius: var(--hud-radius); box-shadow: var(--guild-inlay); padding: var(--bh-space-4);
 }
@@ -335,7 +335,7 @@
 .table .hud-dock-body :is(.world-maps, .handouts, .encounters) :is(h2, h3) { color: var(--hud-gold); font-family: var(--bh-font-heading); }
 
 /* The player's turn list reads like the initiative bar above the map */
-.table .hud-dock .turn.current {
+.table :is(.hud-dock, .hud-windows) .turn.current {
   color: var(--bh-text-strong); background: radial-gradient(ellipse at top left, #385047, #102420 80%);
   outline: 0; border: 1px solid var(--hud-edge); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-inset);
 }

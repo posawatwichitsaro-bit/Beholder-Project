@@ -73,9 +73,9 @@ h2 { font-size: 1rem }
 .drawer-nav button span { color: #ddad76; width: 0.875rem; flex: none; text-align: center }
 .drawer-nav button:hover, .drawer-nav button[aria-pressed=true] { color: #ffe1ae; background: #573629; border-color: #a87a51 }
 .drawer-content { flex: 1; padding: 0.5rem 0.875rem 1.25rem; overflow: auto; overscroll-behavior: contain }
-.table-drawer .section-head h2 { color: #f4d7a6 }
-.table-drawer .scene-item, .table-drawer .actor-item button { background: #302624 }
-.table-drawer .scene-item.selected, .table-drawer .actor-item button.selected { background: #55372b; border-color: #ab7950 }
+:is(.table-drawer, .hud-windows) .section-head h2 { color: #f4d7a6 }
+:is(.table-drawer, .hud-windows) .scene-item, :is(.table-drawer, .hud-windows) .actor-item button { background: #302624 }
+:is(.table-drawer, .hud-windows) .scene-item.selected, :is(.table-drawer, .hud-windows) .actor-item button.selected { background: #55372b; border-color: #ab7950 }
 .actor-token-role { display: block; margin-top: 2px; font-size: .72rem; color: #deb993 }
 .section-head { display: flex; justify-content: space-between; align-items: center; min-height: 2.25rem; gap: 0.625rem; margin: 0.5rem 0 }
 .section-head button { font-size: .78rem }
