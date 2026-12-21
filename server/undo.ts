@@ -33,7 +33,7 @@ export const undoLabels: Record<string, string> = {
   damage: 'การหัก HP', areaDamage: 'ความเสียหายแบบพื้นที่', heal: 'การรักษา', adjustHp: 'การปรับ HP',
   sheetRoll: 'การทอยจากชีต', roll: 'การทอย', castSave: 'การร่ายเวท', cast: 'การร่ายเวท', classFeature: 'การใช้ความสามารถของคลาส', dmNotes: 'การแก้โน้ตของ DM', music: 'การเปลี่ยนเพลง', groupHp: 'การปรับ HP หลายตัว', layers: 'การตั้งค่าชั้น', setLayer: 'การย้ายชั้น', transform: 'การปรับขนาดหรือหมุน', savedRolls: 'การแก้สูตรลูกเต๋า', spellbook: 'การแก้รายการเวท', spellSave: 'การทอยเซฟ', effectSave: 'การทอยเซฟ',
   conditions: 'การเปลี่ยน Condition', addEffect: 'การเพิ่ม effect', removeEffect: 'การลบ effect',
-  slots: 'การใช้ช่องเวท', useResource: 'การใช้ทรัพยากร', spendHitDie: 'การใช้ Hit Die', rest: 'การพัก', magicalCunning: 'Magical Cunning',
+  slots: 'การใช้ช่องเวท', useResource: 'การใช้ทรัพยากร', spendHitDie: 'การใช้ Hit Die', beyondUpdate: 'การอัปเดตจาก PDF', beyondLink: 'การแก้ลิงก์ D&D Beyond', rest: 'การพัก', magicalCunning: 'Magical Cunning',
   turnAction: 'การใช้ Action', sheet: 'การแก้ชีต', inventoryAdd: 'การเพิ่มไอเทม', inventoryRemove: 'การนำไอเทมออก', inventoryBonus: 'การตั้งโบนัสเวท',
   takeItem: 'การหยิบของ', storeItem: 'การเก็บของ', dropItem: 'การทิ้งของ', placeItem: 'การวางไอเทม', containerAdd: 'การใส่ของในกล่อง', containerRemove: 'การนำของออกจากกล่อง',
   place: 'การวาง Token', removeToken: 'การนำ Token ออก', importObject: 'การวาง Object', moveObject: 'การย้าย Object', removeObject: 'การลบ Object',

@@ -16,7 +16,7 @@ import type { ClassResource, Effect, HitDie as RestDie } from '../shared/model.t
 import type { CharacterCalculations, CheckBonus, HitDie, Skill } from '../shared/characterStats.ts'
 import { attackOdds, chooseMode, chosenMode, rollOdds, steadyAimCondition } from '../shared/advantage.ts'
 import type { Odds } from '../shared/advantage.ts'
-import { criticalFrom, magicalCunning, monsterXp, srdFeats, srdSubclasses } from '../shared/progression.ts'
+import { criticalFrom, magicalCunning, monsterXp, overAfterEdit, srdFeats, srdSubclasses } from '../shared/progression.ts'
 import { blindedOn, facingOf, key, lightsOf, playerView, seenBy, tokenCenter, tokenSeen, visionOf, wallsForPlayer } from '../shared/vision.ts'
 import type { Wall } from '../shared/vision.ts'
 import { chargeUse } from '../shared/economy.ts'
@@ -41,6 +41,8 @@ import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
 import { musicCommand } from './commands/music.ts'
+import { beyondCommand } from './commands/beyond.ts'
+import { beyondLink } from '../shared/beyondUpdate.ts'
 import { actionCommand, weaponActionId } from './commands/actions.ts'
 import { dodgeCondition, helpCondition } from '../shared/combatActions.ts'
 
@@ -306,6 +308,10 @@ export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory
   if (input.savingThrows !== undefined) sheet.savingThrows = parseChecks(input.savingThrows, abilities)
   if (input.resources !== undefined) sheet.resources = parseResources(input.resources)
   if (input.pactSlots !== undefined && input.pactSlots !== '') sheet.pactSlots = text(input.pactSlots, 200)
+  if (input.slotsOver !== undefined) {
+    const over = Object.entries(record(input.slotsOver)).flatMap(([level, spent]) => /^[1-9]$/.test(level) ? [[level, number(spent, 1, 99)]] : [])
+    if (over.length) sheet.slotsOver = Object.fromEntries(over)
+  }
   if (input.cunningUsed === true) sheet.cunningUsed = true
   if (input.xp !== undefined) sheet.xp = number(input.xp, 0, 1000000)
   if (input.coins !== undefined) sheet.coins = parseCoins(input.coins)
@@ -330,6 +336,9 @@ export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory
     sheet.hitDiceSpent = Object.fromEntries(restDice.flatMap(key => spent[key] === undefined ? [] : [[key, number(spent[key], 0, 20)]]))
   }
   if (kind === 'pc') {
+    // Kept with a sheet saved to or taken from the library; a bad one is dropped, not a reason to refuse the sheet.
+    const beyondUrl = beyondLink(input.beyondUrl)
+    if (beyondUrl) sheet.beyondUrl = beyondUrl
     if (input.calculations !== undefined) sheet.calculations = parseCalculations(input.calculations)
     sheet = calculatedSheet(sheet)
   }
@@ -521,6 +530,7 @@ function pasteBoardSelection(target: Scene, room: Room, member: Member, command:
       return { object }
     }
     const actor = structuredClone(piece.actor)
+    delete actor.beyondUrl
     actor.id = actorIds.get(actor.id)!
     actor.ownerId = ''
     actor.temp = true
@@ -840,7 +850,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
-const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand, actionCommand]
+const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand, actionCommand, beyondCommand]
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
   // 0.31: useAction's options (roll mode, cover, Inspiration…) read like the old sheet roll fields.
@@ -979,6 +989,14 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
           life: existing.life, successes: existing.successes, failures: existing.failures
         })
         if (member.role !== 'dm') sheet.vision = existing.vision
+        // The D&D Beyond link has its own command and permission.
+        delete sheet.beyondUrl
+        // A slot level set by hand starts afresh; a level-up sends its own count.
+        const over = JSON.stringify(Object.entries(sheet.slotsOver ?? {}).sort()) === JSON.stringify(Object.entries(existing.slotsOver ?? {}).sort())
+          ? overAfterEdit(existing.slotsOver, existing.slots, sheet.slots) : sheet.slotsOver
+        delete sheet.slotsOver
+        delete existing.slotsOver
+        if (over) sheet.slotsOver = over
         Object.assign(existing, sheet)
         if (!sheet.calculations) delete existing.calculations
       } else room.actors.push({ id: id(), ownerId: member.id, ...sheet })
@@ -2080,7 +2098,11 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       owns(member, creature)
       const value = command.slots === '' ? '' : text(command.slots, 2000)
       if (command.pact === true) creature.pactSlots = value
-      else creature.slots = value
+      else {
+        const over = overAfterEdit(creature.slotsOver, creature.slots, value)
+        delete creature.slotsOver
+        Object.assign(creature, { slots: value }, over && { slotsOver: over })
+      }
       return {}
     }
     default: {

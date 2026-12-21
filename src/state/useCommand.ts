@@ -91,10 +91,11 @@ async function deliver(command: Command, written: Written | undefined, created?:
 }
 
 /**
- * Commands the server takes at any revision: chat only adds, and a dropped piece names its square. Sent without one, so
+ * Commands the server takes at any revision: chat only adds, a dropped piece names its square, and a PDF update names
+ * the values it was read against. Sent without one, so
  * someone else's change never refuses them and a resend is the same payload.
  */
-const revisionFree = new Set(['chat', 'moveTokens', 'moveObject'])
+const revisionFree = new Set(['chat', 'beyondUpdate', 'moveTokens', 'moveObject'])
 
 /** POST a command; when the browser gets no HTTP response at all, the same payload goes once more. */
 async function post(url: string, payload: RequestInit): Promise<{ sceneId?: string; notice?: string }> {

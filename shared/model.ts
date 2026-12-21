@@ -64,6 +64,11 @@ export type Sheet = {
   hitDiceSpent?: Partial<Record<HitDie, number>>
   /** Conditions with a source, an end and saves (see shared/effects.ts); plain ones stay in `conditions`. */
   effects?: Effect[]
+  /**
+   * Slots spent beyond a maximum that was lowered since, by spell level (4 spent, then a maximum of 2: 2 here), so raising
+   * it again does not hand them back. Gone after a rest, or when that level is set by hand.
+   */
+  slotsOver?: Record<string, number>
   /** Warlock Pact Magic kept apart from `slots` ("L3 2/2"): back on every Short Rest. Older single-class Warlocks keep it in `slots`. */
   pactSlots?: string
   /** Magical Cunning used since the last Long Rest. */
@@ -85,6 +90,8 @@ export type Sheet = {
   savedRolls?: { name: string; formula: string }[]
   /** Coin purse (0.15, shared/shop.ts): its owner and the DM may change it by hand. */
   coins?: Coins
+  /** The player's own D&D Beyond character page (shared/beyondUpdate.ts beyondLink): a link to open, never fetched. */
+  beyondUrl?: string
 }
 /** One spell on a sheet, by catalog id (public/data/srd-spells.json). */
 export type KnownSpell = { id: string; prepared?: boolean; always?: boolean }

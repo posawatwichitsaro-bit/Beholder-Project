@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright-core'
 import type { Browser, Page } from 'playwright-core'
 import { blankSheet } from '../shared/model.ts'
+import { syntheticPdf } from './syntheticPdf.ts'
 /** The board's canvas (the 3D dice add their own canvas while a roll shows). */
 const boardCanvas = 'canvas.board-canvas'
 import type { Snapshot } from '../shared/model.ts'
@@ -4914,4 +4915,154 @@ for (const kind of ['token', 'object'] as const) test('instant moves: a tab that
   release()
   await mira.waitForTimeout(500)
   assert.deepEqual(await mine.seen(), ['5,' + y, '7,' + y], 'one jump, before the reply and not changed by it')
+})
+
+const beyondPages = (extra: Record<string, string> = {}): Record<string, string>[] => [{
+  CharacterName: 'Galen', 'CLASS  LEVEL': 'Cleric 6', RACE: 'Dwarf', BACKGROUND: 'Acolyte', STR: '14', DEX: '10', CON: '14', INT: '10', WIS: '18', CHA: '10',
+  AC: '18', MaxHP: '45', CurrentHP: '1', ProfBonus: '+3', Speed: '25 ft. (Walking)', 'ST Wisdom': '+7', WisProf: '•', Perception: '+7', PerceptionProf: 'P', ...extra
+}, { spellHeader1: '=== 1st LEVEL ===', spellSlotHeader1: '4 Slots OOOO', spellHeader2: '=== 2nd LEVEL ===', spellSlotHeader2: '3 Slots OOO' }]
+const beyondFile = (name = 'galen.pdf', extra: Record<string, string> = {}) => ({ name, mimeType: 'application/pdf', buffer: syntheticPdf(beyondPages(extra)) })
+const clericSheet = { ...blankSheet(), name: 'Galen', classLevel: 'Cleric 5', abilities: { STR: 14, DEX: 10, CON: 14, INT: 10, WIS: 16, CHA: 10 }, proficiency: 3,
+  hp: 20, maxHp: 38, ac: 18, slots: 'L1 1/4, L2 2/2', savingThrows: { WIS: { ability: 'WIS', training: 1, adjustment: 0 } } }
+
+test('D&D Beyond: a player links a character, then updates the sheet in play from a chosen or dropped PDF', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, sheet, state, command, actorId } = await sheetTable(browser, 'Beyond update', { viewport: { width: 1366, height: 768 } })
+  // Nothing may reach D&D Beyond: the only request is the tab the player opens, answered here.
+  const outside: string[] = []
+  await mira.context().route(/dndbeyond\.com/, route => { outside.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: '<title>stub</title>' }) })
+  const id = await actorId('Galen')
+  const galen = async () => (await state()).actors.find(actor => actor.id === id)!
+  await command(mira, { type: 'sheet', actorId: id, sheet: clericSheet })
+
+  await sheet.getByRole('button', exact('ใส่ลิงก์ D&D Beyond')).click()
+  const field = sheet.getByLabel('ลิงก์ตัวละครใน D&D Beyond')
+  await field.fill('https://example.com/characters/42')
+  await sheet.getByRole('button', exact('บันทึกลิงก์')).click()
+  await sheet.getByRole('alert').getByText(/ใช้ลิงก์หน้าตัวละคร/).waitFor()
+  await field.fill('https://www.dndbeyond.com/characters/42?from=share#top')
+  await sheet.getByRole('button', exact('บันทึกลิงก์')).click()
+  const link = sheet.getByRole('link', exact('เปิดใน D&D Beyond'))
+  await link.waitFor()
+  assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target'), await link.getAttribute('rel')], ['https://www.dndbeyond.com/characters/42', '_blank', 'noopener noreferrer'])
+  await sheet.getByText(/Manage → Export to PDF/).waitFor()
+  assert.deepEqual(outside, [])
+  const popup = mira.context().waitForEvent('page')
+  await link.click()
+  const opened = await popup
+  await opened.waitForLoadState()
+  assert.equal(await opened.evaluate(() => window.opener), null)
+  await opened.close()
+  outside.length = 0
+  await sheet.getByRole('button', exact('แก้ลิงก์ D&D Beyond')).click()
+  await sheet.getByRole('button', exact('ลบลิงก์')).click()
+  await link.waitFor({ state: 'detached' })
+  assert.equal((await galen()).beyondUrl, undefined)
+  await command(mira, { type: 'beyondLink', actorId: id, url: 'https://www.dndbeyond.com/characters/42' })
+
+  // Choose a file, look, and cancel: nothing changes.
+  const start = sheet.getByRole('button', exact('อัปเดตจาก PDF'))
+  const dialog = mira.getByRole('dialog', { name: 'อัปเดตจาก PDF · Galen' })
+  const row = (name: string) => dialog.getByRole('checkbox', { name: new RegExp('^' + name) })
+  await start.click()
+  await dialog.getByLabel('PDF จาก D&D Beyond').setInputFiles({ name: 'not.pdf', mimeType: 'application/pdf', buffer: Buffer.from('hello') })
+  await dialog.getByText('เปิดไฟล์นี้เป็น PDF ไม่ได้').waitFor()
+  await dialog.getByLabel('PDF จาก D&D Beyond').setInputFiles(beyondFile('other.pdf', { CharacterName: 'Someone Else', MaxHP: '15' }))
+  await dialog.getByText(/PDF นี้เป็นของ “Someone Else”/).waitFor()
+  assert.equal(await row('HP สูงสุด').isChecked(), false, 'below the HP left: the player decides')
+  await dialog.getByText(/HP ปัจจุบัน 20 สูงกว่า/).waitFor()
+  await dialog.getByRole('button', exact('ยกเลิก')).click()
+  assert.deepEqual([(await galen()).classLevel, (await galen()).maxHp], ['Cleric 5', 38])
+
+  // Drop a file; the DM's hit and a spent slot land while the preview is open.
+  await start.click()
+  const bytes = beyondFile().buffer.toString('base64')
+  const transfer = await mira.evaluateHandle(data => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([Uint8Array.from(atob(data), letter => letter.charCodeAt(0))], 'galen.pdf', { type: 'application/pdf' }))
+    return transfer
+  }, bytes)
+  await dialog.locator('.beyond-drop').dispatchEvent('drop', { dataTransfer: transfer })
+  await dialog.getByText('Cleric 6').waitFor()
+  await dialog.getByText(/ตรวจเอง/).first().waitFor()
+  assert.equal(await row('HP สูงสุด').isChecked(), true)
+  await row('ความเร็ว').uncheck()
+  await command(dm, { type: 'adjustHp', sceneId: (await state()).activeSceneId, actorId: id, amount: 6, mode: 'damage' })
+  await command(mira, { type: 'slots', actorId: id, slots: 'L1 0/4, L2 1/2' })
+  const sent = mira.waitForRequest(request => request.url().endsWith('/commands') && request.postDataJSON()?.type === 'beyondUpdate')
+  await dialog.getByRole('button', { name: /^อัปเดต \d+ ช่อง$/ }).click()
+  assert.equal((await sent).postDataJSON().revision, undefined)
+  await dialog.waitFor({ state: 'detached' })
+  const updated = await galen()
+  assert.deepEqual([updated.classLevel, updated.maxHp, updated.hp, updated.speed, updated.slots, updated.abilities.WIS], ['Cleric 6', 45, 14, 30, 'L1 0/4, L2 2/3', 18])
+
+  await mira.reload()
+  await sheet.getByText('14/45').waitFor()
+  await link.waitFor()
+  await mira.keyboard.press('Control+z')
+  await sheet.getByText('14/38').waitFor()
+  assert.deepEqual([(await galen()).classLevel, (await galen()).slots], ['Cleric 5', 'L1 0/4, L2 1/2'])
+  assert.deepEqual(outside, [], 'the update itself asks D&D Beyond for nothing')
+
+  // The same PDF still makes a new character.
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.getByRole('button', exact('+ ตัวละคร')).click()
+  await mira.getByLabel('นำเข้า PDF จาก D&D Beyond').setInputFiles(beyondFile('new.pdf', { CharacterName: 'Newcomer', CurrentHP: '40' }))
+  await mira.getByText(/อ่าน Newcomer แล้ว ตรวจข้อมูลก่อนบันทึก/).waitFor()
+  await mira.getByRole('button', exact('บันทึกชีต')).click()
+  await mira.locator('.actor-item').getByRole('button', exact('Newcomer')).waitFor()
+  const made = (await state()).actors.find(actor => actor.name === 'Newcomer')!
+  assert.deepEqual([made.classLevel, made.maxHp, made.hp, made.ac], ['Cleric 6', 45, 40, 18])
+})
+
+test('D&D Beyond: on a phone the PDF preview fits the screen and updates the sheet', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { mira, sheet, state, command, actorId } = await sheetTable(browser, 'Beyond phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const id = await actorId('Galen')
+  await command(mira, { type: 'sheet', actorId: id, sheet: { ...clericSheet, calculations: { hp: { classes: [{ die: 8, levels: 5 }], bonus: 0 } } } })
+  await sheet.getByRole('button', exact('อัปเดตจาก PDF')).tap()
+  const dialog = mira.getByRole('dialog', { name: 'อัปเดตจาก PDF · Galen' })
+  await dialog.getByLabel('PDF จาก D&D Beyond').setInputFiles(beyondFile('galen.pdf', { MaxHP: '47' }))
+  await dialog.getByText(/ชีตคำนวณค่านี้จากคลาสและ CON/).waitFor()
+  const confirm = dialog.getByRole('button', { name: /^อัปเดต \d+ ช่อง$/ })
+  for (const piece of [dialog, confirm]) {
+    const box = (await piece.boundingBox())!
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, JSON.stringify(box))
+  }
+  assert.ok(await dialog.evaluate(body => body.scrollWidth <= body.clientWidth), 'no sideways scrolling')
+  await dialog.locator('.beyond-row', { hasText: 'ความเร็ว' }).tap()
+  await confirm.tap()
+  await dialog.waitFor({ state: 'detached' })
+  const updated = (await state()).actors.find(actor => actor.id === id)!
+  assert.deepEqual([updated.maxHp, updated.hp, updated.speed, updated.calculations?.hp], [47, 20, 30, { classes: [{ die: 8, levels: 6 }], bonus: 2 }])
+})
+
+test('D&D Beyond: a ticked field the DM changes is unticked with a notice, and an unticked Max HP holds HP on a calculated sheet', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, sheet, state, command, actorId } = await sheetTable(browser, 'Beyond edited', { viewport: { width: 1366, height: 768 } })
+  const id = await actorId('Galen')
+  const galen = async () => (await state()).actors.find(actor => actor.id === id)!
+  await command(mira, { type: 'sheet', actorId: id, sheet: { ...clericSheet, hp: 38, calculations: { hp: { classes: [{ die: 8, levels: 5 }], bonus: 0 } } } })
+  await sheet.getByRole('button', exact('อัปเดตจาก PDF')).click()
+  const dialog = mira.getByRole('dialog', { name: 'อัปเดตจาก PDF · Galen' })
+  const row = (name: string) => dialog.getByRole('checkbox', { name: new RegExp('^' + name) })
+  const confirm = dialog.getByRole('button', { name: /^อัปเดต \d+ ช่อง$/ })
+  await dialog.getByLabel('PDF จาก D&D Beyond').setInputFiles(beyondFile('galen.pdf', { CON: '8', MaxHP: '30' }))
+  await row('ความเร็ว').uncheck()
+  await row('ความเร็ว').check()
+  await row('WIS save').uncheck()
+  assert.equal(await row('HP สูงสุด').isChecked(), false)
+  await dialog.getByText(/จึงคงที่ 38/).waitFor()
+  assert.equal(await dialog.getByText(/HP ปัจจุบันจะลด/).count(), 0)
+
+  await command(dm, { type: 'sheet', actorId: id, sheet: { ...(await galen()), speed: 35 } })
+  await dialog.getByText('มีคนแก้ค่านี้จาก 30 เป็น 35 ระหว่างที่เปิดดู', { exact: false }).waitFor()
+  assert.deepEqual([await row('ความเร็ว').isChecked(), await row('WIS save').isChecked(), await row('CON').isChecked()], [false, false, true])
+  await confirm.click()
+  await dialog.waitFor({ state: 'detached' })
+  const after = await galen()
+  assert.deepEqual([after.speed, after.hp, after.maxHp, after.abilities.CON, after.classLevel], [35, 38, 38, 8, 'Cleric 6'])
 })

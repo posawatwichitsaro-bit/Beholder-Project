@@ -3,6 +3,8 @@ import { abilities, blankSheet, damageKinds, sizes } from './model.ts'
 import type { Ability, DamageKind, Sheet, Size } from './model.ts'
 import { abilityModifier, commonSkills, proficiencyForLevel } from './characterStats.ts'
 import type { CheckBonus, Skill } from './characterStats.ts'
+import { readClasses } from './beyondUpdate.ts'
+import type { BeyondRead } from './beyondUpdate.ts'
 
 export const maxImportBytes = 20 * 1024 * 1024
 const normalize = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -37,6 +39,85 @@ const bounded = (value: number | undefined, min: number, max: number) =>
   value !== undefined && Number.isInteger(value) && value >= min && value <= max ? value : undefined
 const activeMark = (value: string | undefined) => Boolean(value && !/^(off|no|--)$/i.test(value))
 const longAbilities = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma']
+
+/** First value of every field that has one, by normalized name; `names` also has the fields that are there but empty. */
+function fieldMap(input: FieldPage[]) {
+  const fields = new Map<string, string>()
+  const names = new Set<string>()
+  for (const page of input) for (const [raw, value] of Object.entries(page)) {
+    const key = normalize(raw)
+    names.add(key)
+    if (!fields.has(key) && value.trim()) fields.set(key, value.trim())
+  }
+  return { fields, names, find: (...keys: string[]) => keys.map(key => fields.get(normalize(key))).find(Boolean) }
+}
+
+/**
+ * Only what the PDF says outright, for updating a sheet that is already in play (`parseBeyondFields` below makes a new
+ * one and fills gaps). Nothing is worked out from another field here: a value that is missing or unclear is left out.
+ */
+export function readBeyondFields(input: FieldPage[]): BeyondRead {
+  const { fields, names, find } = fieldMap(input)
+  const values: BeyondRead['values'] = {}
+  const name = find('CharacterName', 'CharacterName1', 'CharacterName2')?.slice(0, 120)
+  const classLevel = find('Class Level', 'Class and Level')
+  const classes = classLevel && classLevel.length <= 120 ? readClasses(classLevel) : undefined
+  if (classes) values.classLevel = classes.map(entry => entry.name + ' ' + entry.level).join(' / ')
+  const species = find('Race', 'Species')
+  if (species && species.length <= 500) values.species = species
+  const background = find('Background')
+  if (background && background.length <= 500) values.background = background
+  const numbers = { maxHp: bounded(integer(find('MaxHP', 'HPMax', 'HitPointMaximum')), 1, 9999), ac: bounded(integer(find('AC', 'ArmorClass')), 0, 999),
+    proficiency: bounded(integer(find('ProfBonus', 'ProficiencyBonus')), 0, 999) }
+  for (const key of ['maxHp', 'ac', 'proficiency'] as const) if (numbers[key] !== undefined) values[key] = numbers[key]
+  // Walking speed only: another speed printed first is not it.
+  const speed = find('Speed')
+  const walking = speed?.match(/(\d+)\s*ft\.?\s*\(walking\)/i) ?? speed?.match(/^(\d+)\s*(?:ft\.?|feet)?$/i)
+  const feet = bounded(walking ? Number(walking[1]) : undefined, 0, 999)
+  if (feet !== undefined) values.speed = feet
+
+  const training = (...marks: string[]) => {
+    if (!marks.some(mark => names.has(normalize(mark)))) return undefined
+    const mark = find(...marks)
+    return mark === 'E' ? 2 : mark === 'H' ? .5 : activeMark(mark) ? 1 : 0
+  }
+  for (const [index, ability] of abilities.entries()) {
+    const score = bounded(integer(find(ability, longAbilities[index] + 'Score')), 1, 30)
+    // Some sheets print the modifier in the score's place: the two must agree when both are there.
+    const modifier = integer(find(ability + 'mod'))
+    if (score !== undefined && (modifier === undefined || modifier === abilityModifier(score))) values[`ability:${ability}`] = score
+    const save = bounded(integer(find('ST ' + longAbilities[index], ability + 'save')), -99, 99)
+    if (save !== undefined) values[`save:${ability}`] = { bonus: save, training: training(ability + 'Prof', longAbilities[index].slice(0, 3) + 'Prof') }
+  }
+  for (const skill of Object.keys(commonSkills) as Skill[]) {
+    const short = skill === 'Animal Handling' ? 'Animal' : skill
+    const bonus = bounded(integer(find(skill, short)), -99, 99)
+    if (bonus === undefined) continue
+    const printed = find(short + 'Mod')?.toUpperCase() as Ability
+    values[`skill:${skill}`] = { bonus, training: training(skill + 'Prof', short + 'Prof'), ...(abilities.includes(printed) ? { ability: printed } : {}) }
+  }
+
+  // A slot count belongs to the level header with its number. Two counts for one level, or none, is not certain.
+  const counts = new Map<number, Set<number | undefined>>()
+  for (const [key, value] of fields) {
+    const header = /^spellheader(\d+)$/.exec(key)
+    const level = Number(value.match(/\b([1-9])(?:st|nd|rd|th)\s+level/i)?.[1])
+    if (!header || !level) continue
+    const text = fields.get('spellslotheader' + header[1])
+    const count = text && !/pact/i.test(text + value) ? bounded(Number(text.match(/(\d+)\s+slots?/i)?.[1]), 1, 20) : undefined
+    counts.set(level, (counts.get(level) ?? new Set()).add(count))
+  }
+  const unsureSlots: number[] = []
+  for (const [level, found] of counts) {
+    const [count] = found
+    if (found.size === 1 && count !== undefined) values[`slot:${level}`] = count
+    else unsureSlots.push(level)
+  }
+  if (!abilities.some(ability => values[`ability:${ability}`] !== undefined) && values.maxHp === undefined && !values.classLevel) {
+    throw new Error('ไม่พบข้อมูลตัวละครใน PDF นี้ กรุณาใช้ PDF ที่ Export จาก D&D Beyond โดยตรง')
+  }
+  return { ...(name ? { name } : {}), values, unsureSlots: unsureSlots.sort((a, b) => a - b) }
+}
 
 export function parseBeyondFields(input: FieldPage[]): BeyondImport {
   const fields = new Map<string, string>()

@@ -235,3 +235,30 @@
 /* 0.30: Grapple, Shove, Dodge, Help */
 .sheet-combat-moves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sheet-combat-moves button { min-height: 34px; }
+
+/* D&D Beyond link and the update from a PDF */
+.beyond-panel { display: grid; gap: 6px; }
+.beyond-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.table .sheet-view .beyond-actions :is(button:not(.sheet-icon), a) { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; box-sizing: border-box; font-size: var(--bh-text-sm); }
+.beyond-open { border: 1px solid var(--bh-ink); border-radius: var(--bh-radius-md); color: var(--bh-ink); font-weight: 600; text-decoration: none; }
+.beyond-open:hover { background: var(--bh-ink); color: var(--bh-text-strong); }
+.beyond-link-form { display: grid; gap: 8px; }
+.beyond-panel [role=alert] { margin: 0; color: #8c1e18; }
+.beyond-update { display: grid; gap: 12px; }
+.beyond-update p { margin: 0; font-size: var(--bh-text-sm); line-height: 1.6; overflow-wrap: anywhere; }
+.beyond-update small { color: var(--bh-ink-muted); }
+.beyond-update .beyond-kept { color: var(--bh-ink-muted); }
+.beyond-update [role=alert], .beyond-update .beyond-warning { color: #8c1e18; }
+.beyond-drop { display: grid; gap: 6px; padding: 14px; border: 1px dashed var(--bh-parchment-line); border-radius: var(--bh-radius-md); color: var(--bh-ink); font-weight: 600; }
+.beyond-drop[data-over] { border-color: var(--bh-crimson); background: var(--bh-parchment-3); }
+.beyond-drop small { font-weight: 400; overflow-wrap: anywhere; }
+.beyond-rows { display: grid; margin: 0; padding: 4px 12px; border: 1px solid var(--bh-parchment-line); border-radius: var(--bh-radius-md); min-width: 0; }
+.beyond-rows legend { padding: 0 4px; font: 700 var(--bh-text-md) var(--bh-font-heading); color: var(--bh-ink-strong); }
+.beyond-update .beyond-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 2px 10px; min-height: 40px; padding: 4px 0; color: var(--bh-ink); font-size: var(--bh-text-sm); }
+.beyond-row + .beyond-row { border-top: 1px solid var(--bh-parchment-line); }
+.beyond-update .beyond-row input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--bh-crimson); }
+.beyond-values { text-align: end; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.beyond-values > span { color: var(--bh-ink-muted); }
+.beyond-row small { grid-column: 2 / -1; }
+/* A long list of changes scrolls under its confirm button. */
+.bh-dialog:has(.beyond-update) .bh-dialog-footer { position: sticky; bottom: 0; z-index: 1; background: var(--guild-page); }

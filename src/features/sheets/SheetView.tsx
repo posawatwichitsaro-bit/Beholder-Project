@@ -17,6 +17,7 @@ import type { RollMode } from '../../../shared/advantage.ts'
 import { rollMenuProps } from '../../ui/index.ts'
 import { readyToLevel, srdLink, srdFeats, xpForLevel, characterLevel } from '../../../shared/progression.ts'
 import { GiveXp } from '../combat/XpAward.tsx'
+import { BeyondPanel } from './BeyondPanel.tsx'
 import { VisionFields } from './VisionFields.tsx'
 import { RestPanel } from './RestPanel.tsx'
 import { Spellbook } from '../spells/Spellbook.tsx'
@@ -190,6 +191,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
 
     <div className="sheet-page" role="tabpanel">
       {tab === 'overview' && <>
+        {actor.kind === 'pc' && <BeyondPanel actor={actor} mayLink={dm || actor.ownerId === room.me.id} send={send} />}
         <div className="sheet-abilities">
           {abilities.map(key => {
             const modifier = abilityModifier(actor.abilities[key])
