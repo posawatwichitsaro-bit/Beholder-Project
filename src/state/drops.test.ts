@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
+import { landedKept } from '../../shared/model.ts'
 import type { Snapshot } from '../../shared/model.ts'
 import { dropObject, dropTokens, useDrops, withDrops } from './drops.ts'
 import { useRoomStore } from './roomStore.ts'
@@ -77,6 +78,37 @@ test('a snapshot that names the drop ends it before the reply, and the token fol
     await held[1].answer({ ...room(revision + 3, { t1: later, t2: [9, 1] }), landed: [key] })
     assert.equal(await done, true)
   }
+})
+
+test('snapshots that skipped past a drop: the server is asked, and only an answer that has it ends it', async () => {
+  const many = Array.from({ length: landedKept }, (_, index) => 'other-tab-' + index)
+  const { accept } = useRoomStore.getState()
+  accept({ ...room(6, { t1: [1, 1], t2: [2, 1] }), landed: ['old', 'known'] })
+  void dropTokens('s1', [from('t1', [1, 1], [4, 3])])
+  await tick()
+  const key = held[0].body!.commandId as string
+  // Still reaching back to what this screen knew: the drop is simply not in yet, nothing to ask.
+  accept({ ...room(20, { t1: [1, 1], t2: [2, 1] }), landed: ['known', ...many.slice(1)] })
+  assert.equal(held.length, 1)
+  assert.deepEqual(shown(), [4, 3])
+  // The list turned over. Not made yet: it stays, and the next snapshot asks again.
+  accept({ ...room(40, { t1: [1, 1], t2: [2, 1] }), landed: many })
+  assert.match(held[1].url, new RegExp('/drops\\?ids=' + key + '$'))
+  await held[1].answer([])
+  assert.deepEqual(shown(), [4, 3], 'a snapshot from before the drop does not put it back')
+  accept({ ...room(41, { t1: [1, 1], t2: [2, 1] }), landed: many })
+  await held[2].answer({ error: 'offline' }, 503)
+  assert.deepEqual(shown(), [4, 3])
+  // Made in revision 43, but the snapshot here is 42: held until one that has it.
+  accept({ ...room(42, { t1: [1, 1], t2: [2, 1] }), landed: many })
+  await held[3].answer([{ id: key, revision: 43 }])
+  assert.deepEqual(shown(), [4, 3])
+  accept({ ...room(80, { t1: [7, 5], t2: [2, 1] }), landed: many })
+  assert.deepEqual(shown(), [7, 5])
+  assert.equal(held.length, 4, 'and nothing more is asked')
+  // Commands go one at a time: let this one finish for the tests after it.
+  await held[0].answer({ revision: 43 })
+  await held[4].answer({ ...room(80, { t1: [7, 5], t2: [2, 1] }), landed: many })
 })
 
 test('a refused drop goes back the moment the server says no', async () => {

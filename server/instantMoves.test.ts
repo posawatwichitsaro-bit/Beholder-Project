@@ -97,6 +97,14 @@ test('a drop lands on the latest room whatever changed meanwhile, once, and real
   for (let count = 0; count < 30; count++) await send(drop(hero.id, 5, 2), mira)
   const landed = (await see(mira)).landed!
   assert.deepEqual([landed.length, landed.includes(refused.commandId)], [25, false])
+  // The first drop is long out of that list: the member can still ask, about their own drops only.
+  const ask = (ids: string[], cookie?: string) => fetch(path + '/drops?ids=' + ids.join(','), { headers: cookie ? { Cookie: cookie } : {} })
+  assert.ok(!landed.includes(first.commandId))
+  const made = await (await ask([first.commandId, refused.commandId, dmLanded[0], randomUUID()], mira)).json() as { id: string; revision: number }[]
+  assert.deepEqual(made.map(item => item.id), [first.commandId], 'not a refused one, the DM\'s or one never sent')
+  assert.ok(made[0].revision > stale && made[0].revision < (await state()).revision)
+  assert.equal((await ask([first.commandId])).status, 403)
+  assert.equal((await ask(["x' OR 1=1"], mira)).status, 400)
 
   // Checked on the latest room: owner, locked layer, scene change, removed.
   assert.equal((await send(drop(ghoul.id, 0, 0), mira)).status, 403)

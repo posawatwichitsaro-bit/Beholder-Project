@@ -4644,3 +4644,59 @@ for (const kind of ['token', 'object'] as const) test('instant moves: while the 
     }
   }
 })
+
+for (const kind of ['token', 'object'] as const) test('instant moves: a tab that missed its own drop and 40 more from another tab of the same player shows the latest ' + kind + ' square once it reconnects', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Two tabs ' + kind)
+  const { mira, hero, sceneId } = table
+  await table.command(mira, { type: 'placeItem', sceneId, x: 3, y: 2, item: { name: 'Rope', description: '' } })
+  const id = kind === 'token' ? hero.id : (await table.state()).scenes[0].objects![0].id
+  const y = kind === 'token' ? 4 : 2
+  // Tab A: while `deaf`, no push, poll or reply reaches it. Closing the socket lets it reconnect by itself.
+  let deaf = false
+  let cut = () => {}
+  await mira.routeWebSocket(/\/socket$/, socket => {
+    const server = socket.connectToServer()
+    server.onMessage(message => { if (!deaf) socket.send(message) })
+    cut = () => { void server.close(); void socket.close() }
+  })
+  await mira.route(/\/api\/rooms\/[^/]+$/, route => deaf ? route.abort() : route.continue())
+  let release!: () => void
+  const hold = new Promise<void>(resolve => { release = resolve })
+  let taken!: (status: number) => void
+  const saved = new Promise<number>(resolve => { taken = resolve })
+  // Tab B: the same player, cookie and all.
+  const tabB = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await tabB.context().addCookies(await mira.context().cookies())
+  for (const page of [mira, tabB]) await table.open(page)
+  await table.pick(mira, 3, y)
+  await mira.route('**/api/rooms/*/commands', async route => {
+    const response = await route.fetch()
+    taken(response.status())
+    await hold
+    await route.fulfill({ response })
+  }, { times: 1 })
+  const mine = await watchToken(mira, id)
+  const other = await watchToken(tabB, id)
+  await table.grab(mira, 3, y)
+  await table.carry(mira, 5, y)
+  await mine.until('5,' + y)
+  await mine.restart()
+  deaf = true
+  await mira.mouse.up()
+  assert.equal(await saved, 200)
+  await other.until('5,' + y)
+  for (let count = 0; count < 40; count++) {
+    const x = count % 2 ? 7 : 8
+    await table.command(tabB, kind === 'token' ? { type: 'moveTokens', sceneId, tokens: [{ id, x, y }] } : { type: 'moveObject', sceneId, objectId: id, x, y })
+  }
+  await other.until('7,' + y)
+  assert.deepEqual(await mine.seen(), ['5,' + y])
+  deaf = false
+  cut()
+  await mine.until('7,' + y, 8000)
+  release()
+  await mira.waitForTimeout(500)
+  assert.deepEqual(await mine.seen(), ['5,' + y, '7,' + y], 'one jump, before the reply and not changed by it')
+})

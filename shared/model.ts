@@ -305,8 +305,10 @@ export type Room = {
   /** A world map the DM has open full screen for everyone. */
   presentingMap?: PresentingMap
 }
+/** How many of a member's drops a snapshot names. A screen that missed more asks for the rest (GET …/drops). */
+export const landedKept = 25
 export type Snapshot = Omit<Room, 'invite' | 'dmInvite' | 'actors' | 'members' | 'landed'> & {
-  /** Command ids of the viewer's own recent drops that this snapshot already has. */
+  /** Command ids of the viewer's own last drops (`landedKept`) that this snapshot already has, newest last. */
   landed?: string[]
   me: Member; members: Member[]; invite?: string; dmInvite?: string; actors: Actor[]
   publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number

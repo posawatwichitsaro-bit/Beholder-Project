@@ -7,6 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
+import { landedKept } from '../shared/model.ts'
 import type { Member, Room, TableSummary } from '../shared/model.ts'
 import { addLog, applyCommand, Conflict, copyBoardSelection, Forbidden, snapshot, text, visibleRolls } from './commands.ts'
 import type { BoardPiece, Command } from './commands.ts'
@@ -288,8 +289,17 @@ export async function createApp(database: Database, assetDirectory: string, dist
    */
   const revisionFree = (command: Command) => command.type === 'stepCharacter' || command.type === 'chat' || isDrop(command)
   const isDrop = (command: Command) => command.type === 'moveObject' || (command.type === 'moveTokens' && command.tokens !== undefined)
-  /** How many of a member's drops snapshots tell them about: more than their screen can have waiting (`queueLimit`). */
-  const landedKept = 25
+  // Which of these drops of yours the server has made, and in which revision. A screen asks when its snapshots may have
+  // skipped past one (another tab of the same member made many more). Only the asking member's receipts are read.
+  app.get('/api/rooms/:id/drops', async (req, res) => {
+    const id = await memberId(database.query, req.params.id, req.headers.cookie)
+    const ids = String(req.query.ids ?? '').split(',')
+    if (ids.length > 50 || ids.some(key => !uuid.test(key))) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
+    const { rows } = await database.query<{ id: string; revision: number }>(
+      `SELECT command_id AS id, (result->>'revision')::int AS revision FROM command_receipts
+       WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])`, [req.params.id, id, ids])
+    res.json(rows)
+  })
   app.post('/api/rooms/:id/commands', async (req, res) => {
     const command = req.body as Command
     if (!command || typeof command.commandId !== 'string' || !uuid.test(command.commandId)) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
