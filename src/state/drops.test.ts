@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { Snapshot } from '../../shared/model.ts'
-import { dropTokens, moveCommand, useDrops, withDrops } from './drops.ts'
+import { dropObject, dropTokens, useDrops, withDrops } from './drops.ts'
 import { useRoomStore } from './roomStore.ts'
 import { queueLimit, sendCommand } from './useCommand.ts'
 
@@ -41,7 +41,8 @@ test('a drop shows at once and stays through stale updates until a snapshot has 
   const done = dropTokens('s1', [from('t1', [1, 1], [4, 3])])
   assert.deepEqual(shown(), [4, 3], 'before the command even left')
   await tick()
-  assert.deepEqual([held[0].body?.type, held[0].body?.dx, held[0].body?.dy, held[0].body?.revision], ['moveTokens', 3, 2, 5])
+  assert.deepEqual([held[0].body?.type, held[0].body?.tokens], ['moveTokens', [{ id: 't1', x: 4, y: 3 }]])
+  assert.ok(!('revision' in held[0].body!), 'taken at any revision: someone else\'s change does not refuse it')
   useRoomStore.getState().accept(room(5, { t1: [1, 1], t2: [2, 1] }))
   assert.deepEqual(shown(), [4, 3], 'a poll from before the drop')
   await held[0].answer({ revision: 6 })
@@ -76,7 +77,7 @@ test('quick drops of one token end at the last one, also when an earlier one is 
   assert.deepEqual(shown(), [4, 6], 'the later drop still holds')
   await held[1].answer(room(6, { t1: [1, 1], t2: [2, 1] }))
   assert.equal(await first, false)
-  assert.deepEqual([held[2].body?.dx, held[2].body?.dy, held[2].body?.revision], [3, 5, 6], 'from where the server has it to the last drop')
+  assert.deepEqual(held[2].body?.tokens, [{ id: 't1', x: 4, y: 6 }], 'the last drop, wherever the server has it')
   await held[2].answer({ revision: 7 })
   await held[3].answer(room(7, { t1: [4, 6], t2: [2, 1] }))
   assert.equal(await second, true)
@@ -92,11 +93,27 @@ test('a drop the queue has no room for goes back too', async () => {
   await Promise.all(waiting)
 })
 
-test('a drop is sent as the step from the server\'s square; a group that lost its shape moves by the drag', () => {
-  const pair = [from('t1', [1, 1], [3, 1]), from('t2', [2, 1], [4, 1])]
-  const step = (spots: Spots, tokens = pair) => { const made = moveCommand(room(5, spots), 's1', tokens); return made && [made.dx, made.dy] }
-  assert.deepEqual(step({ t1: [1, 1], t2: [2, 1] }), [2, 0])
-  assert.deepEqual(step({ t1: [1, 4], t2: [2, 4] }), [2, -3], 'both were moved together meanwhile')
-  assert.deepEqual(step({ t1: [1, 1], t2: [8, 8] }), [2, 0], 'one was moved away')
-  assert.equal(step({ t1: [3, 1], t2: [2, 1] }, [pair[0]]), undefined, 'already there')
+test('an object stays where it was dropped, and goes back when refused', async () => {
+  const chest = (revision: number, x: number) => {
+    const next = room(revision, { t1: [1, 1] })
+    next.scenes[0].objects = [{ id: 'o1', x, y: 2 }] as never
+    return next
+  }
+  const x = () => { const now = useRoomStore.getState().room!; return withDrops(now.scenes[0], useDrops.getState().drops, now.revision).objects![0].x }
+  useRoomStore.getState().accept(chest(6, 2))
+  const first = dropObject('s1', from('o1', [2, 2], [5, 2]))
+  assert.equal(x(), 5)
+  await tick()
+  assert.deepEqual([held[0].body?.type, held[0].body?.objectId, held[0].body?.x, held[0].body?.y], ['moveObject', 'o1', 5, 2])
+  useRoomStore.getState().accept(chest(7, 2))
+  assert.equal(x(), 5, 'someone else changed the room meanwhile')
+  await held[0].answer({ revision: 8 })
+  await held[1].answer(chest(8, 5))
+  assert.equal(await first, true)
+  const second = dropObject('s1', from('o1', [5, 2], [9, 2]))
+  await tick()
+  await held[2].answer({ error: 'ชั้นนี้ล็อกอยู่' }, 400)
+  assert.equal(x(), 5)
+  await held[3].answer(chest(8, 5))
+  assert.equal(await second, false)
 })

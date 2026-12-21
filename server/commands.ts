@@ -619,6 +619,13 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
     throw new Forbidden('คุณไม่ได้ควบคุมตัวนี้')
   }
   const object = (objects: SceneObject[]) => get(objects, command.objectId)
+  /** Move a token from where it stands now: feet counted, Opportunity Attacks offered, turned the way it went. */
+  function walk(where: Scene, token: Token, to: { x: number; y: number }) {
+    countMove(where, token.actorId, moveCost(where, room.actors.find(item => item.id === token.actorId), token, to))
+    opportunities(where, token.actorId, { x: token.x, y: token.y }, to)
+    turnToward(token, to.x - token.x, to.y - token.y)
+    Object.assign(token, to)
+  }
   const editableObject = () => {
     requireDM(member)
     return object(scene().objects ?? [])
@@ -829,7 +836,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
       for (const effect of result.expired) if (effect.condition === 'Concentration') breakConcentration(room, creature, 'หมดเวลา')
     }
   }
-  return { room, member, command, clipboard, scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, countMove, opportunities, doorReach, nearby, decide, inspired, attackRoll, pendingDamage, fightTarget, concentrate, saveRoll, advanceTurn, passTurn }
+  return { room, member, command, clipboard, scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, countMove, opportunities, walk, doorReach, nearby, decide, inspired, attackRoll, pendingDamage, fightTarget, concentrate, saveRoll, advanceTurn, passTurn }
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
@@ -842,7 +849,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
     command = { ...command, ...Object.fromEntries(['rollMode', 'cover', 'inspiration'].filter(key => options[key] !== undefined).map(key => [key, options[key]])) }
   }
   const ctx = makeContext(room, member, command, clipboard)
-  const { scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, opportunities, doorReach, nearby, decide, inspired, attackRoll, pendingDamage, fightTarget, concentrate, saveRoll, advanceTurn, passTurn } = ctx
+  const { scene, active, actor, board, dmLayer, unlocked, owns, object, editableObject, noteUse, opportunities, walk, doorReach, nearby, decide, inspired, attackRoll, pendingDamage, fightTarget, concentrate, saveRoll, advanceTurn, passTurn } = ctx
   switch (command.type) {
     case 'pasteBoard':
       return pasteBoardSelection(board(), room, member, command, clipboard)
@@ -1191,10 +1198,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       owns(member, get(room.actors, token.actorId))
       unlocked(target, token)
       const to = { x: number(command.x, -1000, 1000, .5), y: number(command.y, -1000, 1000, .5) }
-      countMove(target, token.actorId, moveCost(target, room.actors.find(item => item.id === token.actorId), token, to))
-      opportunities(target, token.actorId, { x: token.x, y: token.y }, to)
-      turnToward(token, to.x - token.x, to.y - token.y)
-      Object.assign(token, to)
+      walk(target, token, to)
       return {}
     }
     case 'transform': {
@@ -1251,6 +1255,18 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
     }
     case 'moveTokens': {
       const target = board()
+      if (command.tokens !== undefined) {
+        // Tokens let go on the board, each with the square it was dropped on (taken at any revision, see app.ts).
+        if (!Array.isArray(command.tokens) || command.tokens.length < 1 || command.tokens.length > 100) throw new Invalid('เลือกได้สูงสุด 100 Token')
+        const drops = new Map(command.tokens.map(record).map(drop => {
+          const token = get(target.tokens, drop.id)
+          owns(member, get(room.actors, token.actorId))
+          unlocked(target, token)
+          return [token, { x: number(drop.x, -1000, 1000, .5), y: number(drop.y, -1000, 1000, .5) }] as const
+        }))
+        for (const [token, to] of drops) walk(target, token, to)
+        return {}
+      }
       if (!Array.isArray(command.tokenIds) || command.tokenIds.length < 1 || command.tokenIds.length > 100) throw new Invalid('เลือกได้สูงสุด 100 Token')
       const dx = number(command.dx, -2000, 2000, .5)
       const dy = number(command.dy, -2000, 2000, .5)
@@ -1260,12 +1276,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         unlocked(target, token)
         return { token, x: number(token.x + dx, -1000, 1000, .5), y: number(token.y + dy, -1000, 1000, .5) }
       })
-      for (const { token, x, y } of moves) {
-        countMove(target, token.actorId, moveCost(target, room.actors.find(item => item.id === token.actorId), token, { x, y }))
-        opportunities(target, token.actorId, { x: token.x, y: token.y }, { x, y })
-        turnToward(token, x - token.x, y - token.y)
-        Object.assign(token, { x, y })
-      }
+      for (const { token, x, y } of moves) walk(target, token, { x, y })
       return {}
     }
     case 'importObject': {
@@ -1346,8 +1357,9 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       const target = object(board().objects ?? [])
       if (!target.temp) requireDM(member)
       unlocked(board(), target)
-      target.x = number(command.x, -1000, 1000, .5)
-      target.y = number(command.y, -1000, 1000, .5)
+      // A box resized by the foot from its left or top edge stands at a fifth of a square (`transform`); it still drags.
+      const spot = (value: unknown) => typeof value === 'number' ? number(Math.round(value * 10), -10000, 10000) / 10 : number(value, -1000, 1000)
+      Object.assign(target, { x: spot(command.x), y: spot(command.y) })
       return {}
     }
     case 'removeObject': {
