@@ -373,6 +373,14 @@
   /* The menu fills the bar, not the viewport, so safe-area insets don't push it past the edge. */
   .dice-bar.open .dice-menu, .dice-bar.open .dice-row { width: 100%; box-sizing: border-box; }
 }
+/* Reading the history on a phone leaves the token ring no room but the turn banner: it waits until the menu closes. */
+@media (max-width: 640px), (max-height: 500px) {
+  .table:has(.dice-bar.open .dice-history) :is(.action-wheel, .transform-handles) { display: none; }
+}
+/* A short phone has no room for both under the turn banner: reading the history, the dice to pick step aside. */
+@media (max-width: 640px) and (max-height: 700px) {
+  .dice-bar.open:has(.dice-history) :is(.dice-pool, .dice-modifier, .dice-go, .dice-clear) { display: none; }
+}
 /* 0.31 QA: on a phone the open dice menu is what the player is using, so it goes over the turn banner
    (its tabs stay readable); closing the menu brings the banner back on top. Riders and dialogs stay above. */
 @media (max-width: 640px) { .table .dice-bar.open { z-index: 4; } }

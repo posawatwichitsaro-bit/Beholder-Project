@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
 import type { CSSProperties } from 'react'
 import { ChevronDown, ChevronUp, Footprints, Pencil, Plus, X } from 'lucide-react'
@@ -38,7 +38,7 @@ const rolls = (def: BarAction) => def.steps.some(step => step.kind === 'attack' 
  * they come from, each showing its cost, what it spends, its range and mastery before it is pressed.
  * A button the rules say not to press now keeps working: it only turns to the warning style with the reason.
  */
-export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentration, saveCustom, deleteCustom, phone }: {
+export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentration, saveCustom, deleteCustom, phone, unfold, unfolded }: {
   actor: Actor; model: ActionBarModel; scene?: Scene; dm: boolean
   /** The spell catalog (0.32): the option panel shows a spell's dice at the picked slot. */
   spells?: SpellLookup
@@ -50,11 +50,14 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   deleteCustom: (id: string) => void
   /** Phones: a bottom sheet with a pull-tab instead of a bar over the board. */
   phone: boolean
+  /** Asked to show itself in full (its turn came, or the sheet's button); `unfolded` says it has. */
+  unfold: boolean; unfolded: () => void
 }) {
   const [collapsed, setCollapsed] = useState(() => readPref('collapsed', phone))
   const [picking, setPicking] = useState<{ def: BarAction; mode?: RollMode }>()
   const [editing, setEditing] = useState<CustomAction | 'new'>()
   const section = useHudHeight<HTMLElement>('--ab-height', true, collapsed ? 'collapsed' : picking?.def.id)
+  useEffect(() => { if (unfold) { setCollapsed(false); unfolded() } }, [unfold])
   const toggle = () => setCollapsed(value => { writePref('collapsed', !value); return !value })
   const { header } = model
   const customs = actor.customActions ?? []

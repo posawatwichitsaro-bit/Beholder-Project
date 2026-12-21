@@ -159,7 +159,7 @@
 }
 
 /* 0.22: Canva-style handles around the picked piece */
-.transform-handles { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.transform-handles { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .transform-frame { position: absolute; border: 1.5px dashed var(--bh-brass-bright); border-radius: 4px; pointer-events: none; }
 .transform-handle, .transform-rotate { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none; }
 .transform-handle.corner { width: 12px; height: 12px; border-radius: 3px; background: #fbefd8; border: 2px solid var(--bh-brass); cursor: nwse-resize; }

@@ -166,15 +166,18 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
     const fit = () => {
       element.style.removeProperty('max-height')
       const banner = host.current?.closest('.table')?.querySelector('.turn-banner')
-      if (!banner || !window.matchMedia('(max-width: 640px)').matches) return
+      if (!banner || !window.matchMedia('(max-width: 640px), (max-height: 500px)').matches) return
       // The bar is anchored at the bottom, so the menu's bottom edge stays put whatever its height.
       const room = element.getBoundingClientRect().bottom - banner.getBoundingClientRect().bottom - 8
-      element.style.maxHeight = 'min(50vh, ' + Math.max(120, Math.round(room)) + 'px)'
+      // Only the room there is: a floor here put the menu over End Turn on short phones.
+      element.style.maxHeight = 'min(50vh, ' + Math.max(0, Math.floor(room)) + 'px)'
     }
     fit()
     const observer = new ResizeObserver(fit)
     const banner = host.current?.closest('.table')?.querySelector('.turn-banner')
     if (banner) observer.observe(banner)
+    // Picked dice can wrap the row under the menu onto another line, which lifts the menu.
+    if (element.nextElementSibling) observer.observe(element.nextElementSibling)
     window.addEventListener('resize', fit)
     return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
   }, [open, fighting, scene?.combat?.turn])

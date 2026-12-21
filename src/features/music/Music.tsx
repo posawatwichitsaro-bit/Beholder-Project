@@ -3,6 +3,7 @@ import { Music2, Pause, Play, Repeat, Trash2, Upload, Volume2, VolumeX } from 'l
 import type { Snapshot } from '../../../shared/model.ts'
 import { sizeText, storageLimits } from '../../../shared/storage.ts'
 import type { Send } from '../../state/useCommand.ts'
+import { StorageLink } from '../account/StorageLink.tsx'
 import { api } from '../../lib/api.ts'
 
 const trackUrl = (roomId: string, trackId: string) => '/api/rooms/' + roomId + '/music/' + trackId
@@ -42,7 +43,7 @@ export function MusicPanel({ room, send, refresh }: { room: Snapshot; send: Send
       }} /></label>
     <small className="muted">ไฟล์ละไม่เกิน {sizeText(storageLimits.song)} · นับในพื้นที่ของคุณ · ทุกคนในห้องได้ยินเพลงเดียวกัน</small>
     {progress && <p role="status" className="feedback">{progress}</p>}
-    {error && <p role="alert" className="feedback">{error}</p>}
+    {error && <p role="alert" className="feedback">{error} <StorageLink message={error} /></p>}
     {playing && <div className="music-now">
       <Music2 size={15} aria-hidden="true" /> <b>{music.tracks.find(track => track.id === playing.trackId)?.name}</b>
       <button type="button" aria-pressed={playing.loop} onClick={() => void send({ type: 'music', action: 'loop', loop: !playing.loop })}>

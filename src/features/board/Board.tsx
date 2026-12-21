@@ -136,6 +136,10 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   // 0.31 QA: a press must start on the menu before a menu item runs. Lifting the finger from the long press
   // that opened it makes the browser send a click to whatever item is now under it; that click is dropped.
   const menuArmed = useRef(false)
+  // 0.20: hovering a token with the mouse shows its card. `held`: asked for by touch, so it stays until closed.
+  const [hover, setHover] = useState<{ tokenId: string; held?: boolean }>()
+  /** The board was last pressed with a finger: no hover there, so the token menu offers the summary card. */
+  const touching = useRef(false)
   const gesture = useRef<Gesture | null>(null)
   const pointers = useRef(new Map<number, Point>())
   const mouse = useRef<Point>(undefined)
@@ -563,6 +567,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   }
 
   function down(event: PointerEvent<HTMLCanvasElement>) {
+    touching.current = event.pointerType === 'touch'
     if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return
     const point = pointer(event)
     pointers.current.set(event.pointerId, point)
@@ -829,6 +834,10 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     return [{ label: 'หมุนโคมตามเข็ม ' + now + ' ↻', run: () => turn(45) }, { label: 'หมุนโคมทวนเข็ม ' + now + ' ↺', run: () => turn(-45) }]
   }
   const boardActions: Action[] = menu?.door ? doorActions(menu.door) : menu ? [
+    ...(menu.token && touching.current ? [{ label: 'ดูการ์ดสรุป', run: () => {
+      clearTimeout(hoverTimer.current)
+      setHover({ tokenId: menu.token!.id, held: true })
+    } }] : []),
     ...actions(menu.token, menu.cell, menu.object),
     ...lanternActions(menu.token),
     ...(menu.token || menu.object ? [] : [
@@ -842,7 +851,8 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   const barObject = !selectedToken && selectedObject ? scene.objects?.find(object => object.id === selectedObject) : undefined
   const barTarget = selectedToken ?? barObject
   const selectionCount = group.length + objectGroup.length
-  const showBar = Boolean(barTarget && !menu && !place && !areaKind && !targeting && selectionCount <= 1 && !draft && !objectDraft)
+  const heldCard = Boolean(hover?.held && scene.tokens.some(token => token.id === hover.tokenId))
+  const showBar = Boolean(barTarget && !menu && !heldCard && !place && !areaKind && !targeting && selectionCount <= 1 && !draft && !objectDraft)
   const barActions = showBar ? actions(selectedToken, selectedToken ? { x: selectedToken.x, y: selectedToken.y } : { x: barObject!.x, y: barObject!.y }, barObject) : []
   const barActor = selectedToken && creature(selectedToken)
   const barSheet = selectedToken && room.actors.find(actor => actor.id === selectedToken.actorId)
@@ -884,8 +894,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   useEffect(() => { setConditionsOpen(false); setAcOpen(false) }, [selected])
   // 0.20: the owner (or the DM) changes AC for a while from the wheel.
   const canAc = Boolean(command && barSheet && (dm || controlsActor(barSheet, room.me.id)))
-  // 0.20: hovering a token with the mouse shows its card; the card stays while the pointer is on it.
-  const [hover, setHover] = useState<{ tokenId: string; at: Point }>()
+  // The hover card stays while the pointer is on it.
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const onCard = useRef(false)
   const [aimAt, setAimAt] = useState<string>()
@@ -898,7 +907,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     if (token?.id === hover?.tokenId) return
     hoverTimer.current = setTimeout(() => {
       if (onCard.current) return
-      setHover(token ? { tokenId: token.id, at: point } : undefined)
+      setHover(token ? { tokenId: token.id } : undefined)
     }, token ? 450 : 250)
   }
   useEffect(() => () => clearTimeout(hoverTimer.current), [])
@@ -1054,28 +1063,6 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       }}>{action.label}</button>)}
       <button onClick={closeMenu}>ปิดเมนูคลิกขวา</button>
     </div>}
-    {showBar && canShape && barPiece && !draft && (() => {
-      const grid5 = grid / 5
-      const tokenFeet = selectedToken ? selectedToken.size ?? span(selectedToken) * 5 : 0
-      const feet = shapeDraft?.feet ?? (selectedToken ? { width: tokenFeet, height: tokenFeet } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) })
-      let rect: Shape
-      if (selectedToken) {
-        const middle = pixel({ x: selectedToken.x + span(selectedToken) / 2, y: selectedToken.y + span(selectedToken) / 2 })
-        rect = { x: middle.x - feet.width * grid5 / 2, y: middle.y - feet.height * grid5 / 2, width: feet.width * grid5, height: feet.height * grid5, rotation: shapeDraft?.rotation ?? selectedToken.rotation ?? 0 }
-      } else {
-        const corner = pixel({ x: barObject!.x + (shapeDraft?.anchor?.dx ?? 0) / 5, y: barObject!.y + (shapeDraft?.anchor?.dy ?? 0) / 5 })
-        rect = { x: corner.x, y: corner.y, width: feet.width * grid5, height: feet.height * grid5, rotation: shapeDraft?.rotation ?? barObject!.rotation ?? 0 }
-      }
-      const base = selectedToken ? { width: tokenFeet, height: tokenFeet } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) }
-      return <TransformHandles rect={rect} pxPerFoot={grid5} kind={selectedToken ? 'token' : 'object'} feet={base}
-        preview={next => setShapeDraft(next ? { id: barPiece.id, ...next } : undefined)}
-        commit={change => {
-          if (change.rotation !== undefined) reshape({ rotation: change.rotation })
-          else if (change.feet && selectedToken) reshape({ size: change.feet.width })
-          else if (change.feet && barObject) reshape({ widthFeet: change.feet.width, heightFeet: change.feet.height,
-            x: barObject.x + (change.anchor?.dx ?? 0) / 5, y: barObject.y + (change.anchor?.dy ?? 0) / 5 })
-        }} />
-    })()}
     {showBar && barTarget && !shapeDraft && (() => {
       // 0.18: the commands sit in a wheel around the token (prototype C), several pages when there are many.
       const w = barObject ? barObject.width : span(selectedToken!)
@@ -1126,6 +1113,29 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
           {canCondition && conditionsOpen && barSheet && command && <OngoingDamage actor={barSheet} command={command} />}
         </>} />
     })()}
+    {/* After the wheel, on the same layer: where they meet, the handle is what can be grabbed. */}
+    {showBar && canShape && barPiece && !draft && (() => {
+      const grid5 = grid / 5
+      const tokenFeet = selectedToken ? selectedToken.size ?? span(selectedToken) * 5 : 0
+      const feet = shapeDraft?.feet ?? (selectedToken ? { width: tokenFeet, height: tokenFeet } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) })
+      let rect: Shape
+      if (selectedToken) {
+        const middle = pixel({ x: selectedToken.x + span(selectedToken) / 2, y: selectedToken.y + span(selectedToken) / 2 })
+        rect = { x: middle.x - feet.width * grid5 / 2, y: middle.y - feet.height * grid5 / 2, width: feet.width * grid5, height: feet.height * grid5, rotation: shapeDraft?.rotation ?? selectedToken.rotation ?? 0 }
+      } else {
+        const corner = pixel({ x: barObject!.x + (shapeDraft?.anchor?.dx ?? 0) / 5, y: barObject!.y + (shapeDraft?.anchor?.dy ?? 0) / 5 })
+        rect = { x: corner.x, y: corner.y, width: feet.width * grid5, height: feet.height * grid5, rotation: shapeDraft?.rotation ?? barObject!.rotation ?? 0 }
+      }
+      const base = selectedToken ? { width: tokenFeet, height: tokenFeet } : { width: Math.round(barObject!.width * 5), height: Math.round(barObject!.height * 5) }
+      return <TransformHandles rect={rect} pxPerFoot={grid5} kind={selectedToken ? 'token' : 'object'} feet={base}
+        preview={next => setShapeDraft(next ? { id: barPiece.id, ...next } : undefined)}
+        commit={change => {
+          if (change.rotation !== undefined) reshape({ rotation: change.rotation })
+          else if (change.feet && selectedToken) reshape({ size: change.feet.width })
+          else if (change.feet && barObject) reshape({ widthFeet: change.feet.width, heightFeet: change.feet.height,
+            x: barObject.x + (change.anchor?.dx ?? 0) / 5, y: barObject.y + (change.anchor?.dy ?? 0) / 5 })
+        }} />
+    })()}
     {targeting && aimAt && (() => {
       // 0.31: what the acting creature would face against the token under the cursor.
       const token = scene.tokens.find(item => item.actorId === aimAt)
@@ -1148,6 +1158,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       const at = pixel({ x: hoverToken.x + span(hoverToken), y: hoverToken.y })
       return <TokenCard view={view} sheet={sheet} at={{ x: Math.min(at.x + 8, size.x - 270), y: Math.max(8, Math.min(at.y, size.y - 280)) }}
         command={command && sheet && (dm || controlsActor(sheet, room.me.id)) ? command : undefined}
+        close={heldCard ? () => setHover(undefined) : undefined}
         enter={() => { onCard.current = true; clearTimeout(hoverTimer.current) }} leave={() => { onCard.current = false; setHover(undefined) }} />
     })()}
     <div className="scale">1 ช่อง · 5 ฟุต</div>

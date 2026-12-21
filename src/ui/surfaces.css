@@ -121,7 +121,7 @@
 
 /* A sheet opened from a token shares a stacking level with its radial menu.
    Keep all tabs reachable, including on narrow touch displays. */
-.table:has(.hud-dock:not([hidden]) .sheet-view) .action-wheel { z-index: 3; }
+.table:has(.hud-dock:not([hidden]) .sheet-view) :is(.action-wheel, .transform-handles) { z-index: 3; }
 .table .action-wheel-item:not(:hover,:focus-visible,[aria-pressed=true]) {
   background: var(--hud-key); box-shadow: var(--hud-float); border-color: var(--hud-edge);
 }

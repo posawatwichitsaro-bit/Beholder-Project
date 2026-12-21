@@ -36,8 +36,12 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
  * The 0.31 Action flow around the board: the Action Bar for the creature you run, the targeting
  * HUD while you pick, and one result card afterwards. Everything goes out as one `useAction`.
  */
-export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, fireRef, drawArea }: {
-  room: Snapshot; scene?: Scene; selectedId?: string
+export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, aim, setAim, openSpells, fireRef, drawArea }: {
+  room: Snapshot; scene?: Scene; selectedId?: string; clearSelected: () => void
+  /** The creature the sheet's button brought here; it goes before the token picked on the board, until the next pick. */
+  barPick?: string
+  /** The creature whose bar is to open in full (the sheet's button asks through it too). */
+  unfold?: string; setUnfold: (actorId: string | undefined) => void
   aim?: Aim; setAim: (aim: Aim | undefined) => void
   /** Filled in here: the token menu fires an action at a token through it. */
   fireRef: { current?: (aim: Aim) => void }
@@ -55,7 +59,20 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
     query.addEventListener('change', change)
     return () => query.removeEventListener('change', change)
   }, [])
-  const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
+  // The turn comes to a creature this seat runs: the bar goes to it once, by dropping another pick of yours (picking again
+  // afterwards stays), and opens on a phone. A page loaded in mid-turn is left as it was.
+  const turnId = scene?.combat?.order[scene.combat.turn]?.actorId
+  const mineUp = room.actors.find(item => item.id === turnId && (controlsActor(item, room.me.id) || (dm && item.kind === 'monster')))
+  const turnKey = scene?.combat ? scene.id + ':' + scene.combat.round + ':' + turnId : ''
+  const seenTurn = useRef(turnKey)
+  useEffect(() => {
+    if (seenTurn.current === turnKey) return
+    seenTurn.current = turnKey
+    if (!mineUp || !barActor(room, scene, mineUp.id)) return
+    if ([barPick, selectedId].some(id => (phone || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
+    if (phone) setUnfold(mineUp.id)
+  }, [turnKey])
+  const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, barPick) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
   const spells = useSpellLookup(hasSpells(actor))
   const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
@@ -130,6 +147,7 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
 
   return <>
     {actor && model && !aim && <ActionBar key={actor.id} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose} spells={spells}
+      unfold={unfold === actor.id} unfolded={() => setUnfold(undefined)}
       endConcentration={() => endConcentration ? send(actor.id, endConcentration, {}, [actor.id])
         : model.header.concentration && void sendCommand({ type: 'removeEffect', actorId: actor.id, effectId: model.header.concentration.effectId })}
       saveCustom={(action: CustomAction) => void sendCommand({ type: 'customAction', actorId: actor.id, action })}
