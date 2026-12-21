@@ -3494,6 +3494,74 @@ test('on a phone the open sheet tucks into a tab for the board or another panel,
   assert.equal(await tab.count(), 0)
 })
 
+test('on a phone your own two sheets never replace each other: closing one returns to the other, in either order', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { mira, sheet: galen } = await sheetTable(browser, 'Two phone sheets', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const owl = mira.getByRole('article', { name: 'ชีต Owl' })
+  const tab = (name: string) => mira.getByRole('button', exact('กลับไปที่ชีต ' + name))
+  const open = async (name: string) => { await openPanel(mira, 'ชีตในห้อง'); await mira.locator('.actor-item').getByRole('button', exact(name)).tap() }
+  const close = () => mira.locator('.hud-dock-panel:visible').getByRole('button', { name: /^ปิด ชีต/ }).tap()
+  // Main first, then the companion: closing the companion returns to the main character.
+  await open('Owl'); await owl.waitFor(); await tab('Galen').waitFor()
+  await close(); await galen.waitFor()
+  assert.equal(await owl.count(), 0)
+  // Again, but switch back by the tab and close the main one: the companion returns.
+  await open('Owl'); await tab('Galen').tap(); await galen.waitFor(); await tab('Owl').waitFor()
+  await close(); await owl.waitFor()
+  // Companion first, then the main character (the reported case).
+  await open('Galen'); await galen.waitFor(); await tab('Owl').waitFor()
+  assert.equal(await owl.isVisible(), false, 'one sheet at a time')
+  // Tucked for the map, both are still there.
+  await mira.getByRole('button', exact('ย่อ ชีตตัวละคร')).tap()
+  await tab('Galen').tap(); await galen.waitFor(); await tab('Owl').waitFor()
+  await close(); await owl.waitFor()
+  await close(); await owl.waitFor({ state: 'detached' })
+  assert.equal(await mira.locator('.sheet-tab').count(), 0)
+})
+
+test('on a phone the sheet tab leaves tokens, the dice bar, the token ring and the end-turn button free', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, command, sceneId, actorId } = await sheetTable(browser, 'Phone tab', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await mira.getByRole('button', exact('ย่อ ชีตตัวละคร')).tap()
+  const tab = mira.locator('.sheet-tab')
+  await tab.waitFor()
+  // Every square the tab reaches keeps its middle free for the token on it.
+  const reached = async () => {
+    const box = (await tab.boundingBox())!
+    const hits: string[] = []
+    for (let x = 0; x < 8; x++) for (let y = 0; y < 17; y++) {
+      const at = await squareAt(mira, x, y)
+      if (at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height) hits.push(x + ',' + y)
+    }
+    return hits
+  }
+  assert.deepEqual(await reached(), [])
+  for (const [name, x] of [['Imp', 5], ['Bat', 6]] as const) {
+    await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name }, x, y: 12 })
+    await mira.waitForTimeout(400)
+    const at = await squareAt(mira, x, 12)
+    await mira.touchscreen.tap(at.x, at.y)
+    await mira.locator('.action-wheel-plate').getByText(name).first().waitFor()
+  }
+  // In a fight on her own turn, with the token ring still open: nothing she presses is under the tab.
+  await command(dm, { type: 'combat', sceneId, participants: [await actorId('Galen'), await actorId('Ghoul')] })
+  const fight = async () => (await (await dm.request.get(base + '/api/rooms/' + roomIdOf(mira.url()))).json() as Snapshot).scenes.find(scene => scene.id === sceneId)!.combat!
+  const now = await fight()
+  if (now.order[now.turn].actorId !== await actorId('Galen')) await command(dm, { type: 'next', sceneId })
+  await mira.locator('.turn-banner-end').waitFor()
+  assert.ok(await mira.locator('.action-wheel-item').count())
+  const box = (await tab.boundingBox())!
+  const overlaps = await mira.evaluate(at => [...document.querySelectorAll('.turn-banner-end, .dice-bar .dice-row, .action-wheel-item, .action-bar, .board-status button')].filter(item => {
+    const rect = item.getBoundingClientRect()
+    return rect.width && rect.left < at.x + at.width && rect.right > at.x && rect.top < at.y + at.height && rect.bottom > at.y
+  }).map(item => item.className + ' ' + item.textContent), box)
+  assert.deepEqual(overlaps, [])
+  await tab.tap()
+  await mira.getByRole('article', { name: 'ชีต Galen' }).waitFor()
+})
+
 test('0.27: only the player who placed a Temp monster opens its sheet; another player sees no เปิดชีต', { timeout: 60000 }, async t => {
   const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
   t.after(() => browser.close())
