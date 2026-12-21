@@ -103,7 +103,7 @@
 .hud-dock-action:hover { background: var(--bh-surface-3); border-color: var(--bh-line); color: var(--bh-text-strong); }
 .hud-dock-action[aria-pressed=true] { color: var(--bh-brass-bright); border-color: var(--bh-line-strong); background: transparent; }
 .table .hud-dock-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 14px 16px; }
-.table .hud-dock .section-head h2 { color: var(--bh-text-strong); font-family: var(--bh-font-heading); }
+.table :is(.hud-dock, .hud-windows) .section-head h2 { color: var(--bh-text-strong); font-family: var(--bh-font-heading); }
 
 /* An open character sheet stays open: its pin says so in words, and on a phone it tucks into a small tab. */
 .hud-dock-panel[hidden] { display: none; }
@@ -126,6 +126,42 @@
   /* The open Action Bar covers that strip; the tab rides on top of it. */
   .table:not(.with-combat):has(.action-bar.sheet:not(.collapsed)) > .sheet-tab { bottom: calc(var(--ab-height, 0px) + 8px); }
 }
+
+/* ---------- Windows: panels detached from the dock, desktop only ---------- */
+.hud-dock-slots, .hud-panel-host { display: contents; }
+/* Everything between the top bar and the rail. Level with the dice, the turn order and the dock but earlier on the
+   page, so dice, results, banners and prompts lie over a window, and a window lies over the Action Bar
+   (and over the dock, unless the dock was used last). */
+.table .hud-windows {
+  position: absolute; z-index: 3; inset: var(--header-height) calc(var(--hud-rail) + 4px) 0 0; pointer-events: none;
+  --line: var(--bh-line); --muted: var(--bh-text-muted);
+}
+.table.with-combat .hud-windows { right: calc(var(--combat-width) + var(--hud-rail) + 4px); }
+.table:not(:has(.hud-rail:not([hidden]))) .hud-windows { right: 0; }
+.table.with-combat:not(:has(.hud-rail:not([hidden]))) .hud-windows { right: var(--combat-width); }
+.table .hud-windows:has(.scrim) { z-index: var(--bh-z-dialog); }
+.table > .hud-dock[data-behind]:not(:has(.scrim)) { z-index: 3; }
+.table:has(.hud-window) .action-result { z-index: 3; }
+.table:has(.hud-window) .workspace :is(.action-wheel, .transform-handles) { z-index: 2; }
+.table .hud-window {
+  position: absolute; flex: none; pointer-events: auto; animation: none; outline: none;
+  border-color: #1b0d06; border-top: 1px solid var(--hud-gold);
+  box-shadow: inset 0 1px 0 #ffe0a040, 0 0 0 1px #0a0402, 0 2px 0 1px #2b170c, 0 10px 16px #000a, 0 22px 40px #000a;
+}
+/* The one in use stands higher off the table. */
+.table .hud-window[data-front] { box-shadow: inset 0 1px 0 #ffe0a066, 0 0 0 1px #c79a5b99, 0 3px 0 1px #2b170c, 0 14px 22px #000b, 0 34px 60px #000c; }
+.table .hud-window:has(.scrim) { z-index: 100 !important; }
+.hud-window > .hud-dock-head { cursor: grab; touch-action: none; user-select: none; }
+.hud-window > .hud-dock-head h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-window > .hud-dock-head button { flex: none; }
+.hud-window[data-moving] > .hud-dock-head, .hud-window[data-moving] .move-handle { cursor: grabbing; }
+.table .hud-window > .hud-dock-body { border-radius: 0 0 var(--bh-radius-lg) var(--bh-radius-lg); }
+.table .hud-window-corner {
+  position: absolute; bottom: 0; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; touch-action: none; box-shadow: none; border-radius: 0;
+}
+.table .hud-window-corner.right { right: 0; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, #2b170c 50% 56%, #e0b878 56% 64%, #2b170c 64% 74%, #e0b878 74% 82%, #2b170c 82%); }
+.table .hud-window-corner.left { left: 0; cursor: nesw-resize; background: linear-gradient(225deg, transparent 50%, #2b170c 50% 56%, #e0b878 56% 64%, #2b170c 64% 74%, #e0b878 74% 82%, #2b170c 82%); }
+.table .hud-window-corner:focus-visible { outline: 2px solid var(--bh-focus); outline-offset: -2px; }
 
 /* Board furniture moves left of the rail. */
 .table .board-tools, .table .scale { right: calc(var(--hud-rail) + var(--hud-gap)); }
@@ -230,4 +266,25 @@
 .table {
   margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
+/* ---------- A phone held sideways: an open sheet or panel stands beside the turn, never over End Turn ----------
+   The dock takes the right side at any width, and the turn banner keeps its button in what is left. Tucked, the
+   sheet's tab waits at the top right, the one corner no turn piece or dice bar uses. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .table { --hud-dock-width: min(400px, 46vw); --_side: 8px; }
+  .table:has(.hud-rail:not([hidden])) { --_side: calc(var(--hud-rail) + var(--hud-gap)); }
+  .table.table .hud-dock.hud-dock {
+    inset: calc(var(--header-height) + 8px) var(--_side) auto auto; width: var(--hud-dock-width); max-height: calc(100% - var(--header-height) - 16px);
+  }
+  .table.table.with-combat .hud-dock.hud-dock { right: calc(var(--combat-width) + var(--_side)); }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner {
+    left: 8px; right: auto; transform: none; display: flex; width: auto; max-width: calc(100% - var(--hud-dock-width) - var(--_side) - 20px);
+  }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner .turn-chips { display: none; }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner-text { flex: 0 1 auto; min-width: 0; max-width: none; }
+  .table.table:has(> .hud-dock:not([hidden])) .action-bar.collapsed { left: 76px; right: auto; }
+  .table.table > .sheet-tab.sheet-tab { z-index: 4; top: calc(var(--header-height) + 8px); bottom: auto; right: var(--_side); height: 36px; min-height: 0; max-width: 104px; padding: 0 10px; }
+  .table.table.with-combat > .sheet-tab.sheet-tab { right: calc(var(--combat-width) + var(--_side)); }
+  .table > .sheet-tab :is(.sheet-tab-word, .sheet-tab-name + svg) { display: none; }
 }

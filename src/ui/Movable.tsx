@@ -18,6 +18,29 @@ function clamp(rect: DOMRect, x: number, y: number, base: { x: number; y: number
   }
 }
 
+/** Follow the pointer from this press until it lifts, 1:1: `move` gets the distance so far, `done` runs once at the end. */
+export function followPointer(event: PointerEvent<HTMLElement>, move: (dx: number, dy: number) => void, done: () => void) {
+  const handle = event.currentTarget
+  const start = { x: event.clientX, y: event.clientY }
+  handle.setPointerCapture(event.pointerId)
+  const moved = (next: globalThis.PointerEvent) => move(next.clientX - start.x, next.clientY - start.y)
+  const up = () => {
+    handle.removeEventListener('pointermove', moved)
+    handle.removeEventListener('pointerup', up)
+    handle.removeEventListener('pointercancel', up)
+    done()
+  }
+  handle.addEventListener('pointermove', moved)
+  handle.addEventListener('pointerup', up)
+  handle.addEventListener('pointercancel', up)
+}
+
+/** What an arrow key moves a focused grip by: 10 px, or 40 with Shift. */
+export function arrowStep(event: KeyboardEvent): readonly [number, number] | undefined {
+  const step = event.shiftKey ? 40 : 10
+  return ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as const)[event.key as 'ArrowLeft']
+}
+
 /**
  * A grip that drags the nearest `[data-movable]` piece around the screen; the
  * place is saved on this device. Arrow keys nudge it 10 px (Shift: 40 px),
@@ -36,31 +59,20 @@ export function MoveHandle({ id, label, className }: { id: string; label: string
     const host = event.currentTarget.closest('[data-movable]') as HTMLElement | null
     if (!host) return
     event.preventDefault()
-    const handle = event.currentTarget
-    handle.setPointerCapture(event.pointerId)
     const base = usePrefs.getState().layout[id] ?? { x: 0, y: 0 }
     const rect = host.getBoundingClientRect()
-    const start = { x: event.clientX, y: event.clientY }
     let current = base
     host.dataset.moving = 'true'
-    const move = (moveEvent: globalThis.PointerEvent) => {
-      current = clamp(rect, base.x + moveEvent.clientX - start.x, base.y + moveEvent.clientY - start.y, base)
+    followPointer(event, (dx, dy) => {
+      current = clamp(rect, base.x + dx, base.y + dy, base)
       host.style.translate = current.x + 'px ' + current.y + 'px'
-    }
-    const up = () => {
-      handle.removeEventListener('pointermove', move)
-      handle.removeEventListener('pointerup', up)
-      handle.removeEventListener('pointercancel', up)
+    }, () => {
       delete host.dataset.moving
       save(current)
-    }
-    handle.addEventListener('pointermove', move)
-    handle.addEventListener('pointerup', up)
-    handle.addEventListener('pointercancel', up)
+    })
   }
   function key(event: KeyboardEvent<HTMLButtonElement>) {
-    const step = event.shiftKey ? 40 : 10
-    const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key]
+    const delta = arrowStep(event)
     if (!delta) return
     event.preventDefault()
     event.stopPropagation()

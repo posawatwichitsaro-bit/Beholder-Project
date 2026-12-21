@@ -59,10 +59,12 @@ import type { TokenDragPayload, TokenSource } from '../board/tokenDrag.ts'
 import type { AccountProps } from '../entry/Entry.tsx'
 import { HudTopBar } from '../shell/HudTopBar.tsx'
 import { PanelRail } from '../shell/PanelRail.tsx'
-import { Dock } from '../shell/Dock.tsx'
+import { Dock, isCovered } from '../shell/Dock.tsx'
 import { CommandPalette } from '../shell/CommandPalette.tsx'
 import type { PaletteCommand } from '../shell/commands.ts'
-import { dockReducer, emptyDock } from '../shell/dock.ts'
+import { dockReducer, emptyDock, escapeWindow, isOpen, isWindow, keepsSheet, windowsToKeep } from '../shell/dock.ts'
+import type { DockState } from '../shell/dock.ts'
+import { loadWindows, saveWindows, windowScreen } from '../shell/windows.ts'
 import { loadKeptSheet, saveKeptSheet } from '../shell/keptSheet.ts'
 import { groupLabels, panelById, panelForShortcut, panelsFor } from '../shell/panelRegistry.ts'
 import type { PanelId, Role } from '../shell/panelRegistry.ts'
@@ -99,9 +101,10 @@ function nearestFoe(room: Snapshot, scene?: Scene) {
   }).sort((a, b) => a.distance - b.distance)[0]?.id
 }
 const wideScreen = () => typeof matchMedia === 'undefined' || matchMedia('(min-width: 761px)').matches
-/** Phones: the dock is a bottom sheet there, so an open sheet tucks into a tab instead of covering the board. */
-const watchWidth = (change: () => void) => {
-  const query = matchMedia('(min-width: 761px)')
+const sheetIds: PanelId[] = ['actor', 'actor2']
+const roomForWindows = () => typeof matchMedia === 'undefined' || matchMedia(windowScreen).matches
+const watchWindowRoom = (change: () => void) => {
+  const query = matchMedia(windowScreen)
   query.addEventListener('change', change)
   return () => query.removeEventListener('change', change)
 }
@@ -136,9 +139,27 @@ export function Table({ account, changeAccount }: AccountProps) {
     const kept = loadKeptSheet(seatKey)
     return kept && room.actors.some(item => item.id === kept.actorId) ? kept : undefined
   })
-  const [dock, dispatchDock] = useReducer(dockReducer, restored
-    ? { open: ['actor'], pinned: restored.pinned ? 'actor' : null, tucked: restored.tucked } : emptyDock)
-  const phone = !useSyncExternalStore(watchWidth, wideScreen)
+  // So do the panels detached into windows, the second sheet among them.
+  const [restoredWindows] = useState(() => {
+    const { windows, other } = loadWindows(seatKey)
+    const allowed = panelsFor(room.me.role === 'dm' ? 'dm' : 'player')
+    const second = other && other.actorId !== restored?.actorId && room.actors.some(item => item.id === other.actorId) ? other : undefined
+    return { other: second, windows: windows.filter(item => allowed.some(panel => panel.id === item.id)).map(item => ({
+      ...item, open: item.id === 'actor' ? Boolean(restored) : item.id === 'actor2' ? item.open && Boolean(second) : item.open,
+      kept: item.id === 'actor' ? Boolean(restored?.pinned) : item.kept
+    })) }
+  })
+  const [dock, dispatchDock] = useReducer(dockReducer, undefined, (): DockState => {
+    const { windows } = restoredWindows
+    const start: DockState = restored && !windows.some(item => item.id === 'actor')
+      ? { open: ['actor'], pinned: restored.pinned ? 'actor' : null, tucked: restored.tucked } : { ...emptyDock, tucked: Boolean(restored?.tucked) }
+    const state = windows.length ? { ...start, windows } : start
+    return roomForWindows() ? state : dockReducer(state, { type: 'fold', narrow: true })
+  })
+  const floats = useSyncExternalStore(watchWindowRoom, roomForWindows)
+  useLayoutEffect(() => dispatchDock({ type: 'fold', narrow: !floats }), [floats])
+  /** Narrow or short (a phone, upright or sideways): one sheet at a time, which tucks into a tab for the board. */
+  const phone = !floats
   const [dmCombat, setDmCombat] = useState(false)
   const [railOpen, setRailOpen] = useState(wideScreen)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -171,9 +192,10 @@ export function Table({ account, changeAccount }: AccountProps) {
   /** The sheet shown. Changes only when someone opens a sheet, never by picking a token on the board. */
   const [selected, setSelected] = useState(restored?.actorId ?? '')
   /** Another sheet, opened under a pinned one. */
-  const [otherSheet, setOtherSheet] = useState('')
+  const [otherSheet, setOtherSheet] = useState(restoredWindows.other?.actorId ?? '')
   /** Each open sheet's tab and scroll, so it can be put back after a reload. */
-  const sheetViews = useRef<Record<string, { tab?: string; top: number }>>(restored ? { [restored.actorId]: { tab: restored.tab, top: restored.top } } : {})
+  const sheetViews = useRef<Record<string, { tab?: string; top: number }>>(Object.fromEntries(
+    [restored, restoredWindows.other].flatMap(item => item ? [[item.actorId, { tab: item.tab, top: item.top }]] : [])))
   /** The token picked on the board. Separate from `selected`, so clicking the board keeps your sheet open. */
   const [boardSelected, setBoardSelected] = useState('')
   // 0.31: an action waiting for its targets (the board is in targeting mode).
@@ -226,17 +248,27 @@ export function Table({ account, changeAccount }: AccountProps) {
   const otherActor = room.actors.find(item => item.id === otherSheet)
   /** The creature last picked, on the board or by opening its sheet: the default for Objects and the sheet list. */
   const pickedActor = room.actors.some(item => item.id === boardSelected) ? boardSelected : selected
-  const sheetOpen = dock.open.includes('actor')
-  const sheetPinned = sheetOpen && dock.pinned === 'actor'
+  const sheetOpen = isOpen(dock, 'actor')
+  /** It keeps its character when another sheet is opened: pinned in the dock, or in a window of its own. */
+  const sheetPinned = keepsSheet(dock)
+  const keptWindows = windowsToKeep(dock)
   const saveSheet = useRef(() => {})
-  saveSheet.current = () => saveKeptSheet(seatKey, sheetOpen && selected
-    ? { actorId: selected, pinned: sheetPinned, tucked: Boolean(dock.tucked), tab: sheetViews.current[selected]?.tab, top: sheetViews.current[selected]?.top ?? 0 } : undefined)
-  const otherOpen = dock.open.includes('actor2')
+  saveSheet.current = () => {
+    const pinned = dock.pinned === 'actor' || Boolean(dock.windows?.some(item => item.id === 'actor' && item.kept))
+    saveKeptSheet(seatKey, sheetOpen && selected
+      ? { actorId: selected, pinned, tucked: Boolean(dock.tucked), tab: sheetViews.current[selected]?.tab, top: sheetViews.current[selected]?.top ?? 0 } : undefined)
+    saveWindows(seatKey, { windows: keptWindows, other: otherSheet && keptWindows.some(item => item.id === 'actor2' && item.open)
+      ? { actorId: otherSheet, tab: sheetViews.current[otherSheet]?.tab, top: sheetViews.current[otherSheet]?.top ?? 0 } : undefined })
+  }
+  const otherOpen = isOpen(dock, 'actor2')
   useEffect(() => {
     // A sheet that was closed starts from the top next time.
     for (const id of Object.keys(sheetViews.current)) if (!(sheetOpen && id === selected) && !(otherOpen && id === otherSheet)) delete sheetViews.current[id]
     saveSheet.current()
-  }, [selected, sheetOpen, sheetPinned, dock.tucked, otherSheet, otherOpen])
+  }, [selected, sheetOpen, dock.pinned, dock.tucked, otherSheet, otherOpen, JSON.stringify(keptWindows)])
+  // A window goes when its viewer may no longer see that sheet.
+  const lostSheet = isWindow(dock, 'actor') && !actor ? 'actor' : isWindow(dock, 'actor2') && !otherActor ? 'actor2' : undefined
+  useEffect(() => { if (lostSheet) closePanel(lostSheet) }, [lostSheet])
   const hpActor = room.actors.find(item => item.id === hpTarget?.actorId)
   const conditionCreature = room.publicActors.find(item => item.id === conditionTarget)
   const sceneObject = scene?.objects?.find(item => item.id === objectTarget)
@@ -288,6 +320,8 @@ export function Table({ account, changeAccount }: AccountProps) {
     setPlacementPoint(undefined)
     if (dm && id === 'combat') setDmCombat(open => !open)
     else if (id === 'dice') setDiceOpen(open => !open)
+    // A window under something else comes up first; it closes only once it can be seen whole.
+    else if (isCovered(id)) dispatchDock({ type: 'raise', id })
     else dispatchDock({ type: 'toggle', id })
     if (!wideScreen()) setRailOpen(false)
   }
@@ -295,7 +329,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   /** Close dock panels (a pinned one stays). */
   const closePanels = () => dispatchDock({ type: 'closeAll' })
   const isPressed = (id: PanelId) => id === 'combat' && dm ? dmCombat
-    : dock.open.includes(id) || (id === 'sheets' && sheetOpen && !sheetPinned)
+    : isOpen(dock, id) || (id === 'sheets' && sheetOpen && !sheetPinned)
 
   const mainTokenId = mainToken?.id
   const ownedHere = !dm ? room.actors.filter(item => scene?.tokens.some(token => token.actorId === item.id)) : []
@@ -395,8 +429,14 @@ export function Table({ account, changeAccount }: AccountProps) {
   useEffect(() => { if (!combatOpen) clearArea() }, [combatOpen])
   // Escape cancels what is in progress first; the sheet closes when there is nothing else to close.
   const escaping = Boolean(combatOpen || placing || placingObject || placingItem || spellArea || areaKind || areaPreview || calibrating)
-  const shortcutState = useRef({ role, choosePanel, escaping })
-  shortcutState.current = { role, choosePanel, escaping }
+  const escapePanels = () => {
+    const focused = (document.activeElement?.closest('[data-window]') as HTMLElement | null)?.dataset.window as PanelId | undefined
+    const front = escapeWindow(dock, escaping, focused)
+    if (front) closePanel(front)
+    else dispatchDock({ type: 'escape', busy: escaping })
+  }
+  const shortcutState = useRef({ role, choosePanel, escapePanels })
+  shortcutState.current = { role, choosePanel, escapePanels }
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
@@ -406,7 +446,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       }
       if (event.defaultPrevented || document.querySelector('.scrim')) return
       if (event.key === 'Escape') {
-        dispatchDock({ type: 'escape', busy: shortcutState.current.escaping })
+        shortcutState.current.escapePanels()
         setDmCombat(false)
         setPlacing(undefined)
         setObjectPlacement(undefined)
@@ -464,10 +504,19 @@ export function Table({ account, changeAccount }: AccountProps) {
     setBoardSelected(id)
     setBarPick(undefined)
     const kept = sheetPinned && actor ? actor.id : undefined
+    if (isWindow(dock, 'actor2') && otherActor?.id === id) { dispatchDock({ type: 'raise', id: 'actor2' }); return }
     if (kept === id) { dispatchDock(phone ? { type: 'show', id: 'actor' } : { type: 'open', id: 'actor' }); return }
     // A pinned sheet is not replaced: the other one opens under it. Only your main character takes the pinned place.
     if (kept && id !== mainToken?.actorId) { setOtherSheet(id); openPanel('actor2'); return }
     const own = room.actors.some(item => item.id === id && ownCharacter(item))
+    if (kept && dock.windows?.some(item => item.id === 'actor' || item.id === 'actor2')) {
+      // With windows about, the kept sheet stays where it stands and yours takes the other place.
+      setOtherSheet(kept); setSelected(id)
+      dispatchDock({ type: 'swapSheets' })
+      dispatchDock({ type: 'open', id: 'actor', pin: own })
+      if (isWindow(dock, 'actor')) dispatchDock({ type: 'open', id: 'actor2' })
+      return
+    }
     setSelected(id)
     dispatchDock({ type: 'open', id: 'actor', pin: own && !(sheetOpen && selected === id) })
     if (kept) { setOtherSheet(kept); openPanel('actor2'); dispatchDock({ type: 'show', id: 'actor' }) }
@@ -477,13 +526,18 @@ export function Table({ account, changeAccount }: AccountProps) {
     // The sheet under a closed one moves up, and stays open by itself if it is yours.
     if (id === 'actor' && otherActor && otherOpen) {
       setSelected(otherActor.id)
-      dispatchDock({ type: 'close', id: 'actor2' })
-      dispatchDock({ type: 'open', id: 'actor', pin: ownCharacter(otherActor) })
+      dispatchDock({ type: 'promote', pin: ownCharacter(otherActor) })
     }
+  }
+  /** "รีเซ็ตตำแหน่ง UI": HUD pieces go home, and windows line up again in the top left, at their first size. */
+  function resetLayout() {
+    usePrefs.getState().update({ layout: {} })
+    dock.windows?.filter(item => item.open).forEach((item, index) =>
+      dispatchDock({ type: 'place', id: item.id, place: { x: 88 + index * 32, y: 72 + index * 32, width: 400, height: 480 } }))
   }
   const sheetScroll = (id: string) => ({
     top: sheetViews.current[id]?.top ?? 0,
-    save: (top: number) => { sheetViews.current[id] = { ...sheetViews.current[id], top }; if (id === selected) saveSheet.current() }
+    save: (top: number) => { sheetViews.current[id] = { ...sheetViews.current[id], top }; saveSheet.current() }
   })
   const showSpells = (id: string) => showActor(id, 'spells')
   /** From the sheet: the bar goes to this character and opens; on a phone the sheet tucks away for it. */
@@ -610,7 +664,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     edit={() => setSheet({ initial: shown, actor: shown })} copy={() => saveToLibrary(shown)}
     drawArea={(shape, done) => { dispatchDock({ type: 'tuck' }); setSpellArea({ ...shape, done }) }}
     openTab={sheetTab?.actorId === shown.id ? sheetTab : undefined} startTab={sheetViews.current[shown.id]?.tab}
-    onTab={tab => { sheetViews.current[shown.id] = { tab, top: sheetViews.current[shown.id]?.top ?? 0 }; if (shown.id === selected) saveSheet.current() }} send={send} />
+    onTab={tab => { sheetViews.current[shown.id] = { tab, top: sheetViews.current[shown.id]?.top ?? 0 }; saveSheet.current() }} send={send} />
   const bodies: Record<PanelId, () => ReactNode> = {
     scenes: () => <ScenePanel room={room} scene={scene} send={send} commandHere={commandHere} switchView={switchView}
  createScene={() => setModal('createScene')} editGrid={item => setModal({ sceneId: item.id })}
@@ -656,7 +710,7 @@ export function Table({ account, changeAccount }: AccountProps) {
           {scene && <button onClick={() => chooseToken({ templateId: item.id })}>วาง</button>}
         </div>)}</>}
     </>,
-    items: () => <ItemCatalogPicker actionLabel={scene ? 'วางบนฉาก' : 'เปิดฉากก่อนวางไอเทม'} close={closePanels}
+    items: () => <ItemCatalogPicker actionLabel={scene ? 'วางบนฉาก' : 'เปิดฉากก่อนวางไอเทม'} close={() => isWindow(dock, 'items') ? closePanel('items') : closePanels()}
       choose={item => {
         if (!scene) return false
         setPlacing(undefined); setObjectPlacement(undefined)
@@ -682,7 +736,8 @@ export function Table({ account, changeAccount }: AccountProps) {
       } : undefined}
       importSheet={value => send({ type: value.kind === 'monster' ? 'template' : 'sheet', kind: value.kind, sheet: value })} />,
     account: () => <div className="account-settings"><AccountPanel account={account} change={changeAccount} />{account && <StoragePanel />}</div>,
-    settings: () => <SettingsPanel role={role} replayTour={() => { closePanels(); setManageOpen(false); setTouring(true) }} />,
+    settings: () => <SettingsPanel role={role} replayTour={() => { closePanels(); setManageOpen(false); setTouring(true) }}
+      windows={Boolean(dock.windows?.length)} resetLayout={resetLayout} />,
     combat: () => <>
       <div className="section-head"><h2>การต่อสู้</h2></div>
       {combat && <div className="encounter">
@@ -713,7 +768,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   // On a phone one sheet shows at a time: the tab stands for the tucked one, or for the second one while the first shows.
   const frontSheet = dock.front === 'actor2' && otherOpen && otherActor ? 'actor2' : 'actor'
   const backSheet = frontSheet === 'actor2' ? 'actor' : 'actor2'
-  const tabId = !phone ? undefined : dock.tucked ? frontSheet : dock.open.includes(backSheet) ? backSheet : undefined
+  const tabId: 'actor' | 'actor2' | undefined = !phone ? undefined : dock.tucked ? frontSheet : dock.open.includes(backSheet) ? backSheet : undefined
   const tabActor = tabId === 'actor' ? sheetOpen ? actor : undefined : otherOpen ? otherActor : undefined
   const roleDefs = panelsFor(role)
   /** DM: player characters with a main token in another scene but none in the scene on screen. */
@@ -748,8 +803,8 @@ export function Table({ account, changeAccount }: AccountProps) {
     ...(inviteLink ? [{ id: 'invite', label: 'คัดลอกลิงก์เชิญผู้เล่น', group: 'โต๊ะ', keywords: 'invite link share เชิญ', run: () => void copyInvite() }] : []),
     { id: 'undo', label: 'ย้อนสิ่งที่ฉันทำล่าสุด (Ctrl+Z)', group: 'โต๊ะ', keywords: 'undo ย้อน ctrl z', run: () => void send({ type: 'undo' }) },
     { id: 'redo', label: 'ทำซ้ำสิ่งที่เพิ่งย้อน (Ctrl+Y)', group: 'โต๊ะ', keywords: 'redo ทำซ้ำ ctrl y', run: () => void send({ type: 'redo' }) },
-    { id: 'reset-ui', label: 'รีเซ็ตตำแหน่ง UI', group: 'โต๊ะ', keywords: 'reset layout ui move position รีเซ็ต ย้าย', run: () => usePrefs.getState().update({ layout: {} }) },
-    { id: 'close-panels', label: 'ปิดแผงทั้งหมด', group: 'โต๊ะ', keywords: 'close hide escape', shortcut: 'Esc', run: () => { dispatchDock({ type: 'close', id: 'actor' }); dispatchDock({ type: 'closeAll' }); setDmCombat(false) } },
+    { id: 'reset-ui', label: 'รีเซ็ตตำแหน่ง UI', group: 'โต๊ะ', keywords: 'reset layout ui move position รีเซ็ต ย้าย', run: resetLayout },
+    { id: 'close-panels', label: 'ปิดแผงทั้งหมด', group: 'โต๊ะ', keywords: 'close hide escape', shortcut: 'Esc', run: () => { dispatchDock({ type: 'close', id: 'actor' }); dispatchDock({ type: 'closeAll' }); dispatchDock({ type: 'closeWindows' }); setDmCombat(false) } },
     { id: 'tour', label: 'เริ่มทัวร์แนะนำ', group: 'ช่วยเหลือ', keywords: 'tour help guide ทัวร์ ช่วยเหลือ วิธีใช้', run: () => { closePanels(); setManageOpen(false); setTouring(true) } },
     { id: 'home', label: 'กลับหน้าแรก', group: 'โต๊ะ', keywords: 'home lobby leave ออก', run: () => { location.href = '/' } }
   ]
@@ -760,13 +815,16 @@ export function Table({ account, changeAccount }: AccountProps) {
       railOpen={railOpen} toggleRail={() => { if (!railOpen) dispatchDock({ type: 'tuck' }); setRailOpen(open => !open) }} openPalette={() => setPaletteOpen(true)}
       openManage={dm ? () => setManageOpen(true) : undefined} bringParty={partyMissing.length ? { names: partyMissing.map(item => item.name), run: () => void commandHere({ type: 'bringParty' }) } : undefined} online={online} me={room.me.name} dm={dm} />
     <PanelRail items={roleDefs} isPressed={isPressed} choose={choosePanel} open={railOpen} />
-    <Dock items={dock.open.filter(id => id === 'actor' ? actor : id === 'actor2' ? otherActor : true).map(id => ({
+    <Dock items={[...dock.open, ...(dock.folded?.waiting ?? []), ...(dock.windows ?? []).filter(item => item.open).map(item => item.id).sort()]
+      .filter(id => id === 'actor' ? actor : id === 'actor2' ? otherActor : true).map(id => ({
       id, title: panelById(id).label, body: bodies[id](),
       ...(id === 'actor' ? { key: 'sheet-' + selected, scroll: sheetScroll(selected) } : id === 'actor2' ? { key: 'sheet-' + otherSheet, scroll: sheetScroll(otherSheet) } : {})
     }))}
       pinned={dock.pinned} pin={id => dispatchDock({ type: 'pin', id })} close={closePanel}
       tuck={phone ? () => dispatchDock({ type: 'tuck' }) : undefined}
-      hidden={!phone ? [] : dock.tucked ? ['actor', 'actor2'] : tabId ? [tabId] : []}
+      hidden={[...(dock.folded?.waiting ?? []), ...(!phone ? [] : dock.tucked ? sheetIds : tabId ? [tabId] : [])]}
+      windows={(dock.windows ?? []).filter(item => item.open)} dockFront={Boolean(dock.dockFront)} raiseDock={() => dispatchDock({ type: 'raiseDock' })} detach={floats ? (id, place) => dispatchDock({ type: 'detach', id, place }) : undefined}
+      attach={id => dispatchDock({ type: 'attach', id })} raise={id => dispatchDock({ type: 'raise', id })} place={(id, place) => dispatchDock({ type: 'place', id, place })}
       tab={tabId && tabActor && { name: tabActor.name, show: () => dispatchDock({ type: 'show', id: tabId }) }} />
     <section className="workspace" aria-label="ฉากปัจจุบัน">
       {scene ? <Board key={scene.id} command={commandHere} attackDrop={(attackerId, targetId) => {

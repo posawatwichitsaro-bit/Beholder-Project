@@ -11,7 +11,11 @@ import { sendCommand } from '../../state/useCommand.ts'
  * Personal display settings for this device, the keyboard shortcuts for this
  * seat, and a way to replay the first-run tour.
  */
-export function SettingsPanel({ role, replayTour }: { role: Role; replayTour: () => void }) {
+export function SettingsPanel({ role, replayTour, windows, resetLayout }: {
+  role: Role; replayTour: () => void
+  /** Panels stand in windows of their own; `resetLayout` puts those back in line too. */
+  windows: boolean; resetLayout: () => void
+}) {
   const prefs = usePrefs()
   const rules = useRoomStore(state => state.room?.settings)
   const roomId = useRoomStore(state => state.room?.id)
@@ -73,8 +77,8 @@ export function SettingsPanel({ role, replayTour }: { role: Role; replayTour: ()
       <legend>ความช่วยเหลือ</legend>
       <button type="button" onClick={replayTour}>เริ่มทัวร์แนะนำอีกครั้ง</button>
       <small className="settings-note settings-version">Beholder {appVersion}</small>
-      <button type="button" disabled={!Object.keys(prefs.layout).length} onClick={() => prefs.update({ layout: {} })}>รีเซ็ตตำแหน่ง UI</button>
-      <small className="settings-note">ลากที่ปุ่ม ⋮ ของแผง ถาดผลเต๋า แถบเทิร์น หรือแถบเครื่องมือ เพื่อย้ายตำแหน่ง (ยกเว้นเมนูด้านขวา)</small>
+      <button type="button" disabled={!windows && !Object.keys(prefs.layout).length} onClick={resetLayout}>รีเซ็ตตำแหน่ง UI</button>
+      <small className="settings-note">ลากที่ปุ่ม ⋮ ของแผง ถาดผลเต๋า แถบเทิร์น หรือแถบเครื่องมือ เพื่อย้ายตำแหน่ง (ยกเว้นเมนูด้านขวา) บนจอใหญ่ กดปุ่มแยกหน้าต่างที่หัวแผงเพื่อให้แผงลอยบนกระดาน</small>
       <dl className="settings-shortcuts" aria-label="ปุ่มลัด">
         {shortcuts.map(([key, label]) => <div key={key + label}><dt><kbd className="bh-kbd">{key}</kbd></dt><dd>{label}</dd></div>)}
       </dl>
