@@ -1,3 +1,4 @@
+import type { Snapshot } from '../../shared/model.ts'
 import { api, ApiError, commandId, json } from '../lib/api.ts'
 import { refreshRoom } from './connection.ts'
 import { roomPath, useRoomStore } from './roomStore.ts'
@@ -24,17 +25,20 @@ let queued = 0
  * Each command carries a fresh `commandId`. When the browser gets no HTTP
  * response at all, the same payload is retried once and the server answers
  * from its receipt instead of applying it twice.
+ *
+ * A command given as a function is made from the room it goes out on (undefined: nothing left to send).
+ * `refused` runs the moment the server says no, before the refresh that follows.
  */
-export function sendCommand(command: Command, created?: (sceneId: string) => void, answered?: (receipt: Record<string, unknown>) => void): Promise<boolean> {
+export function sendCommand(command: Command | ((room: Snapshot) => Command | undefined), created?: (sceneId: string) => void, answered?: (receipt: Record<string, unknown>) => void, refused?: () => void): Promise<boolean> {
   if (queued > queueLimit) {
     useRoomStore.getState().setError('ส่งคำสั่งถี่เกินไป รอสักครู่แล้วลองอีกครั้ง')
     return Promise.resolve(false)
   }
   // 0.32.1 r5: what a write of vitals was made on, as the sender saw it; it goes out made on the latest server state.
-  const { command: bare, written } = writtenOn(command, useRoomStore.getState().room)
+  const { command: bare, written } = typeof command === 'function' ? { command, written: undefined } : writtenOn(command, useRoomStore.getState().room)
   queued++
   useRoomStore.setState(state => ({ pending: state.pending + 1 }))
-  const run = tail.then(() => deliver(bare, written, created, answered)).finally(() => {
+  const run = tail.then(() => deliver(bare, written, created, answered, refused)).finally(() => {
     queued--
     useRoomStore.setState(state => ({ pending: Math.max(0, state.pending - 1) }))
   })
@@ -42,10 +46,12 @@ export function sendCommand(command: Command, created?: (sceneId: string) => voi
   return run
 }
 
-async function deliver(command: Command, written: Written | undefined, created?: (sceneId: string) => void, answered?: (receipt: Record<string, unknown>) => void): Promise<boolean> {
+async function deliver(made: Command | ((room: Snapshot) => Command | undefined), written: Written | undefined, created?: (sceneId: string) => void, answered?: (receipt: Record<string, unknown>) => void, refused?: () => void): Promise<boolean> {
   const store = useRoomStore.getState()
   const room = store.room
   if (!room) return false
+  const command = typeof made === 'function' ? made(room) : made
+  if (!command) return true
   store.setError('')
   try {
     const silent = room.me.role === 'dm' && store.privateRoll && privateRollTypes.has(String(command.type))
@@ -82,6 +88,7 @@ async function deliver(command: Command, written: Written | undefined, created?:
     return true
   } catch (error) {
     useRoomStore.getState().setError((error as Error).message)
+    refused?.()
     await refreshRoom(room.id).catch(() => {})
     return false
   }
