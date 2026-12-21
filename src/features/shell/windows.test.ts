@@ -79,3 +79,13 @@ test('windows are remembered per viewer and room; broken storage docks everythin
   for (const bad of [null, '{', '[1]', '{"a":1}', '{"a":{"windows":4}}']) assert.deepEqual(readWindows(bad), {})
   assert.deepEqual(readWindows('{"a":{"windows":[null,{"id":"nope","x":1,"y":1,"width":1,"height":1},{"id":"log","x":"1","y":1,"width":1,"height":1}]}}'), { a: { windows: [] } })
 })
+
+test('what was opened or used last lies on top: the dock or the windows', () => {
+  const docked = run(...own, { type: 'open', id: 'documents' })
+  assert.equal(docked.dockFront, true)
+  const raised = dockReducer(docked, { type: 'raise', id: 'actor' })
+  assert.equal(raised.dockFront, false)
+  assert.equal(dockReducer(raised, { type: 'raiseDock' }).dockFront, true)
+  const closed = dockReducer(docked, { type: 'toggle', id: 'actor' })
+  assert.equal(dockReducer(closed, { type: 'open', id: 'actor' }).dockFront, false, 'opened again, over the dock')
+})

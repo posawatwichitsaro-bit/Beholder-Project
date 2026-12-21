@@ -5373,7 +5373,7 @@ test('small gaps: a phone held sideways plays a turn by taps: dice menu, history
   t.after(() => browser.close())
   for (const [width, height] of [[667, 375], [844, 390]]) {
     const table = await sheetTable(browser, 'Sideways ' + width, { ...phoneSeat, viewport: { width, height }, reducedMotion: 'reduce' })
-    const { dm, mira, command, state, sceneId, actorId } = table
+    const { dm, mira, sheet, command, state, sceneId, actorId } = table
     const galen = await actorId('Galen')
     await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
     // A wide screen goes back to the list of sheets.
@@ -5382,15 +5382,17 @@ test('small gaps: a phone held sideways plays a turn by taps: dice menu, history
     await command(dm, { type: 'combat', sceneId, participants: [galen, await actorId('Ghoul')] })
     await turnTo(table, 'Ghoul')
     for (let i = 0; i < 3; i++) await command(mira, { type: 'roll', formula: '1d20' })
-    // Its token is picked: still from opening its sheet, or, when its turn came first, by a tap below the turn order.
+    // Its token is picked by a tap below the turn order, whoever's turn came first.
     const token = (await state()).scenes[0].tokens.find(item => item.actorId === galen)!
     await command(dm, { type: 'move', sceneId, tokenId: token.id, x: 7, y: 3 })
     await mira.waitForTimeout(500)
     const ring = mira.locator('.action-wheel')
-    if (!await ring.count()) {
-      const at = await squareAt(mira, 7, 3)
-      await mira.touchscreen.tap(at.x, at.y)
+    if (await ring.count()) {
+      await mira.keyboard.press('Escape')
+      await ring.waitFor({ state: 'detached' })
     }
+    const at = await squareAt(mira, 7, 3)
+    await mira.touchscreen.tap(at.x, at.y)
     await ring.waitFor()
     const dice = mira.locator('.dice-bar'), menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
     const history = async () => {
@@ -5407,12 +5409,25 @@ test('small gaps: a phone held sideways plays a turn by taps: dice menu, history
     await turnTo(table, 'Galen')
     await mira.locator('.turn-banner-end').waitFor()
     await history()
+    assert.equal(await mira.locator('.hud-dock').isVisible(), false, 'the tap that opened the ring did not go on to its เปิดชีต')
     // The bar is on the creature whose turn it is, and waits folded.
     const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
     await bar.getByRole('button', exact('เปิด Action Bar')).tap()
     await bar.getByRole('button', exact('สร้าง Action')).tap()
     await mira.getByRole('dialog', { name: /Action/ }).getByRole('button', exact('ยกเลิก')).tap()
-    await mira.locator('.turn-banner-end').tap()
+    await bar.getByRole('button', exact('ย่อ Action Bar')).tap()
+    // The sheet stands beside End Turn; tucked away, its tab is clear of it too.
+    const end = mira.locator('.turn-banner-end')
+    await openPanel(mira, 'ชีตในห้อง')
+    await mira.locator('.actor-item').getByRole('button', exact('Galen')).tap()
+    await sheet.waitFor()
+    assert.ok(await end.evaluate(onTop), 'End Turn is free beside the open sheet')
+    await mira.getByRole('button', exact('ย่อ ชีตตัวละคร')).tap()
+    await mira.locator('.sheet-tab').waitFor()
+    assert.ok(await end.evaluate(onTop), 'and beside its tab')
+    await mira.locator('.sheet-tab').tap()
+    await mira.locator('.hud-dock').waitFor()
+    await end.tap()
     await mira.locator('.turn-banner').waitFor({ state: 'detached' })
     const fight = (await state()).scenes.find(scene => scene.id === sceneId)!.combat!
     assert.notEqual(fight.order[fight.turn].actorId, galen)
@@ -5608,4 +5623,33 @@ test('floating panels: two sheets side by side; dialogs, the turn order and dice
   const wolf = now.scenes[0].tokens.find(item => item.actorId === now.actors.find(actor => actor.name === 'Wolf')!.id)!
   await command(dm, { type: 'removeToken', sceneId, tokenId: wolf.id })
   await mira.locator('.hud-window').waitFor({ state: 'detached' })
+})
+
+test('floating panels: the rail brings a covered window to the front, and closes it only when it is already there', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira } = await sheetTable(browser, 'Covered window', { viewport: { width: 1366, height: 768 } })
+  const title = 'บันทึกการผจญภัย', log = panelWindow(mira, title)
+  await openPanel(mira, title)
+  await detachPanel(mira, title)
+  const drag = async (x: number, y: number, toX: number, toY: number) => {
+    await mira.mouse.move(x, y); await mira.mouse.down(); await mira.mouse.move(toX, toY, { steps: 5 }); await mira.mouse.up()
+  }
+  // Small, and wholly under the dock.
+  let at = await boxOf(mira, title)
+  await drag(at.x + at.width - 6, at.y + at.height - 6, at.x + 280, at.y + 160)
+  await openPanel(mira, 'เอกสาร')
+  const dock = (await mira.locator('.hud-dock').boundingBox())!
+  at = await boxOf(mira, title)
+  await drag(at.x + 100, at.y + 20, dock.x + 120, dock.y + 40)
+  await mira.locator('.hud-dock').getByRole('heading', exact('เอกสาร')).first().click()
+  assert.equal(await log.evaluate(onTop), false, 'the dock hides the window')
+
+  const rail = mira.getByRole('navigation', { name: 'ระบบในห้อง' }).getByRole('button', exact(title))
+  await rail.click()
+  assert.ok(await log.evaluate(onTop), 'the first press brings it up')
+  await rail.click()
+  assert.equal(await log.count(), 0, 'the second closes it')
+  await rail.click()
+  assert.ok(await log.evaluate(onTop), 'opened again, it is on top')
 })

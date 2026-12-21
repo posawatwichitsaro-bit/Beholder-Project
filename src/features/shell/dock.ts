@@ -27,7 +27,10 @@ import type { PanelWindow, WindowPlace } from './windows.ts'
 type SheetId = 'actor' | 'actor2'
 export type DockState = {
   open: PanelId[]; pinned: PanelId | null; tucked?: boolean; front?: SheetId
-  windows?: PanelWindow[]; folded?: { windows: PanelWindow[]; waiting: PanelId[] }
+  windows?: PanelWindow[]
+  /** The dock was opened or used after the windows, so it lies over them. */
+  dockFront?: boolean
+  folded?: { windows: PanelWindow[]; waiting: PanelId[] }
 }
 
 export type DockAction =
@@ -43,6 +46,7 @@ export type DockAction =
   | { type: 'detach'; id: PanelId; place: WindowPlace }
   | { type: 'attach'; id: PanelId }
   | { type: 'raise'; id: PanelId }
+  | { type: 'raiseDock' }
   | { type: 'place'; id: PanelId; place: WindowPlace }
   | { type: 'closeWindows' }
   /** The two sheets trade places (docked or window). */
@@ -138,7 +142,12 @@ function opened(state: DockState, id: PanelId, stack: boolean, pin: boolean): Do
 }
 
 export function dockReducer(state: DockState, action: DockAction): DockState {
-  const next = reduce(state, action)
+  let next = reduce(state, action)
+  // What was opened or used last lies on top, dock or window.
+  const used = action.type === 'raiseDock' ? 'dock'
+    : (action.type === 'open' || action.type === 'toggle' || action.type === 'detach' || action.type === 'attach' || action.type === 'raise') && isOpen(next, action.id)
+      ? isWindow(next, action.id) ? 'window' : 'dock' : undefined
+  if (used && next.windows?.length && (next.dockFront ?? false) !== (used === 'dock')) next = { ...next, dockFront: used === 'dock' }
   // A waiting panel opened again is no longer waiting.
   const waiting = next.folded?.waiting.filter(id => !next.open.includes(id))
   return waiting && waiting.length !== next.folded!.waiting.length ? { ...next, folded: { ...next.folded!, waiting } } : next
@@ -169,6 +178,7 @@ function reduce(state: DockState, action: DockAction): DockState {
     } : state
     case 'attach': return attached(state, action.id)
     case 'raise': return state.windows?.at(-1)?.id === action.id ? state : changeWindow(state, action.id, {}, true)
+    case 'raiseDock': return state
     case 'place': return changeWindow(state, action.id, action.place)
     case 'closeWindows': return state.windows?.length ? { ...state, windows: state.windows.map(item => ({ ...item, open: false, kept: false })) } : state
     case 'swapSheets': {

@@ -267,3 +267,24 @@
   margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 }
+
+/* ---------- A phone held sideways: an open sheet or panel stands beside the turn, never over End Turn ----------
+   The dock takes the right side at any width, and the turn banner keeps its button in what is left. Tucked, the
+   sheet's tab waits at the top right, the one corner no turn piece or dice bar uses. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .table { --hud-dock-width: min(400px, 46vw); --_side: 8px; }
+  .table:has(.hud-rail:not([hidden])) { --_side: calc(var(--hud-rail) + var(--hud-gap)); }
+  .table.table .hud-dock.hud-dock {
+    inset: calc(var(--header-height) + 8px) var(--_side) auto auto; width: var(--hud-dock-width); max-height: calc(100% - var(--header-height) - 16px);
+  }
+  .table.table.with-combat .hud-dock.hud-dock { right: calc(var(--combat-width) + var(--_side)); }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner {
+    left: 8px; right: auto; transform: none; display: flex; width: auto; max-width: calc(100% - var(--hud-dock-width) - var(--_side) - 20px);
+  }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner .turn-chips { display: none; }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner-text { flex: 0 1 auto; min-width: 0; max-width: none; }
+  .table.table:has(> .hud-dock:not([hidden])) .action-bar.collapsed { left: 76px; right: auto; }
+  .table.table > .sheet-tab.sheet-tab { z-index: 4; top: calc(var(--header-height) + 8px); bottom: auto; right: var(--_side); height: 36px; min-height: 0; max-width: 104px; padding: 0 10px; }
+  .table.table.with-combat > .sheet-tab.sheet-tab { right: calc(var(--combat-width) + var(--_side)); }
+  .table > .sheet-tab :is(.sheet-tab-word, .sheet-tab-name + svg) { display: none; }
+}

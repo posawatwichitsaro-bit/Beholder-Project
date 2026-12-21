@@ -59,7 +59,7 @@ import type { TokenDragPayload, TokenSource } from '../board/tokenDrag.ts'
 import type { AccountProps } from '../entry/Entry.tsx'
 import { HudTopBar } from '../shell/HudTopBar.tsx'
 import { PanelRail } from '../shell/PanelRail.tsx'
-import { Dock } from '../shell/Dock.tsx'
+import { Dock, isCovered } from '../shell/Dock.tsx'
 import { CommandPalette } from '../shell/CommandPalette.tsx'
 import type { PaletteCommand } from '../shell/commands.ts'
 import { dockReducer, emptyDock, escapeWindow, isOpen, isWindow, keepsSheet, windowsToKeep } from '../shell/dock.ts'
@@ -101,12 +101,6 @@ function nearestFoe(room: Snapshot, scene?: Scene) {
   }).sort((a, b) => a.distance - b.distance)[0]?.id
 }
 const wideScreen = () => typeof matchMedia === 'undefined' || matchMedia('(min-width: 761px)').matches
-/** Phones: the dock is a bottom sheet there, so an open sheet tucks into a tab instead of covering the board. */
-const watchWidth = (change: () => void) => {
-  const query = matchMedia('(min-width: 761px)')
-  query.addEventListener('change', change)
-  return () => query.removeEventListener('change', change)
-}
 const sheetIds: PanelId[] = ['actor', 'actor2']
 const roomForWindows = () => typeof matchMedia === 'undefined' || matchMedia(windowScreen).matches
 const watchWindowRoom = (change: () => void) => {
@@ -164,7 +158,8 @@ export function Table({ account, changeAccount }: AccountProps) {
   })
   const floats = useSyncExternalStore(watchWindowRoom, roomForWindows)
   useLayoutEffect(() => dispatchDock({ type: 'fold', narrow: !floats }), [floats])
-  const phone = !useSyncExternalStore(watchWidth, wideScreen)
+  /** Narrow or short (a phone, upright or sideways): one sheet at a time, which tucks into a tab for the board. */
+  const phone = !floats
   const [dmCombat, setDmCombat] = useState(false)
   const [railOpen, setRailOpen] = useState(wideScreen)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -325,6 +320,8 @@ export function Table({ account, changeAccount }: AccountProps) {
     setPlacementPoint(undefined)
     if (dm && id === 'combat') setDmCombat(open => !open)
     else if (id === 'dice') setDiceOpen(open => !open)
+    // A window under something else comes up first; it closes only once it can be seen whole.
+    else if (isCovered(id)) dispatchDock({ type: 'raise', id })
     else dispatchDock({ type: 'toggle', id })
     if (!wideScreen()) setRailOpen(false)
   }
@@ -826,7 +823,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       pinned={dock.pinned} pin={id => dispatchDock({ type: 'pin', id })} close={closePanel}
       tuck={phone ? () => dispatchDock({ type: 'tuck' }) : undefined}
       hidden={[...(dock.folded?.waiting ?? []), ...(!phone ? [] : dock.tucked ? sheetIds : tabId ? [tabId] : [])]}
-      windows={(dock.windows ?? []).filter(item => item.open)} detach={floats ? (id, place) => dispatchDock({ type: 'detach', id, place }) : undefined}
+      windows={(dock.windows ?? []).filter(item => item.open)} dockFront={Boolean(dock.dockFront)} raiseDock={() => dispatchDock({ type: 'raiseDock' })} detach={floats ? (id, place) => dispatchDock({ type: 'detach', id, place }) : undefined}
       attach={id => dispatchDock({ type: 'attach', id })} raise={id => dispatchDock({ type: 'raise', id })} place={(id, place) => dispatchDock({ type: 'place', id, place })}
       tab={tabId && tabActor && { name: tabActor.name, show: () => dispatchDock({ type: 'show', id: tabId }) }} />
     <section className="workspace" aria-label="ฉากปัจจุบัน">

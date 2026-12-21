@@ -12,6 +12,18 @@ import { panelIcons, panelTabs } from './panelIcons.tsx'
  * `scroll`: where the panel was scrolled to, and a callback to remember it. */
 export type DockItem = { id: PanelId; key?: string; title: string; body: ReactNode; scroll?: { top: number; save: (top: number) => void } }
 
+/** Some of this panel's window lies under another window, or under the dock. */
+export function isCovered(id: PanelId) {
+  const own = document.querySelector<HTMLElement>('.hud-window[data-window="' + id + '"]')
+  if (!own) return false
+  const box = own.getBoundingClientRect()
+  const above = [...document.querySelectorAll<HTMLElement>('.hud-window')].filter(item => Number(item.style.zIndex) > Number(own.style.zIndex))
+  return [...above, ...document.querySelectorAll('.hud-dock:not([hidden], [data-behind])')].some(item => {
+    const over = item.getBoundingClientRect()
+    return over.left < box.right && over.right > box.left && over.top < box.bottom && over.bottom > box.top
+  })
+}
+
 /** HUD pieces that stay above the windows; a title bar may not end up under one of them. */
 const coverSelector = '.initiative-bar, .turn-banner'
 
@@ -28,13 +40,15 @@ const coverSelector = '.initiative-bar, .turn-banner'
  * between the dock and the windows, so a half-typed line, an open tab and the
  * scroll all come along.
  */
-export function Dock({ items, pinned, pin, close, tuck, tab, hidden, windows, detach, attach, raise, place }: {
+export function Dock({ items, pinned, pin, close, tuck, tab, hidden, windows, dockFront, raiseDock, detach, attach, raise, place }: {
   items: DockItem[]; pinned: PanelId | null; pin: (id: PanelId) => void; close: (id: PanelId) => void
   /** Phones only: tuck the sheets away. */
   tuck?: () => void
   tab?: { name: string; show: () => void }; hidden: PanelId[]
   /** Open windows, back to front. */
   windows: PanelWindow[]
+  /** The dock lies over the windows where they overlap; pressing on it asks for that. */
+  dockFront: boolean; raiseDock: () => void
   /** Absent where windows do not fit (narrow and short screens). */
   detach?: (id: PanelId, place: WindowPlace) => void
   attach: (id: PanelId) => void; raise: (id: PanelId) => void; place: (id: PanelId, place: WindowPlace) => void
@@ -53,17 +67,6 @@ export function Dock({ items, pinned, pin, close, tuck, tab, hidden, windows, de
   const windowFor = (item: DockItem) => windows.find(entry => entry.id === item.id)
   const docked = items.filter(item => !windowFor(item))
   const shown = docked.filter(item => !hidden.includes(item.id))
-
-  // Dock and windows overlap on small boards: the one opened or used last lies on top.
-  const [behind, setBehind] = useState(false)
-  const dockedKeys = shown.map(keyOf).join()
-  const before = useRef(dockedKeys)
-  useLayoutEffect(() => {
-    const old = before.current.split(',')
-    before.current = dockedKeys
-    if (dockedKeys.split(',').some(key => !old.includes(key))) setBehind(false)
-  }, [dockedKeys])
-  const use = (id: PanelId) => { setBehind(true); raise(id) }
 
   /** The room windows have now, and what of the HUD covers it. */
   const measure = () => {
@@ -93,12 +96,11 @@ export function Dock({ items, pinned, pin, close, tuck, tab, hidden, windows, de
     const from = hostOf(keyOf(item)).firstElementChild?.getBoundingClientRect()
     const box = layer.current?.getBoundingClientRect()
     if (!from || !box) return
-    setBehind(true)
     detach?.(item.id, detachedPlace({ x: from.left - box.left, y: from.top - box.top, width: from.width, height: from.height }, windows, { width: box.width, height: box.height }))
   }
   return <>
     <aside className="table-drawer panel hud-dock" id="table-drawer" aria-label="แผงเครื่องมือ" hidden={!shown.length} data-count={shown.length}
-      data-behind={behind && windows.length ? '' : undefined} onPointerDownCapture={() => setBehind(false)} {...movable}>
+      data-behind={windows.length && !dockFront ? '' : undefined} {...movable}>
       {/* Another panel is open: the tab stands right above it. */}
       {shown.length > 0 && back}
       <div ref={slots} className="hud-dock-slots" />
@@ -119,7 +121,7 @@ export function Dock({ items, pinned, pin, close, tuck, tab, hidden, windows, de
       const fitted = at && (space ? fitWindow(at, space.area, space.covers) : at)
       return createPortal(<section className={'hud-dock-panel' + (at ? ' hud-window' : '')} aria-label={item.title} hidden={!at && !shown.includes(item)}
         data-front={at && windows.at(-1) === at ? '' : undefined} data-window={at ? item.id : undefined} tabIndex={at ? -1 : undefined}
-        onPointerDownCapture={at && (() => use(item.id))} onFocusCapture={at && (() => use(item.id))}
+        onPointerDownCapture={at ? () => raise(item.id) : windows.length ? raiseDock : undefined} onFocusCapture={at && (() => raise(item.id))}
         style={{ '--_tab': panelTabs[item.id], ...(fitted ? { ...placeStyle(fitted), zIndex: windows.indexOf(at!) + 1 } : {}) } as CSSProperties}>
         {at && fitted ? <WindowHead title={item.title} at={fitted} area={space?.area} place={next => place(item.id, next)}>
           {head}

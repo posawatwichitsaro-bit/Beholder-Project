@@ -111,6 +111,15 @@ function useWheelSpace(plate: RefObject<HTMLDivElement | null>, phone: boolean, 
  * it can still be dragged.
  */
 export function ActionWheel({ tokenHalf, center, radius, bounds, title, actions, info, extra }: Props) {
+  // Tapping a token opens the ring under the finger, and the click of that same tap then lands on a ring button
+  // (it opened the sheet by itself). Only a press that began on the ring may use it.
+  const wheel = useRef<HTMLDivElement>(null)
+  const armed = useRef(false)
+  useEffect(() => {
+    const press = (event: PointerEvent) => { armed.current = wheel.current?.contains(event.target as Node) ?? false }
+    window.addEventListener('pointerdown', press, true)
+    return () => window.removeEventListener('pointerdown', press, true)
+  }, [])
   const pages = wheelPages(actions)
   const [page, setPage] = useState(0)
   useEffect(() => setPage(0), [title])
@@ -140,7 +149,9 @@ export function ActionWheel({ tokenHalf, center, radius, bounds, title, actions,
   } : {}
   const floor = bounds.y - (bounds.x > 760 ? 88 : 8)
   const above = y + ring + 36 + plateHeight > floor && y - ring - 36 - plateHeight > 64
-  return <div className="action-wheel" role="toolbar" aria-label={title}
+  return <div ref={wheel} className="action-wheel" role="toolbar" aria-label={title}
+    // detail 0 is a keyboard press, which never comes from a finger lifting.
+    onClickCapture={event => { if (event.detail !== 0 && !armed.current) { event.preventDefault(); event.stopPropagation() } }}
     style={compact ? { inset: 0, width: '100%', height: '100%', transform: 'none' } : {
       left: x, top: y, '--ring': ring + 'px', '--hub': radius * 2 + 10 + 'px',
       '--wheel-x': x + 'px', '--board-width': bounds.x + 'px' } as CSSProperties}>
