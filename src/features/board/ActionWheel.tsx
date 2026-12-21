@@ -1,5 +1,6 @@
+import { phoneWheel, type WheelSpace } from './phoneWheel.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { Activity, ChevronRight, Circle, Copy, Hand, Heart, HeartPulse, LogOut, ScrollText, Search, Shield, Sparkles, Swords, Users } from 'lucide-react'
 import type { Odds, RollMode } from '../../../shared/advantage.ts'
 import { rollMenuProps } from '../../ui/index.ts'
@@ -55,9 +56,52 @@ function icon(label: string) {
 type Props = {
   /** Centre of the token on screen and the token's radius (pixels). */
   center: { x: number; y: number }; radius: number; bounds: { x: number; y: number }
+  /** Half the drawn width plus the six pixels occupied by corner handles. */
+  tokenHalf?: number
   title: string; actions: WheelAction[]
   /** Name, HP, conditions, ±HP and the rest, in the plate under the wheel. */
   info: ReactNode; extra?: ReactNode
+}
+
+// The phone HUD can change size without resizing the board (e.g. expanding the Action Bar).
+function useWheelSpace(plate: RefObject<HTMLDivElement | null>, phone: boolean, bounds: Props['bounds']) {
+  const [space, setSpace] = useState<WheelSpace>()
+  useLayoutEffect(() => {
+    if (!phone) return
+    const board = plate.current!.closest('.board')!
+    const table = board.closest('.table')!
+    const selector = '.board-tools, .hud-rail, .initiative-bar, .turn-banner, .action-bar, .dice-bar, .combat-panel, .hud-dock, .damage-queue'
+    const measure = () => {
+      const frame = board.getBoundingClientRect()
+      const next = { left: 6, top: 6, right: frame.width - 6, bottom: frame.height - 6 }
+      for (const element of table.querySelectorAll(selector)) {
+        const box = element.getBoundingClientRect()
+        if (!box.height || getComputedStyle(element).visibility === 'hidden') continue
+        if (element.matches('.board-tools, .hud-rail, .dice-bar.edge-right')) {
+          if (box.left < frame.left + frame.width / 2) next.left = Math.max(next.left, box.right - frame.left + 6)
+          else next.right = Math.min(next.right, box.left - frame.left - 6)
+        } else if (element.matches('.initiative-bar, .turn-banner')) next.top = Math.max(next.top, box.bottom - frame.top + 6)
+        else next.bottom = Math.min(next.bottom, box.top - frame.top - 6)
+      }
+      setSpace(old => old && old.left === next.left && old.right === next.right &&
+        old.top === next.top && old.bottom === next.bottom ? old : next)
+    }
+    const resize = new ResizeObserver(measure)
+    const observe = () => {
+      resize.disconnect()
+      table.querySelectorAll(selector).forEach(el => resize.observe(el))
+      measure()
+    }
+    observe()
+    const changes = new MutationObserver(records => {
+      if (records.some(r => r.target instanceof Element && r.target.matches(selector))) measure()
+      if (records.some(r => [...r.addedNodes, ...r.removedNodes].some(node =>
+        node instanceof Element && (node.matches(selector) || node.querySelector(selector))))) observe()
+    })
+    changes.observe(table, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] })
+    return () => { changes.disconnect(); resize.disconnect() }
+  }, [phone, bounds.x, bounds.y])
+  return phone ? space : undefined
 }
 
 /**
@@ -66,7 +110,7 @@ type Props = {
  * page button when there are more. The middle stays empty, so the token under
  * it can still be dragged.
  */
-export function ActionWheel({ center, radius, bounds, title, actions, info, extra }: Props) {
+export function ActionWheel({ tokenHalf, center, radius, bounds, title, actions, info, extra }: Props) {
   const pages = wheelPages(actions)
   const [page, setPage] = useState(0)
   useEffect(() => setPage(0), [title])
@@ -79,25 +123,45 @@ export function ActionWheel({ center, radius, bounds, title, actions, info, extr
   // The plate hangs under the wheel; with no room left above the dice bar it goes over the wheel instead (0.32.1).
   const plate = useRef<HTMLDivElement>(null)
   const [plateHeight, setPlateHeight] = useState(0)
-  useLayoutEffect(() => setPlateHeight(plate.current?.offsetHeight ?? 0))
+  const phone = tokenHalf !== undefined && bounds.x <= 760
+  useLayoutEffect(() => {
+    const element = plate.current!
+    setPlateHeight(phone ? Math.max(element.offsetHeight, element.scrollHeight) : element.offsetHeight)
+  })
+  const space = useWheelSpace(plate, phone, bounds)
+  const compact = phone && space && phoneWheel(space, center, tokenHalf, ring, shown.length, plateHeight)
+  // Keep the same wrap width in both layouts so measuring the plate cannot change its layout back.
+  const plateWidth = phone && space ? Math.min(440, bounds.x * .8, space.right - space.left) : undefined
+  const plateStyle = compact && space ? {
+    left: (space.left + space.right) / 2, top: compact.plateY, maxWidth: plateWidth, maxHeight: compact.limit,
+    overflowY: 'auto', transform: 'translateX(-50%)', animation: 'none'
+  } : space ? {
+    '--_left': space.left + 'px', '--_right': bounds.x - space.right + 'px', maxWidth: plateWidth
+  } : {}
   const floor = bounds.y - (bounds.x > 760 ? 88 : 8)
   const above = y + ring + 36 + plateHeight > floor && y - ring - 36 - plateHeight > 64
   return <div className="action-wheel" role="toolbar" aria-label={title}
-    style={{ left: x, top: y, '--ring': ring + 'px', '--hub': radius * 2 + 10 + 'px',
+    style={compact ? { inset: 0, width: '100%', height: '100%', transform: 'none' } : {
+      left: x, top: y, '--ring': ring + 'px', '--hub': radius * 2 + 10 + 'px',
       '--wheel-x': x + 'px', '--board-width': bounds.x + 'px' } as CSSProperties}>
-    <span className="action-wheel-hub" aria-hidden="true" />
-    <span className="action-wheel-track" aria-hidden="true" />
+    {!compact && <>
+      <span className="action-wheel-hub" aria-hidden="true" />
+      <span className="action-wheel-track" aria-hidden="true" />
+    </>}
     {shown.map((action, index) => {
       const angle = -90 + index * (360 / Math.max(shown.length, 3))
       const Icon = icon(action.label)
       return <button key={page + ':' + action.label} type="button" className={'action-wheel-item' + (Icon === Swords ? ' attack' : '')}
-        style={{ '--angle': angle + 'deg', '--delay': index * 25 + 'ms' } as CSSProperties}
+        style={compact ? { left: compact.buttons[index].x, top: compact.buttons[index].y, '--size': compact.size + 'px',
+          transform: 'translate(-50%, -50%)', animation: 'none' } as CSSProperties : { '--angle': angle + 'deg', '--delay': index * 25 + 'ms' } as CSSProperties}
         aria-label={action.label} title={action.label} disabled={action.disabled} aria-pressed={action.pressed}
         {...(action.roll ? rollMenuProps(action.roll, { odds: action.odds, title: action.label }) : {})} onClick={action.run}>
         <Icon size={20} aria-hidden="true" /><span>{shortLabel(action.label)}</span>
       </button>
     })}
-    <div className="action-wheel-plate" ref={plate} style={{ [above ? 'bottom' : 'top']: 'calc(50% + ' + (ring + 36) + 'px)' }}>
+    <div className="action-wheel-plate" ref={plate} style={(compact ? plateStyle : {
+      ...plateStyle, [above ? 'bottom' : 'top']: 'calc(50% + ' + (ring + 36) + 'px)'
+    }) as CSSProperties}>
       {info}
       {pages.length > 1 && <button type="button" className="action-wheel-page" aria-label="หน้าถัดไปของคำสั่ง"
         title="คำสั่งหน้าถัดไป" onClick={() => setPage((page + 1) % pages.length)}>

@@ -1092,7 +1092,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       // 0.22: with resize handles showing, the wheel orbits outside their frame so both can be reached.
       const drawn = selectedToken ? (selectedToken.size ?? span(selectedToken) * 5) / 5 : Math.max(w, h)
       const wheelRadius = canShape ? Math.max(Math.min(w, h) * scene.cell * zoom * .42, drawn * grid * .71 + 16) : Math.min(w, h) * scene.cell * zoom * .42
-      return <ActionWheel center={middle} radius={wheelRadius} bounds={size}
+      return <ActionWheel tokenHalf={selectedToken ? drawn * grid / 2 + 6 : undefined} center={middle} radius={wheelRadius} bounds={size}
         title={'คำสั่งของ ' + (barActor?.name ?? barObject?.name ?? '')} actions={wheelActions}
         info={<>
           <span className="selection-bar-name">
