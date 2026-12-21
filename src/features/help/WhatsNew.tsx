@@ -4,14 +4,15 @@ import type { PanelId } from '../shell/panelRegistry.ts'
 
 /**
  * "มีอะไรใหม่" (since 0.22): shown once to a DM who had already finished the tour, after the table updates.
- * 0.32.6: your own sheet stays open, and a sheet in play updates from a D&D Beyond PDF.
+ * 0.32.7: panels detach into floating windows, and turns are easier to play on a phone.
  */
 export function WhatsNew({ close, openPanel }: { close: () => void; openPanel: (id: PanelId) => void }) {
   return <aside className="whats-new" role="dialog" aria-label={'มีอะไรใหม่ใน ' + appVersion}>
     <h2><Sparkles size={16} aria-hidden="true" /> มีอะไรใหม่ใน {appVersion}</h2>
     <ul>
-      <li><b>ชีตของตัวเองเปิดค้างไว้ได้</b> คลิกกระดาน เปิดแผงอื่น หรือโหลดหน้าใหม่ ชีตก็ยังอยู่ กด × เมื่ออยากปิด บนมือถือชีตย่อเป็นแท็บเล็กมุมขวาล่าง</li>
-      <li><b>อัปเดตชีตจาก PDF ของ D&amp;D Beyond</b> ในแท็บภาพรวม เลือกค่าที่จะเปลี่ยนก่อนยืนยันได้ และเก็บลิงก์ตัวละครไว้เปิดได้เลย</li>
+      <li><b>แยกแผงเป็นหน้าต่างลอยได้</b> บนจอใหญ่ กดปุ่มแยกหน้าต่างที่หัวแผง แล้วลากไปวางหรือปรับขนาดได้ ชีตกับบันทึกเปิดคู่กันได้ และกลับมาที่เดิมหลังโหลดหน้าใหม่</li>
+      <li><b>แถบ Action ตามเทิร์นของคุณ</b> สลับมาที่ตัวละครที่ถึงเทิร์นเอง และสร้างหรือแก้ Custom Action จากแท็บ Actions ในชีตได้</li>
+      <li><b>เล่นบนมือถือถนัดขึ้น</b> กดค้างที่ Token เพื่อดูการ์ดสรุป เปิดเมนูลูกเต๋าได้แม้แถบ Action กางอยู่ และเล่นแนวนอนได้</li>
     </ul>
     <button type="button" className="primary" onClick={close}>เข้าใจแล้ว</button>
   </aside>
