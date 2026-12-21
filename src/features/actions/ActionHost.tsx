@@ -14,6 +14,7 @@ import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
 import { sendCommand } from '../../state/useCommand.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
+import { CustomActionForm } from './CustomActionForm.tsx'
 import type { BarAction } from './types.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
@@ -72,7 +73,14 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     if ([barPick, selectedId].some(id => (phone || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
     if (phone) setUnfold(mineUp.id)
   }, [turnKey])
-  const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, barPick) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
+  // An open Custom Action form keeps its character, like an open targeting step: the bar moves on when it closes.
+  const [editing, setEditing] = useState<{ actorId: string; action: CustomAction | 'new' }>()
+  const editor = room.actors.find(item => item.id === editing?.actorId)
+  const sendCustom = (body: { action: CustomAction } | { deleteId: string }) => {
+    setEditing(undefined)
+    if (editing) void sendCommand({ type: 'customAction', actorId: editing.actorId, ...body })
+  }
+  const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, editing?.actorId) ?? barActor(room, scene, barPick) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
   const spells = useSpellLookup(hasSpells(actor))
   const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
@@ -150,8 +158,11 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       unfold={unfold === actor.id} unfolded={() => setUnfold(undefined)}
       endConcentration={() => endConcentration ? send(actor.id, endConcentration, {}, [actor.id])
         : model.header.concentration && void sendCommand({ type: 'removeEffect', actorId: actor.id, effectId: model.header.concentration.effectId })}
-      saveCustom={(action: CustomAction) => void sendCommand({ type: 'customAction', actorId: actor.id, action })}
-      deleteCustom={id => void sendCommand({ type: 'customAction', actorId: actor.id, deleteId: id })} />}
+      customize={action => setEditing({ actorId: actor.id, action })} />}
+    {/* Outside the bar: the bar is transformed and low in the stack, a dialog must not be. */}
+    {editing && editor && <CustomActionForm actor={editor} initial={editing.action === 'new' ? undefined : editing.action} dm={dm} scene={scene}
+      close={() => setEditing(undefined)} save={action => sendCustom({ action })}
+      remove={editing.action === 'new' ? undefined : () => sendCustom({ deleteId: (editing.action as CustomAction).id })} />}
     {aim && <TargetingHud room={room} scene={scene} aim={aim} dm={dm} encumbrance={encumbrance}
       confirm={() => latest.current.confirm()} cancel={() => setAim(undefined)}
       unpick={id => { const at = aim.picked.lastIndexOf(id); setAim({ ...aim, picked: aim.picked.filter((_, index) => index !== at) }) }}

@@ -5249,14 +5249,6 @@ test('small gaps: a long Dice History leaves จบเทิร์น free at an
   const end = mira.locator('.turn-banner-end')
   await end.waitFor()
   await mira.getByRole('button', exact('ย่อ Action Bar')).tap()
-  // A picked token's ring has no room beside the history, so it may not land on the button either.
-  // Below the turn banner, which hides its first square on a phone.
-  const mine = (await state()).scenes[0].tokens.find(token => token.actorId === galen)!
-  await command(dm, { type: 'move', sceneId, tokenId: mine.id, x: 5, y: 7 })
-  await mira.waitForTimeout(500)
-  const at = await squareAt(mira, 5, 7)
-  await mira.touchscreen.tap(at.x, at.y)
-  await mira.locator('.action-wheel').waitFor()
   await mira.locator('.dice-bar').getByRole('button', exact('เปิดเมนูลูกเต๋า')).tap()
   const menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
   await menu.getByRole('tab', exact('ประวัติ')).tap()
@@ -5268,9 +5260,93 @@ test('small gaps: a long Dice History leaves จบเทิร์น free at an
       const box = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) } }
       return { banner: box('.turn-banner'), menu: box('.dice-menu'), row: box('.dice-row') }
     })
-    assert.equal(await mira.locator('.action-wheel').isVisible(), false)
-    assert.equal(await end.evaluate(onTop), true, width + 'x' + height + ' ' + JSON.stringify(seen))
+    const at = width + 'x' + height + ' ' + JSON.stringify(seen)
+    // Two whole rows can be read without scrolling the menu.
+    assert.equal(await menu.evaluate(element => {
+      const rows = [...element.querySelectorAll('.rolls li')].slice(0, 2).map(row => row.getBoundingClientRect())
+      const list = element.querySelector('.rolls')!.getBoundingClientRect(), box = element.getBoundingClientRect()
+      return element.scrollTop === 0 && rows.length === 2 && rows.every(row => row.height >= 50 && row.top >= list.top - 1 && row.bottom <= Math.min(list.bottom, box.bottom, innerHeight) + 1)
+    }), true, at)
+    // End Turn is free beside the history, or one tap on its close button away where there is no room for both.
+    const close = menu.getByRole('button', exact('ปิดเมนูลูกเต๋า'))
+    if (await close.count()) {
+      assert.equal(await close.evaluate(onTop), true, at)
+      await close.tap()
+      await menu.waitFor({ state: 'detached' })
+      assert.equal(await end.evaluate(onTop), true, at)
+      await mira.locator('.dice-bar').getByRole('button', exact('เปิดเมนูลูกเต๋า')).tap()
+      await menu.locator('.rolls li').nth(1).waitFor()
+    } else assert.equal(await end.evaluate(onTop), true, at)
   }
+  await mira.setViewportSize({ width: 390, height: 844 })
+  await mira.locator('.dice-bar').getByRole('button', exact('ย่อเมนูลูกเต๋า')).tap()
+  // A picked token's ring has no room beside the history, so it may not land on the button either.
+  // Below the turn banner, which hides its first square on a phone.
+  const mine = (await state()).scenes[0].tokens.find(token => token.actorId === galen)!
+  await command(dm, { type: 'move', sceneId, tokenId: mine.id, x: 5, y: 7 })
+  await mira.waitForTimeout(500)
+  const at = await squareAt(mira, 5, 7)
+  await mira.touchscreen.tap(at.x, at.y)
+  await mira.locator('.action-wheel').waitFor()
+  await mira.locator('.dice-bar').getByRole('button', exact('เปิดเมนูลูกเต๋า')).tap()
+  await menu.locator('.rolls li').nth(11).waitFor()
+  assert.equal(await mira.locator('.action-wheel').isVisible(), false)
+  assert.equal(await end.evaluate(onTop), true)
+})
+
+test('small gaps: on a phone the dice menu opens with the Action Bar open, at any size', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await sheetTable(browser, 'Dice reach', { ...phoneSeat, reducedMotion: 'reduce' })
+  const { dm, mira, command, sceneId, actorId } = table
+  await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+  await command(dm, { type: 'combat', sceneId, participants: [await actorId('Galen'), await actorId('Ghoul')] })
+  await turnTo(table, 'Galen')
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+  await bar.getByRole('button', exact('ย่อ Action Bar')).waitFor()
+  const dice = mira.locator('.dice-bar'), menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
+  for (const [width, height] of [[390, 844], [320, 480], [667, 375]]) {
+    await mira.setViewportSize({ width, height })
+    const open = dice.getByRole('button', exact('เปิดเมนูลูกเต๋า'))
+    await mira.waitForTimeout(300)
+    assert.equal(await open.evaluate(onTop), true, width + 'x' + height)
+    await open.tap()
+    await menu.getByRole('tab', exact('ลูกเต๋า')).tap()
+    await menu.getByLabel('สูตรเต๋า').waitFor()
+    await dice.getByRole('button', exact('ย่อเมนูลูกเต๋า')).tap()
+    await menu.waitFor({ state: 'detached' })
+    // The bar is as it was.
+    await bar.getByRole('button', exact('ย่อ Action Bar')).waitFor()
+    // The last action scrolls clear of the dice.
+    if (width <= 640) {
+      const last = bar.getByRole('button', exact('สร้าง Action'))
+      await last.scrollIntoViewIfNeeded()
+      assert.equal(await last.evaluate(onTop), true, width + 'x' + height)
+    }
+  }
+})
+
+test('small gaps: a half-typed Custom Action stays with its character when the turn moves on; the bar follows once it closes', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await sheetTable(browser, 'Draft action', phoneSeat)
+  const { dm, mira, command, state, sceneId, actorId } = table
+  await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+  await command(dm, { type: 'combat', sceneId, participants: [await actorId('Galen'), await actorId('Owl')] })
+  await turnTo(table, 'Galen')
+  await mira.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', exact('สร้าง Action')).tap()
+  const form = mira.getByRole('dialog', { name: /Action/ })
+  await form.getByLabel('ชื่อ', { exact: true }).fill('Smoke Bomb')
+  await turnTo(table, 'Owl')
+  await mira.locator('.turn-banner').getByText(/Owl/).first().waitFor()
+  assert.equal(await form.getByLabel('ชื่อ', { exact: true }).inputValue(), 'Smoke Bomb')
+  await form.getByRole('button', exact('บันทึก')).tap()
+  // The bar moves on, opened in full, and the action went to the character it was written for.
+  await mira.getByRole('region', exact('Action Bar ของ Owl')).getByRole('button', exact('ย่อ Action Bar')).waitFor()
+  await mira.waitForFunction(() => !document.querySelector('.scrim'))
+  const customs = async (name: string) => (await state()).actors.find(actor => actor.name === name)!.customActions?.map(action => action.name) ?? []
+  for (let i = 0; i < 20 && !(await customs('Galen')).length; i++) await mira.waitForTimeout(100)
+  assert.deepEqual([await customs('Galen'), await customs('Owl')], [['Smoke Bomb'], []])
 })
 
 test('small gaps: on a phone a dialog from the sheet covers the resize handles of the picked token', { timeout: 60000 }, async t => {

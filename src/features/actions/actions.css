@@ -73,6 +73,12 @@
     border-radius: 16px 16px 0 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; z-index: 3;
   }
   .table .action-bar.sheet.collapsed { z-index: 1; left: 8px; right: auto; bottom: 140px; border-radius: 999px; padding: 4px 6px 4px 12px; max-width: calc(100% - 16px); }
+  /* The open sheet leaves its last strip to the folded dice bar (it does not scroll into it), so every roll and the dice menu stay in reach.
+     Not beside the DM's combat panel: half a phone has no room for both, so there the bar covers the dice until it folds. */
+  .table:not(.with-combat) .action-bar.sheet:not(.collapsed) { border-bottom: calc(76px + env(safe-area-inset-bottom, 0px)) solid transparent; padding-bottom: 6px; }
+  .table:not(.with-combat):has(.action-bar.sheet:not(.collapsed)) .dice-bar:not(.open) { z-index: 4; bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
+  /* The room menu, while open, still goes over them. */
+  .table:has(.action-bar.sheet:not(.collapsed)):not(:has(.dice-bar.open)) .hud-rail { z-index: 4; }
   .action-bar.sheet .action-bar-top { flex-wrap: wrap; }
   .action-bar.sheet .action-bar-groups { display: grid; overflow: visible; gap: 8px; }
   .action-bar.sheet .ab-group + .ab-group { padding-left: 0; border-left: 0; padding-top: 6px; border-top: 1px solid var(--bh-line-strong); }

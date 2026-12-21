@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Minus, PanelBottom, PanelRight, Pin, PinOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Minus, PanelBottom, PanelRight, Pin, PinOff, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { abilities } from '../../../shared/model.ts'
 import type { Actor, Roll, Scene, Snapshot } from '../../../shared/model.ts'
 import { abilityModifier, bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
@@ -160,17 +160,23 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
   // 0.32 (Codex QA 0.31 3b): on a phone a long history must stop below the turn banner, so End Turn stays pressable.
   const menu = useRef<HTMLDivElement>(null)
   const fighting = Boolean(scene?.combat)
+  /** No room under the turn banner: the menu goes over it, with its own close button. */
+  const [over, setOver] = useState(false)
   useLayoutEffect(() => {
     const element = menu.current
     if (!open || !element) return
     const fit = () => {
       element.style.removeProperty('max-height')
       const banner = host.current?.closest('.table')?.querySelector('.turn-banner')
-      if (!banner || !window.matchMedia('(max-width: 640px), (max-height: 500px)').matches) return
+      if (!banner || !window.matchMedia('(max-width: 640px), (max-height: 500px)').matches) { setOver(false); return }
       // The bar is anchored at the bottom, so the menu's bottom edge stays put whatever its height.
-      const room = element.getBoundingClientRect().bottom - banner.getBoundingClientRect().bottom - 8
-      // Only the room there is: a floor here put the menu over End Turn on short phones.
-      element.style.maxHeight = 'min(50vh, ' + Math.max(0, Math.floor(room)) + 'px)'
+      const { bottom } = element.getBoundingClientRect()
+      const room = Math.floor(bottom - banner.getBoundingClientRect().bottom - 8)
+      // Under the banner when the tabs and two rows of the history fit there; else it takes the height up to the top bar.
+      const short = room < 200
+      const top = host.current?.closest('.table')?.querySelector('.hud-top')?.getBoundingClientRect().bottom ?? 0
+      element.style.maxHeight = short ? Math.floor(bottom - top - 8) + 'px' : 'min(50vh, ' + room + 'px)'
+      setOver(short)
     }
     fit()
     const observer = new ResizeObserver(fit)
@@ -180,7 +186,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
     if (element.nextElementSibling) observer.observe(element.nextElementSibling)
     window.addEventListener('resize', fit)
     return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
-  }, [open, fighting, scene?.combat?.turn])
+  }, [open, fighting, scene?.combat?.turn, tab])
 
   return <section ref={host} className={'dice-bar edge-' + edge + (open ? ' open' : '') + (privateRoll && dm ? ' secret' : '') + (shown ? ' shown' : ' tucked')}
     aria-label="แถบลูกเต๋า" data-pinned={pinned ? 'true' : undefined} {...movable}
@@ -195,6 +201,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
       <div className="dice-tabs" role="tablist">
         {([['dice', 'ลูกเต๋า'], ['character', 'ตัวละคร'], ['saved', 'สูตร'], ['history', 'ประวัติ']] as const).map(([id, label]) =>
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+        {over && <button type="button" className="dice-menu-close" aria-label="ปิดเมนูลูกเต๋า" onClick={() => setOpen(false)}><X size={16} aria-hidden="true" /></button>}
       </div>
       <div className="dice-tab" role="tabpanel">
         {tab === 'dice' && <DiceTab roll={roll} d20={d20} rolls={rolls} me={room.me.name} />}
