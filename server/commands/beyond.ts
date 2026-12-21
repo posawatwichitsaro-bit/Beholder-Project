@@ -8,7 +8,7 @@ import type { CommandContext } from '../commands.ts'
 
 /** The only sheet fields a PDF update may write; HP left is here because a lower maximum cuts it. */
 const written = ['classLevel', 'abilities', 'characterDetails', 'speed', 'maxHp', 'hp', 'ac', 'proficiency', 'initiative', 'spellAttack', 'spellDC',
-  'calculations', 'slots', 'savingThrows', 'skillChecks', 'saves', 'skills', 'itemProficiency'] as const
+  'calculations', 'slots', 'slotsOver', 'savingThrows', 'skillChecks', 'saves', 'skills', 'itemProficiency'] as const
 
 function parseValue(key: BeyondKey, value: unknown): BeyondValue {
   if (key.startsWith('save:') || key.startsWith('skill:')) {
@@ -66,6 +66,7 @@ export function beyondCommand(ctx: CommandContext): unknown {
       if (next.hp !== creature.hp && member.role !== 'dm' && room.scenes.some(scene => scene.combat?.order.some(entry => entry.actorId === creature.id))) {
         throw new Forbidden('ให้ DM แก้ HP ระหว่างต่อสู้')
       }
+      if (!next.slotsOver) delete creature.slotsOver
       Object.assign(creature, Object.fromEntries(written.flatMap(field => next[field] === undefined ? [] : [[field, next[field]]])))
       return {}
     }

@@ -111,11 +111,11 @@ export function restedSheet<T extends Sheet>(sheet: T, kind: 'short' | 'long'): 
   const pactBack = pact?.length ? { pactSlots: formatSlots(pact.map(slot => ({ ...slot, left: slot.max }))) } : {}
   // With Pact Magic apart, plain slots wait for a Long Rest even for a Warlock multiclass.
   const shortSlots = restoreSlots && sheet.pactSlots === undefined
-  if (kind === 'short') return { ...sheet, resources, ...pactBack, ...(shortSlots ? { slots: formatSlots(slots.map(slot => ({ ...slot, left: slot.max }))) } : {}) }
+  if (kind === 'short') return { ...sheet, resources, ...pactBack, ...(shortSlots ? { slotsOver: undefined, slots: formatSlots(slots.map(slot => ({ ...slot, left: slot.max }))) } : {}) }
   return {
     ...sheet, resources, hp: sheet.maxHp, tempHp: 0, hitDiceSpent: {}, conditions: lowerExhaustion(sheet.conditions),
     ...(sheet.effects ? { effects: lowerExhaustionEffects(sheet.effects) } : {}),
     life: 'active', successes: 0, failures: 0, cunningUsed: undefined, ...pactBack,
-    ...(restoreSlots ? { slots: formatSlots(slots.map(slot => ({ ...slot, left: slot.max }))) } : {})
+    ...(restoreSlots ? { slotsOver: undefined, slots: formatSlots(slots.map(slot => ({ ...slot, left: slot.max }))) } : {})
   }
 }

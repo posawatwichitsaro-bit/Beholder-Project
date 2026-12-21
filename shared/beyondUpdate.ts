@@ -2,9 +2,9 @@ import { abilities } from './model.ts'
 import type { Ability, Sheet } from './model.ts'
 import { abilityModifier, bonusForCheck, calculatedSheet, commonSkills, hitDiceByClass } from './characterStats.ts'
 import type { CheckBonus, HitDie, Skill } from './characterStats.ts'
-import { formatSlots, parseSlots } from './conditions.ts'
+import { parseSlots } from './conditions.ts'
 import type { SlotLevel } from './conditions.ts'
-import { pactField } from './progression.ts'
+import { pactField, setSlotMaxima } from './progression.ts'
 
 /**
  * Update a sheet that is already in play from the owner's own D&D Beyond PDF export.
@@ -129,7 +129,8 @@ export function calculatedBy(sheet: Sheet, key: BeyondKey): 'hp' | 'armor' | 'le
 /**
  * The sheet with these fields set, and nothing else touched. Where the sheet calculates a value, the update goes into
  * the calculation (class levels, or its bonus) instead of a number the next save would overwrite. Saves and skills keep
- * their printed bonus on the final ability scores. HP left only drops when Max HP falls below it.
+ * their printed bonus on the final ability scores. Max HP is only ever what was ticked: a calculated one is held where it
+ * was through the calculation's bonus, whatever class line or CON is set, so HP left drops only when a lower Max HP is chosen.
  */
 export function applyBeyondChanges(sheet: Sheet, changes: Pick<BeyondChange, 'key' | 'to'>[]): Sheet {
   const to = new Map(changes.map(change => [change.key, change.to]))
@@ -146,7 +147,7 @@ export function applyBeyondChanges(sheet: Sheet, changes: Pick<BeyondChange, 'ke
     const { hp, armor } = next.calculations
     const plain = calculatedSheet(next)
     next.calculations = { ...next.calculations,
-      ...(hp && to.has('maxHp') ? { hp: { ...hp, bonus: Math.max(-200, Math.min(500, hp.bonus + (to.get('maxHp') as number) - plain.maxHp)) } } : {}),
+      ...(hp ? { hp: { ...hp, bonus: Math.max(-200, Math.min(500, hp.bonus + ((to.get('maxHp') as number | undefined) ?? sheet.maxHp) - plain.maxHp)) } } : {}),
       ...(armor && to.has('ac') ? { armor: { ...armor, bonus: Math.max(-30, Math.min(99, armor.bonus + (to.get('ac') as number) - plain.ac)) } } : {}) }
     next = calculatedSheet(next)
   }
@@ -155,13 +156,7 @@ export function applyBeyondChanges(sheet: Sheet, changes: Pick<BeyondChange, 'ke
   const slots = [...to].filter(([key]) => key.startsWith('slot:'))
   const before = slotLevels(sheet.slots)
   if (slots.length && before) {
-    const levels = new Map(before.levels.map(slot => [slot.level, slot]))
-    for (const [key, max] of slots as [BeyondKey, number][]) {
-      const level = Number(part(key))
-      const was = levels.get(level)
-      levels.set(level, { level, max, left: Math.max(0, max - (was ? was.max - was.left : 0)) })
-    }
-    next.slots = formatSlots([...levels.values()].sort((a, b) => a.level - b.level))
+    Object.assign(next, setSlotMaxima(before.levels, sheet.slotsOver, slots.map(([key, max]) => ({ level: Number(part(key)), max: max as number }))))
   }
 
   const checks = [...to].flatMap(([key, value]) => typeof value === 'object' ? [[key, value] as const] : [])
@@ -205,6 +200,8 @@ export type BeyondRow = {
   note?: string
   /** What the sheet will really show, when a calculation makes it something other than the ticked (or kept) value. */
   result?: BeyondValue
+  /** Someone changed this field since the preview opened (or since it was ticked): its value then. */
+  edited?: BeyondValue
   /** Follows the level and cannot be set by itself. */
   locked?: boolean
 }
@@ -213,7 +210,7 @@ export type BeyondPlan = {
   /** Fields the PDF did not give for certain: kept as they are. */
   manual: string[]
   /** Other numbers the sheet recalculates with this update. */
-  recalculated: { label: string; from: number; to: number }[]
+  recalculated: { label: string; from: BeyondValue; to: BeyondValue }[]
   /** HP left drops to the new maximum. */
   hp?: { from: number; to: number }
   changes: BeyondChange[]
@@ -227,11 +224,18 @@ export function lowersPlay(sheet: Sheet, changes: Pick<BeyondChange, 'key' | 'to
 }
 function spentAt(sheet: Sheet, key: BeyondKey) {
   const slot = slotLevels(sheet.slots)?.levels.find(entry => entry.level === Number(part(key)))
-  return slot ? slot.max - slot.left : 0
+  return (slot ? slot.max - slot.left : 0) + (sheet.slotsOver?.[part(key)] ?? 0)
 }
 
-/** Old → new for every field the PDF gives, on the sheet as it is now. `choices` are the boxes the user set by hand. */
-export function planBeyondUpdate(sheet: Sheet, read: BeyondRead, choices: Partial<Record<BeyondKey, boolean>> = {}): BeyondPlan {
+/** A box set by hand, with what its row said then: it only counts while that still holds. */
+export type BeyondChoice = { checked: boolean; on: BeyondValue; warned: boolean }
+export const chooseBeyond = (row: BeyondRow, checked: boolean): BeyondChoice => ({ checked, on: row.from, warned: row.warning !== undefined })
+
+/**
+ * Old → new for every field the PDF gives, on the sheet as it is now. `opened` is the sheet as the preview opened on it:
+ * a field someone changed since then, or since its box was set, is unticked for the user to decide again.
+ */
+export function planBeyondUpdate(sheet: Sheet, read: BeyondRead, choices: Partial<Record<BeyondKey, BeyondChoice>> = {}, opened: Sheet = sheet): BeyondPlan {
   const manual: string[] = []
   const targets = new Map<BeyondKey, BeyondValue>()
   const slots = slotLevels(sheet.slots)
@@ -262,15 +266,20 @@ export function planBeyondUpdate(sheet: Sheet, read: BeyondRead, choices: Partia
   for (const key of keys) {
     const to = targets.get(key)!
     if (key.startsWith('slot:') && spentAt(sheet, key) > (to as number)) warnings.set(key, 'ใช้ไปแล้ว ' + spentAt(sheet, key) + ' ช่อง มากกว่าค่าใหม่ ถ้าเลือก จะเหลือ 0 ช่อง')
-    // Max HP itself, and the class line or CON when the sheet works Max HP out from them.
-    else if ((key === 'maxHp' || (calculatedBy(sheet, 'maxHp') && (key === 'classLevel' || key === 'ability:CON'))) && settable(key)) {
-      const hp = applyBeyondChanges(sheet, pick([key])).hp
-      if (hp < sheet.hp) warnings.set(key, 'HP ปัจจุบัน ' + sheet.hp + ' สูงกว่า HP สูงสุดใหม่ ถ้าเลือก HP ปัจจุบันจะเหลือ ' + hp)
-    }
+    else if (key === 'maxHp' && (to as number) < sheet.hp) warnings.set(key, 'HP ปัจจุบัน ' + sheet.hp + ' สูงกว่า HP สูงสุดใหม่ ถ้าเลือก HP ปัจจุบันจะเหลือ ' + to)
   }
   // AC the sheet works out from armor: the PDF's total already has armor and shield in it, so it is only taken when asked for.
   const starts = (key: BeyondKey) => settable(key) && !warnings.has(key) && calculatedBy(sheet, key) !== 'armor'
-  const chosen = keys.filter(key => settable(key) && (choices[key] ?? starts(key)))
+  const edited = new Map(keys.flatMap(key => {
+    const seen = choices[key]?.on ?? beyondValue(opened, key)
+    return sameBeyondValue(key, seen, beyondValue(sheet, key)) ? [] : [[key, seen] as const]
+  }))
+  const ticked = (key: BeyondKey) => {
+    const choice = choices[key]
+    if (edited.has(key) || (choice?.checked && !choice.warned && warnings.has(key))) return false
+    return choice?.checked ?? starts(key)
+  }
+  const chosen = keys.filter(key => settable(key) && ticked(key))
   const changes = pick(chosen)
   const result = applyBeyondChanges(sheet, changes)
 
@@ -280,13 +289,19 @@ export function planBeyondUpdate(sheet: Sheet, read: BeyondRead, choices: Partia
     const by = calculatedBy(sheet, key)
     return { key, label: beyondLabel(key), from, to, checked,
       ...(warnings.has(key) ? { warning: warnings.get(key) } : {}),
-      ...(by === 'hp' ? { note: 'ชีตคำนวณค่านี้จากคลาสและ CON · ถ้าเลือก จะปรับตัวปรับ Max HP ให้ได้เท่า PDF' }
+      ...(edited.has(key) && settable(key) ? { edited: edited.get(key) } : {}),
+      ...(by === 'hp' ? { note: 'ชีตคำนวณค่านี้จากคลาสและ CON · ' + (checked ? 'จะปรับตัวปรับ Max HP ให้ได้ ' + to + ' เท่า PDF' : 'ไม่เลือกไว้ จึงคงที่ ' + after + ' แม้คลาสหรือ CON เปลี่ยน') }
         : by === 'armor' ? { note: 'ชีตคำนวณค่านี้จากเกราะ · AC ใน PDF รวมเกราะและโล่ที่ใส่แล้ว ถ้าเลือก จะปรับโบนัส AC อื่นให้ได้เท่า PDF' }
           : by === 'level' ? { note: 'ชีตคำนวณค่านี้จากเลเวล จึงตั้งแยกไม่ได้', locked: true } : {}),
       ...(sameBeyondValue(key, after, checked ? to : from) ? {} : { result: after }) }
   })
-  const recalculated = ([['initiative', 'Initiative'], ['spellAttack', 'Spell attack'], ['spellDC', 'Spell DC'], ['maxHp', 'HP สูงสุด'], ['ac', 'AC'], ['proficiency', 'Proficiency']] as const)
-    .flatMap(([key, label]) => result[key] !== sheet[key] && !shown.has(key as BeyondKey) ? [{ label, from: sheet[key], to: result[key] }] : [])
+  const recalculated = ([['initiative', 'Initiative'], ['spellAttack', 'Spell attack'], ['spellDC', 'Spell DC']] as const)
+    .flatMap(([key, label]): BeyondPlan['recalculated'] => result[key] !== sheet[key] ? [{ label, from: sheet[key], to: result[key] }] : [])
+  // Fields without a row that follow a ticked one: AC from armor and DEX, Proficiency from the level, saves and skills.
+  for (const key of beyondKeys) {
+    const [from, to] = [beyondValue(sheet, key), beyondValue(result, key)]
+    if (!shown.has(key) && !sameBeyondValue(key, from, to)) recalculated.push({ label: beyondLabel(key), from, to })
+  }
   return { rows, manual, recalculated, changes, ...(result.hp < sheet.hp ? { hp: { from: sheet.hp, to: result.hp } } : {}), lowers: lowersPlay(sheet, changes) }
 }
 

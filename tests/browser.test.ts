@@ -5038,3 +5038,31 @@ test('D&D Beyond: on a phone the PDF preview fits the screen and updates the she
   const updated = (await state()).actors.find(actor => actor.id === id)!
   assert.deepEqual([updated.maxHp, updated.hp, updated.speed, updated.calculations?.hp], [47, 20, 30, { classes: [{ die: 8, levels: 6 }], bonus: 2 }])
 })
+
+test('D&D Beyond: a ticked field the DM changes is unticked with a notice, and an unticked Max HP holds HP on a calculated sheet', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, sheet, state, command, actorId } = await sheetTable(browser, 'Beyond edited', { viewport: { width: 1366, height: 768 } })
+  const id = await actorId('Galen')
+  const galen = async () => (await state()).actors.find(actor => actor.id === id)!
+  await command(mira, { type: 'sheet', actorId: id, sheet: { ...clericSheet, hp: 38, calculations: { hp: { classes: [{ die: 8, levels: 5 }], bonus: 0 } } } })
+  await sheet.getByRole('button', exact('อัปเดตจาก PDF')).click()
+  const dialog = mira.getByRole('dialog', { name: 'อัปเดตจาก PDF · Galen' })
+  const row = (name: string) => dialog.getByRole('checkbox', { name: new RegExp('^' + name) })
+  const confirm = dialog.getByRole('button', { name: /^อัปเดต \d+ ช่อง$/ })
+  await dialog.getByLabel('PDF จาก D&D Beyond').setInputFiles(beyondFile('galen.pdf', { CON: '8', MaxHP: '30' }))
+  await row('ความเร็ว').uncheck()
+  await row('ความเร็ว').check()
+  await row('WIS save').uncheck()
+  assert.equal(await row('HP สูงสุด').isChecked(), false)
+  await dialog.getByText(/จึงคงที่ 38/).waitFor()
+  assert.equal(await dialog.getByText(/HP ปัจจุบันจะลด/).count(), 0)
+
+  await command(dm, { type: 'sheet', actorId: id, sheet: { ...(await galen()), speed: 35 } })
+  await dialog.getByText('มีคนแก้ค่านี้จาก 30 เป็น 35 ระหว่างที่เปิดดู', { exact: false }).waitFor()
+  assert.deepEqual([await row('ความเร็ว').isChecked(), await row('WIS save').isChecked(), await row('CON').isChecked()], [false, false, true])
+  await confirm.click()
+  await dialog.waitFor({ state: 'detached' })
+  const after = await galen()
+  assert.deepEqual([after.speed, after.hp, after.maxHp, after.abilities.CON, after.classLevel], [35, 38, 38, 8, 'Cleric 6'])
+})

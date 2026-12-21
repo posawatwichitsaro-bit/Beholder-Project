@@ -2,7 +2,7 @@ import type { Sheet } from '../../../shared/model.ts'
 import { abilityModifier, calculatedSheet, hitDiceByClass, proficiencyForLevel } from '../../../shared/characterStats.ts'
 import type { HitDie } from '../../../shared/characterStats.ts'
 import { parseSlots } from '../../../shared/conditions.ts'
-import { keepSpent, pactField, slotsForClasses } from '../../../shared/progression.ts'
+import { keepSpent, pactField, setSlotMaxima, slotsForClasses } from '../../../shared/progression.ts'
 import { classResources } from '../../../shared/rest.ts'
 import type { Ability } from '../../../shared/model.ts'
 import { classInfo } from './wizard.ts'
@@ -80,10 +80,15 @@ export function levelUp(sheet: Sheet, className: ClassName, hp: HpChoice, choice
   const fresh = slotsForClasses(nextClasses)
   const legacyPact = pactField(sheet) === 'slots'
   let slots = sheet.slots
+  let slotsOver = sheet.slotsOver
   let pactSlots = sheet.pactSlots
+  const freshSlots = parseSlots(fresh.slots) ?? []
   if (nextClasses.length === 1 && className === 'Warlock' && legacyPact) slots = keepSpent(fresh.pact, sheet.slots)
   else {
-    if (fresh.slots || parseSlots(sheet.slots)) slots = keepSpent(fresh.slots, legacyPact ? '' : sheet.slots)
+    if (fresh.slots || parseSlots(sheet.slots)) {
+      const before = legacyPact ? [] : (parseSlots(sheet.slots) ?? []).filter(slot => freshSlots.some(entry => entry.level === slot.level))
+      ;({ slots, slotsOver } = setSlotMaxima(before, sheet.slotsOver, freshSlots))
+    }
     if (fresh.pact) pactSlots = keepSpent(fresh.pact, legacyPact ? sheet.slots : sheet.pactSlots ?? '')
   }
   const abilities = { ...sheet.abilities }
@@ -100,7 +105,7 @@ export function levelUp(sheet: Sheet, className: ClassName, hp: HpChoice, choice
   })
   const extraResources = (sheet.resources ?? []).filter(entry => !resources.some(resource => resource.name === entry.name))
   const updated = calculatedSheet({
-    ...sheet, slots, ...(pactSlots !== undefined ? { pactSlots } : {}), abilities, classLevel: classLine,
+    ...sheet, slots, slotsOver, ...(pactSlots !== undefined ? { pactSlots } : {}), abilities, classLevel: classLine,
     ...(subclass ? { subclass } : {}), ...(feats ? { feats } : {}), resources: [...resources, ...extraResources].slice(0, 12),
     calculations: { ...config, hp: { classes: hpClasses, bonus } }
   })

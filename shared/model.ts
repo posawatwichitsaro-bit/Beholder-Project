@@ -64,6 +64,11 @@ export type Sheet = {
   hitDiceSpent?: Partial<Record<HitDie, number>>
   /** Conditions with a source, an end and saves (see shared/effects.ts); plain ones stay in `conditions`. */
   effects?: Effect[]
+  /**
+   * Slots spent beyond a maximum that was lowered since, by spell level (4 spent, then a maximum of 2: 2 here), so raising
+   * it again does not hand them back. Gone after a rest, or when that level is set by hand.
+   */
+  slotsOver?: Record<string, number>
   /** Warlock Pact Magic kept apart from `slots` ("L3 2/2"): back on every Short Rest. Older single-class Warlocks keep it in `slots`. */
   pactSlots?: string
   /** Magical Cunning used since the last Long Rest. */

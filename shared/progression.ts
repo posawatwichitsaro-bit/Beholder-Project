@@ -49,6 +49,32 @@ export function slotsForClasses(classes: { name: ClassName | string; level: numb
   return { slots, pact: warlock ? pactMagic(warlock.level) : '' }
 }
 
+/** One level's slots at a new maximum: what was spent stays spent, also the part the new maximum has no room for. */
+export function slotAtMax(was: SlotLevel | undefined, max: number, over = 0) {
+  const spent = (was ? was.max - was.left : 0) + over
+  return { left: Math.max(0, max - spent), over: Math.max(0, spent - max) }
+}
+/** `slotsOver` after the slot line was set by hand: a level that changed starts afresh, the others keep theirs. */
+export function overAfterEdit(over: Sheet['slotsOver'], before: string, after: string): Sheet['slotsOver'] {
+  const [old, now] = [parseSlots(before), parseSlots(after)]
+  const kept = Object.entries(over ?? {}).filter(([level]) => {
+    const [was, is] = [old, now].map(levels => levels?.find(slot => slot.level === Number(level)))
+    return was && is && was.left === is.left && was.max === is.max
+  })
+  return kept.length ? Object.fromEntries(kept) : undefined
+}
+const withOver = (over: Sheet['slotsOver'], levels: { level: number; over: number }[]) => {
+  const next = { ...over }
+  for (const { level, over: left } of levels) { if (left) next[level] = left; else delete next[level] }
+  return Object.keys(next).length ? next : undefined
+}
+/** Set new maxima on a slot line, for the levels given. */
+export function setSlotMaxima(levels: SlotLevel[], over: Sheet['slotsOver'], maxima: { level: number; max: number }[]) {
+  const made = maxima.map(({ level, max }) => ({ level, max, ...slotAtMax(levels.find(slot => slot.level === level), max, over?.[level]) }))
+  const rest = levels.filter(slot => !made.some(entry => entry.level === slot.level))
+  return { slots: formatSlots([...rest, ...made].sort((a, b) => a.level - b.level)), slotsOver: withOver(over, made) }
+}
+
 /** New slot maxima, keeping what was already spent at each level. */
 export function keepSpent(fresh: string, before: string) {
   const next = parseSlots(fresh) ?? []

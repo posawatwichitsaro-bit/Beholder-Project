@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { ExternalLink, FileUp, Link2 } from 'lucide-react'
 import type { Actor } from '../../../shared/model.ts'
-import { beyondLink, planBeyondUpdate, showBeyondValue } from '../../../shared/beyondUpdate.ts'
-import type { BeyondKey, BeyondRead } from '../../../shared/beyondUpdate.ts'
+import { beyondLink, chooseBeyond, planBeyondUpdate, showBeyondValue } from '../../../shared/beyondUpdate.ts'
+import type { BeyondChoice, BeyondKey, BeyondRead } from '../../../shared/beyondUpdate.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { Button, Dialog } from '../../ui/index.ts'
@@ -55,15 +55,19 @@ const groups: [string, (key: BeyondKey) => boolean][] = [
 ]
 
 function BeyondUpdateDialog({ actor, send, close }: { actor: Actor; send: Send; close: () => void }) {
-  const [read, setRead] = useState<BeyondRead>()
+  // The PDF, and the sheet as it was when its preview opened.
+  const [preview, setPreview] = useState<{ read: BeyondRead; opened: Actor }>()
+  const read = preview?.read
+  const latest = useRef(actor)
+  latest.current = actor
   const [fileName, setFileName] = useState('')
   const [reading, setReading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState('')
   const [over, setOver] = useState(false)
   // Only what the user set by hand: the rest follows the sheet, which may change while this is open.
-  const [choices, setChoices] = useState<Partial<Record<BeyondKey, boolean>>>({})
-  const plan = read && planBeyondUpdate(actor, read, choices)
+  const [choices, setChoices] = useState<Partial<Record<BeyondKey, BeyondChoice>>>({})
+  const plan = preview && planBeyondUpdate(actor, preview.read, choices, preview.opened)
   const otherName = read && read.name?.trim().toLowerCase() !== actor.name.trim().toLowerCase()
 
   // A PDF dropped beside the box must not make the browser leave the table to show it.
@@ -77,12 +81,13 @@ function BeyondUpdateDialog({ actor, send, close }: { actor: Actor; send: Send; 
   async function open(file: File) {
     setReading(true)
     setProblem('')
-    setRead(undefined)
+    setPreview(undefined)
     setChoices({})
     setFileName(file.name)
     try {
       const { readBeyondPdf } = await import('./importBeyondPdf.ts')
-      setRead(await readBeyondPdf(file))
+      const read = await readBeyondPdf(file)
+      setPreview({ read, opened: latest.current })
     } catch (error) { setProblem(error instanceof Error ? error.message : 'อ่าน PDF ไม่สำเร็จ') }
     finally { setReading(false) }
   }
@@ -127,18 +132,19 @@ function BeyondUpdateDialog({ actor, send, close }: { actor: Actor; send: Send; 
           return rows.length > 0 && <fieldset key={title} className="beyond-rows">
             <legend>{title}</legend>
             {rows.map(row => <label key={row.key} className="beyond-row">
-              <input type="checkbox" checked={row.checked} disabled={row.locked || saving} onChange={event => setChoices({ ...choices, [row.key]: event.target.checked })} />
+              <input type="checkbox" checked={row.checked} disabled={row.locked || saving} onChange={event => setChoices({ ...choices, [row.key]: chooseBeyond(row, event.target.checked) })} />
               <span className="beyond-name">{row.label}</span>
               <span className="beyond-values"><span>{showBeyondValue(row.from)}</span> → <b>{showBeyondValue(row.to)}</b></span>
+              {row.edited !== undefined && <small className="beyond-warning" role="status">มีคนแก้ค่านี้จาก {showBeyondValue(row.edited)} เป็น {showBeyondValue(row.from)} ระหว่างที่เปิดดู ติ๊กใหม่ถ้ายังต้องการค่าจาก PDF</small>}
               {row.warning && <small className="beyond-warning">{row.warning}</small>}
               {row.note && <small>{row.note}</small>}
-              {row.result !== undefined && <small>ค่าบนชีตหลังอัปเดตจะเป็น {showBeyondValue(row.result)} เพราะคิดจากค่าอื่น</small>}
+              {row.result !== undefined && <small>ค่าบนชีตหลังอัปเดตจะเป็น {showBeyondValue(row.result)} ตามค่าพลังหรือเลเวลที่เลือก</small>}
             </label>)}
           </fieldset>
         }) : <p role="status">ค่าใน PDF ที่อ่านได้ตรงกับชีตอยู่แล้ว</p>}
         {plan.hp && <p className="beyond-warning" role="status">HP ปัจจุบันจะลดจาก {plan.hp.from} เป็น {plan.hp.to}</p>}
-        {plan.recalculated.length > 0 && <p>ชีตจะคำนวณใหม่เอง: {plan.recalculated.map(entry => entry.label + ' ' + entry.from + ' → ' + entry.to).join(' · ')}</p>}
-        {plan.manual.length > 0 && <p><b>ตรวจเอง</b> (PDF ไม่มีค่าที่ยืนยันได้ ชีตคงค่าเดิม): {plan.manual.join(' · ')}</p>}
+        {plan.recalculated.length > 0 && <p>เปลี่ยนตามค่าที่เลือก (สูตรของชีต): {plan.recalculated.map(entry => entry.label + ' ' + showBeyondValue(entry.from) + ' → ' + showBeyondValue(entry.to)).join(' · ')}</p>}
+        {plan.manual.length > 0 && <p><b>ตรวจเอง</b> (PDF ไม่มีค่าที่ยืนยันได้ จึงไม่อัปเดตให้): {plan.manual.join(' · ')}</p>}
         <p className="beyond-kept">ไม่เปลี่ยนจาก PDF: HP ปัจจุบัน, Temp HP, death saves, condition, ช่องเวทและทรัพยากรที่ใช้ไป, กระเป๋า, เงิน, โน้ต, รูป, รายการเวท, การโจมตี และ Custom Action
           {plan.changes.some(change => change.key === 'classLevel') && ' · เปลี่ยนเลเวลแล้วให้ตรวจ Initiative, Spell attack/DC, การโจมตี, ทรัพยากรคลาส และ Hit Dice เอง'}</p>
       </>}

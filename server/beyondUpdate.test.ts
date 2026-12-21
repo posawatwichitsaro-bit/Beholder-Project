@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { bonusForCheck } from '../shared/characterStats.ts'
-import { applyBeyondChanges, beyondLink, planBeyondUpdate, readClasses } from '../shared/beyondUpdate.ts'
-import type { BeyondKey } from '../shared/beyondUpdate.ts'
+import { applyBeyondChanges, beyondLink, beyondValue, chooseBeyond, planBeyondUpdate, readClasses } from '../shared/beyondUpdate.ts'
+import type { BeyondChoice, BeyondKey } from '../shared/beyondUpdate.ts'
 import { extractBeyondFields, parseBeyondFields, readBeyondFields } from '../shared/dndBeyond.ts'
 import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Sheet, Snapshot } from '../shared/model.ts'
@@ -16,6 +16,7 @@ import { syntheticPdf } from '../tests/syntheticPdf.ts'
 import { createApp } from './app.ts'
 import { Invalid } from './rules.ts'
 import { migrate } from './store.ts'
+import { levelUp } from '../src/features/sheets/levelUp.ts'
 import { applyCommand, parseSheet, snapshot } from './commands.ts'
 
 /** A made-up character, in the field names a D&D Beyond export uses. */
@@ -34,8 +35,11 @@ const sheet = (extra: Partial<Sheet> = {}): Sheet => ({
   resources: [{ name: 'Channel Divinity', max: 2, used: 1, short: 'one' }], hitDiceSpent: { d8: 2 }, xp: 7000,
   inventory: [{ id: 'rope', name: 'Rope', description: '' }], attacks: [{ name: 'Mace', bonus: 5, damage: '1d6+2' }], spells: 'my notes', ...extra
 })
+/** Boxes set by hand on the sheet as it is now, warnings read. */
+const chosen = (value: Sheet, boxes: Partial<Record<BeyondKey, boolean>>): Partial<Record<BeyondKey, BeyondChoice>> => Object.fromEntries(Object.entries(boxes)
+  .map(([key, checked]) => [key, { checked: checked === true, on: beyondValue(value, key as BeyondKey), warned: true }]))
 const rowsOf = (value: Sheet, fields = page(), choices: Partial<Record<BeyondKey, boolean>> = {}) => {
-  const plan = planBeyondUpdate(value, readBeyondFields([fields]), choices)
+  const plan = planBeyondUpdate(value, readBeyondFields([fields]), chosen(value, choices))
   return { plan, row: (key: BeyondKey) => plan.rows.find(row => row.key === key), after: applyBeyondChanges(value, plan.changes) }
 }
 
@@ -60,7 +64,7 @@ function table(extra: Partial<Actor> = {}, fighting = false) {
   return { dm, mira, bram, run, hero: () => room.actors[0], room: () => room }
 }
 const update = (actor: Actor, fields = page(), choices: Partial<Record<BeyondKey, boolean>> = {}) => {
-  const plan = planBeyondUpdate(actor, readBeyondFields([fields]), choices)
+  const plan = planBeyondUpdate(actor, readBeyondFields([fields]), chosen(actor, choices))
   return { type: 'beyondUpdate', changes: plan.changes, ...(plan.lowers ? { lowers: true } : {}) }
 }
 
@@ -180,19 +184,21 @@ test('automatic calculations: the class line feeds them, and what they decide is
   assert.equal(after.maxHp, 47)
   assert.match(row('maxHp')!.note!, /คำนวณ/)
   assert.deepEqual([row('ac')?.checked, after.ac], [false, 14], 'the PDF total has armor in it: only taken when asked for')
-  assert.deepEqual(plan.recalculated, [{ label: 'Spell attack', from: 6, to: 7 }, { label: 'Spell DC', from: 14, to: 15 }])
+  assert.deepEqual(plan.recalculated.slice(0, 2), [{ label: 'Spell attack', from: 6, to: 7 }, { label: 'Spell DC', from: 14, to: 15 }])
   assert.equal(rowsOf(auto, page(), { ac: true }).after.ac, 18)
   assert.equal(parseSheet(after, 'pc').maxHp, 47, 'saving the sheet again works out the same numbers')
-  // Max HP left unticked still moves with the class line, and the preview says so.
-  assert.equal(rowsOf(auto, page({ MaxHP: '47' }), { maxHp: false }).row('maxHp')?.result, 45)
+  // Max HP left unticked stays, whatever the class line says, and so it does on the next save.
+  const held = rowsOf(auto, page({ MaxHP: '47' }), { maxHp: false })
+  assert.deepEqual([held.row('maxHp')?.result, held.after.classLevel, held.after.maxHp, parseSheet(held.after, 'pc').maxHp], [undefined, 'Cleric 6', 38, 38])
+  assert.match(held.row('maxHp')!.note!, /คงที่ 38/)
   // Proficiency follows the level: shown, never set by itself.
   const higher = rowsOf(auto, page({ 'CLASS  LEVEL': 'Cleric 9', ProfBonus: '+4' }), { proficiency: true })
   assert.deepEqual([higher.row('proficiency')?.locked, higher.row('proficiency')?.checked, higher.row('proficiency')?.result, higher.after.proficiency], [true, false, 4, 4])
   // The PDF agrees with the sheet now, but the new level would move Max HP off it: a row is there to hold it.
   assert.equal(rowsOf(auto, page({ MaxHP: '38' })).after.maxHp, 38)
-  // Levels taken away would cut HP left through the calculator: not ticked either.
+  // Levels taken away do not cut HP left through the calculator.
   const less = rowsOf({ ...auto, hp: 38 }, page({ 'CLASS  LEVEL': 'Cleric 3', MaxHP: '24' }))
-  assert.deepEqual([less.row('classLevel')?.checked, less.row('maxHp')?.checked, less.after.hp], [false, false, 38])
+  assert.deepEqual([less.row('classLevel')?.checked, less.row('maxHp')?.checked, less.after.hp], [true, false, 38])
   // Multiclass: the first class keeps its full first Hit Die.
   const fighter = parseSheet(sheet({ classLevel: 'Fighter 3', calculations: { hp: { classes: [{ die: 10, levels: 3 }], bonus: 0 } } }), 'pc')
   assert.deepEqual(rowsOf(fighter, page({ 'CLASS  LEVEL': 'Wizard 2 / Fighter 3' })).after.calculations!.hp!.classes, [{ die: 10, levels: 3 }, { die: 6, levels: 2 }])
@@ -270,6 +276,91 @@ test('sending an update twice changes nothing more, and one undo restores the wh
     run(mira, { type: 'redo' })
     assert.deepEqual(hero(), once)
   }
+})
+
+test('spent slots stay spent when a maximum is lowered and raised again, until a rest or a hand edit', () => {
+  const cap = (max: number) => page({ spellSlotHeader1: max + ' Slots' })
+  const lowered = () => {
+    const seats = table({ slots: 'L1 0/4, L2 2/2' })
+    seats.run(seats.mira, update(seats.hero(), cap(2), { 'slot:1': true }))
+    assert.equal(seats.hero().slots, 'L1 0/2, L2 3/3')
+    return seats
+  }
+  const { mira, run, hero } = lowered()
+  const body = update(hero(), cap(3), { 'slot:1': true })
+  run(mira, body)
+  run(mira, body)
+  assert.equal(hero().slots, 'L1 0/3, L2 3/3', 'sent twice, counted once')
+  // Spending another level, and an unrelated sheet save, do not forget it.
+  run(mira, { type: 'slots', slots: 'L1 0/3, L2 2/3' })
+  run(mira, { type: 'sheet', sheet: { ...hero(), speed: 35 } })
+  run(mira, update(hero(), cap(4)))
+  assert.equal(hero().slots, 'L1 0/4, L2 2/3')
+  assert.equal(hero().slotsOver, undefined)
+  assert.equal(rowsOf(sheet({ slots: 'L1 0/3, L2 2/2' })).after.slots, 'L1 1/4, L2 3/3', 'a level-up gives its new slot')
+
+  const rested = lowered()
+  rested.run(rested.mira, { type: 'rest', kind: 'long', actorIds: ['hero'] })
+  const refilled = lowered()
+  refilled.run(refilled.mira, { type: 'slots', slots: 'L1 2/2, L2 3/3' })
+  const typed = lowered()
+  typed.run(typed.mira, { type: 'sheet', sheet: { ...typed.hero(), slots: 'L1 2/2, L2 3/3' } })
+  for (const seats of [rested, refilled, typed]) {
+    seats.run(seats.mira, update(seats.hero(), cap(4)))
+    assert.equal(seats.hero().slots, 'L1 4/4, L2 3/3')
+  }
+  // The table's own level-up counts them too.
+  const again = lowered()
+  const base = parseSheet({ ...again.hero(), calculations: { hp: { classes: [{ die: 8, levels: 6 }], bonus: 0 } } }, 'pc')
+  again.run(again.mira, { type: 'sheet', sheet: levelUp(base, 'Cleric', { mode: 'fixed' }).sheet })
+  assert.match(again.hero().slots, /^L1 0\/4/)
+})
+
+test('an unticked Max HP holds HP on a calculated sheet, whatever else is ticked', () => {
+  const calculations: Sheet['calculations'] = { hp: { classes: [{ die: 8, levels: 5 }], bonus: 0 } }
+  const { mira, run, hero } = table({ calculations, hp: 38 })
+  const fields = page({ CON: '8', MaxHP: '30', 'CLASS  LEVEL': 'Cleric 4' })
+  const { plan, row } = rowsOf(hero(), fields)
+  assert.deepEqual([row('ability:CON')?.checked, row('ability:CON')?.warning, row('maxHp')?.checked, plan.hp, plan.lowers], [true, undefined, false, undefined, false])
+  run(mira, update(hero(), fields))
+  assert.deepEqual([hero().hp, hero().maxHp, hero().abilities.CON, hero().classLevel], [38, 38, 8, 'Cleric 4'])
+  assert.equal(parseSheet(hero(), 'pc').maxHp, 38)
+  // Without a Max HP in the PDF it is held as well.
+  const { MaxHP: _gone, ...missing } = fields
+  assert.equal(rowsOf(hero(), missing).after.maxHp, 38)
+})
+
+test('numbers that follow a ticked field by the sheet’s own rules are named in the preview', () => {
+  const auto = parseSheet(sheet({ calculations: { armor: { base: 11, dex: 'full', shield: false, bonus: 0 } } }), 'pc')
+  const { plan, row } = rowsOf(auto, page({ DEX: '14', AC: '18' }))
+  assert.deepEqual([row('ac')?.checked, row('ac')?.result], [false, 13])
+  const { AC: _gone, ...missing } = page({ DEX: '14' })
+  const quiet = rowsOf(auto, missing).plan.recalculated.map(entry => entry.label)
+  for (const label of ['AC', 'DEX save', 'Acrobatics']) assert.ok(quiet.includes(label), label)
+  assert.ok(!plan.recalculated.some(entry => entry.label === 'AC'), 'a field with its own row says it there')
+})
+
+test('a field someone changes while the preview is open is unticked and says so; the others keep their ticks', () => {
+  const opened = sheet()
+  const read = readBeyondFields([page()])
+  const first = planBeyondUpdate(opened, read, {}, opened)
+  const speed = first.rows.find(row => row.key === 'speed')!
+  const now = { ...opened, speed: 35, hp: 11 }
+  for (const choices of [{}, { speed: chooseBeyond(speed, true) }]) {
+    const plan = planBeyondUpdate(now, read, choices, opened)
+    const row = plan.rows.find(item => item.key === 'speed')!
+    assert.deepEqual([row.checked, row.from, row.to, row.edited], [false, 35, 25, 30])
+    assert.deepEqual(plan.rows.filter(item => item.key !== 'speed'), first.rows.filter(item => item.key !== 'speed'))
+    // Ticked again on the new value, it goes through.
+    const again = planBeyondUpdate(now, read, { speed: chooseBeyond(row, true) }, opened)
+    assert.deepEqual(again.changes.find(change => change.key === 'speed'), { key: 'speed', from: 35, to: 25 })
+    assert.equal(again.rows.find(item => item.key === 'speed')!.edited, undefined)
+  }
+  // A tick made before its warning appeared does not cut HP healed since.
+  const low = readBeyondFields([page({ MaxHP: '30' })])
+  const maxHp = planBeyondUpdate(opened, low, {}, opened).rows.find(row => row.key === 'maxHp')!
+  const healed = planBeyondUpdate({ ...opened, hp: 38 }, low, { maxHp: chooseBeyond(maxHp, true) }, opened)
+  assert.deepEqual([healed.rows.find(row => row.key === 'maxHp')!.checked, healed.lowers], [false, false])
 })
 
 test('over HTTP: an update read against an older room lands on the latest one, and a resend answers from its receipt', { timeout: 30000 }, async t => {
