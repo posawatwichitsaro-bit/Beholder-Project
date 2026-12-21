@@ -287,7 +287,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
    * on, and every check (scene, owner, locked layer, still there, feet moved) runs on the latest room, so someone
    * else's roll or move meanwhile is no reason to refuse it. The same piece moved by two people: the last drop wins.
    */
-  const revisionFree = (command: Command) => command.type === 'stepCharacter' || command.type === 'chat' || isDrop(command)
+  const revisionFree = (command: Command) => command.type === 'stepCharacter' || command.type === 'chat' || command.type === 'beyondUpdate' || isDrop(command)
   const isDrop = (command: Command) => command.type === 'moveObject' || (command.type === 'moveTokens' && command.tokens !== undefined)
   // Which of these drops of yours the server has made, and in which revision. A screen asks when its snapshots may have
   // skipped past one (another tab of the same member made many more). Only the asking member's receipts are read.

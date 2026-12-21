@@ -85,6 +85,8 @@ export type Sheet = {
   savedRolls?: { name: string; formula: string }[]
   /** Coin purse (0.15, shared/shop.ts): its owner and the DM may change it by hand. */
   coins?: Coins
+  /** The player's own D&D Beyond character page (shared/beyondUpdate.ts beyondLink): a link to open, never fetched. */
+  beyondUrl?: string
 }
 /** One spell on a sheet, by catalog id (public/data/srd-spells.json). */
 export type KnownSpell = { id: string; prepared?: boolean; always?: boolean }

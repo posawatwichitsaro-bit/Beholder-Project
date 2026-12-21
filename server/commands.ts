@@ -41,6 +41,8 @@ import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
 import { musicCommand } from './commands/music.ts'
+import { beyondCommand } from './commands/beyond.ts'
+import { beyondLink } from '../shared/beyondUpdate.ts'
 import { actionCommand, weaponActionId } from './commands/actions.ts'
 import { dodgeCondition, helpCondition } from '../shared/combatActions.ts'
 
@@ -330,6 +332,9 @@ export function parseSheet(value: unknown, kind: Sheet['kind'], includeInventory
     sheet.hitDiceSpent = Object.fromEntries(restDice.flatMap(key => spent[key] === undefined ? [] : [[key, number(spent[key], 0, 20)]]))
   }
   if (kind === 'pc') {
+    // Kept with a sheet saved to or taken from the library; a bad one is dropped, not a reason to refuse the sheet.
+    const beyondUrl = beyondLink(input.beyondUrl)
+    if (beyondUrl) sheet.beyondUrl = beyondUrl
     if (input.calculations !== undefined) sheet.calculations = parseCalculations(input.calculations)
     sheet = calculatedSheet(sheet)
   }
@@ -521,6 +526,7 @@ function pasteBoardSelection(target: Scene, room: Room, member: Member, command:
       return { object }
     }
     const actor = structuredClone(piece.actor)
+    delete actor.beyondUrl
     actor.id = actorIds.get(actor.id)!
     actor.ownerId = ''
     actor.temp = true
@@ -840,7 +846,7 @@ function makeContext(room: Room, member: Member, command: Command, clipboard: Bo
 }
 export type CommandContext = ReturnType<typeof makeContext>
 
-const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand, actionCommand]
+const areas = [visionCommand, shopCommand, spellCommand, encounterCommand, worldCommand, musicCommand, actionCommand, beyondCommand]
 
 function runCommand(room: Room, member: Member, command: Command, clipboard: BoardPiece[] = []) {
   // 0.31: useAction's options (roll mode, cover, Inspiration…) read like the old sheet roll fields.
@@ -979,6 +985,8 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
           life: existing.life, successes: existing.successes, failures: existing.failures
         })
         if (member.role !== 'dm') sheet.vision = existing.vision
+        // The D&D Beyond link has its own command and permission.
+        delete sheet.beyondUrl
         Object.assign(existing, sheet)
         if (!sheet.calculations) delete existing.calculations
       } else room.actors.push({ id: id(), ownerId: member.id, ...sheet })
