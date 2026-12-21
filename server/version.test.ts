@@ -9,5 +9,6 @@ test('the shown release matches package.json', () => {
   assert.equal(releaseName('0.32.1'), '0.32.1')
   assert.equal(releaseName('0.32.2'), '0.32.2')
   assert.equal(releaseName('0.32.3'), '0.32.3')
+  assert.equal(releaseName('0.32.4'), '0.32.4')
   assert.equal(appVersion, releaseName(pkg.version))
 })

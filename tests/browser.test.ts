@@ -1079,7 +1079,7 @@ test('0.07: phone and tablet seats (touch): no sideways scroll, panels open, and
   }
 })
 
-test('0.08: the board draws with Pixi, tokens glide to a new square, and an attack plays on the board', { timeout: 60000 }, async t => {
+test('0.08: the board draws with Pixi, a moved token stands on its new square, and an attack plays on the board', { timeout: 60000 }, async t => {
   const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
   t.after(() => browser.close())
   const page = await seat(browser, { viewport: { width: 1280, height: 800 } })
@@ -1108,7 +1108,7 @@ test('0.08: the board draws with Pixi, tokens glide to a new square, and an atta
   assert.equal(board.running, true)
   assert.ok(board.layers > 0)
 
-  // Moving a token: it glides (between squares mid-way), then rests on the new square.
+  // Moving a token: it stands on the new square (the instant-move tests below watch every frame).
   const state = await (await page.request.get(path)).json() as Snapshot
   const bandit = state.scenes[0].tokens[0]
   const tokenX = () => page.evaluate(id => {
@@ -1122,7 +1122,7 @@ test('0.08: the board draws with Pixi, tokens glide to a new square, and an atta
     return (b.tokenCenter(id as string)?.x ?? 0) > (start as number) + 48 * 5 - .5
   }, [bandit.id, before] as const)
   const after = await tokenX()
-  assert.equal(Math.round(after), Math.round(before + 48 * 5), 'glide from ' + before + ' ended at ' + after)
+  assert.equal(Math.round(after), Math.round(before + 48 * 5), 'moved from ' + before + ' ended at ' + after)
 
   // An attack plays an effect inside the board (no DOM overlay any more).
   const wolf = state.scenes[0].tokens[1]
@@ -4327,4 +4327,376 @@ test('0.32.2: at 1024 px and on small phones the DM Action Bar, the queue and th
     if (wrong.length) failures.push(width + 'x' + height + ': ' + wrong.join(', ') + ' ' + JSON.stringify(seen))
   }
   assert.deepEqual(failures, [])
+})
+
+/** Put a page on a slow link: every room request and socket push takes `ms.rtt` there and back. Call before opening the room. */
+async function slowLink(page: Page, ms: { rtt: number }) {
+  const half = () => new Promise(resolve => setTimeout(resolve, ms.rtt / 2))
+  await page.route(url => url.pathname.startsWith('/api/rooms/'), async route => {
+    await half()
+    const response = await route.fetch().catch(() => undefined)
+    await half()
+    await (response ? route.fulfill({ response }) : route.abort()).catch(() => {})
+  })
+  await page.routeWebSocket(/\/socket$/, socket => {
+    const server = socket.connectToServer()
+    server.onMessage(message => { void half().then(() => socket.send(message)) })
+  })
+}
+
+/** Every square a token or object is drawn on from now, frame by frame (repeats dropped): "3,4" is a whole square, "3.41,4" is between two. */
+async function watchToken(page: Page, tokenId: string) {
+  const key = 'track-' + randomUUID()
+  await page.evaluate(([key, id]) => {
+    const seen: string[] = []
+    Object.assign(window, { [key]: seen })
+    const tick = () => {
+      const board = (window as unknown as { beholderBoard?: { tokenCenter: (id: string) => { x: number; y: number } | undefined
+        objects: Map<string, { view: { position: { x: number; y: number } } }> } }).beholderBoard
+      const token = board?.tokenCenter(id)
+      const at = token ? { x: token.x - 24, y: token.y - 24 } : board?.objects.get(id)?.view.position
+      if (at) {
+        const square = [at.x, at.y].map(value => Math.round(value / 48 * 100) / 100).join(',')
+        if (seen.at(-1) !== square) seen.push(square)
+      }
+      requestAnimationFrame(tick)
+    }
+    tick()
+  }, [key, tokenId])
+  return {
+    seen: () => page.evaluate(key => (window as unknown as Record<string, string[]>)[key], key),
+    /** Forget what was drawn before now; the square it is on now starts the list again. */
+    restart: () => page.evaluate(key => { const seen = (window as unknown as Record<string, string[]>)[key]; seen.splice(0, seen.length - 1) }, key),
+    until: (square: string, timeout = 15000) => page.waitForFunction(([key, square]) =>
+      (window as unknown as Record<string, string[]>)[key].at(-1) === square, [key, square] as const, { timeout })
+  }
+}
+
+/** A DM, Mira with Hero (3,4) and Pet (3,5), and Bram with Scout (3,8): no walls, no fight. */
+async function moveTable(browser: Browser, name: string) {
+  const [dm, mira, bram] = [await seat(browser), await seat(browser), await seat(browser)]
+  for (const page of [dm, mira, bram]) await page.setViewportSize({ width: 1280, height: 800 })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name, member: 'DM' } })).json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await (await dm.request.get(path)).json()) as Snapshot
+  const command = async (page: Page, body: Record<string, unknown>) => {
+    const response = await page.request.post(path + '/commands', { data: { ...body, commandId: randomUUID(), revision: (await state()).revision } })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  for (const [page, member] of [[mira, 'Mira'], [bram, 'Bram']] as const) {
+    assert.equal((await page.request.post(base + '/api/join', { data: { invite: room.invite, name: member, role: 'player' } })).status(), 200)
+  }
+  await command(dm, { type: 'scene', name: 'Field', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await command(dm, { type: 'activate', sceneId })
+  for (const [name, y, role] of [['Hero', 4, 'character'], ['Pet', 5, 'companion']] as const) {
+    await command(mira, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name, hp: 10, maxHp: 10 } })
+    await command(mira, { type: 'place', sceneId, actorId: (await state()).actors.find(actor => actor.name === name)!.id, role, x: 3, y })
+  }
+  await command(bram, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Scout', hp: 10, maxHp: 10 } })
+  await command(bram, { type: 'place', sceneId, actorId: (await state()).actors.find(actor => actor.name === 'Scout')!.id, role: 'character', x: 3, y: 8 })
+  const [hero, pet, scout] = (await state()).scenes[0].tokens
+  const url = base + '/room/' + room.id
+  const open = async (page: Page) => { await page.goto(url); await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor() }
+  const at = async (tokenId: string) => { const token = (await state()).scenes[0].tokens.find(item => item.id === tokenId)!; return token.x + ',' + token.y }
+  /** Pick the token first, so the sheet that opens with it has settled before the drag. */
+  const pick = async (page: Page, x: number, y: number) => {
+    const spot = await squareAt(page, x, y)
+    await page.mouse.click(spot.x, spot.y)
+    await page.locator('.action-wheel, .selection-bar').first().waitFor()
+    await page.waitForTimeout(300)
+  }
+  const grab = async (page: Page, x: number, y: number) => { const spot = await squareAt(page, x, y); await page.mouse.move(spot.x, spot.y); await page.mouse.down() }
+  const carry = async (page: Page, x: number, y: number) => { const spot = await squareAt(page, x, y); await page.mouse.move(spot.x, spot.y, { steps: 5 }) }
+  return { dm, mira, bram, command, state, sceneId, hero, pet, scout, open, at, pick, grab, carry }
+}
+
+for (const rtt of [100, 300, 1000]) test('instant moves: a dropped token stays put and jumps once for everyone else, on a ' + rtt + ' ms link', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Instant ' + rtt)
+  const { mira, bram, hero } = table
+  for (const page of [mira, bram]) { await slowLink(page, { rtt }); await table.open(page) }
+  await table.pick(mira, 3, 4)
+  const mine = await watchToken(mira, hero.id)
+  const theirs = await watchToken(bram, hero.id)
+  await table.grab(mira, 3, 4)
+  await table.carry(mira, 6, 6)
+  await mine.until('6,6')
+  await mine.restart()
+  const released = Date.now()
+  await mira.mouse.up()
+  await theirs.until('6,6')
+  t.diagnostic('other player saw it after ' + (Date.now() - released) + ' ms')
+  await mira.waitForTimeout(rtt * 2 + 500)
+  t.diagnostic('mover after release: ' + JSON.stringify(await mine.seen()) + ' · viewer: ' + JSON.stringify(await theirs.seen()))
+  assert.deepEqual(await mine.seen(), ['6,6'], 'the mover never sees it anywhere but where it was dropped')
+  assert.deepEqual(await theirs.seen(), ['3,4', '6,6'], 'the other player sees no square in between')
+  assert.equal(await table.at(hero.id), '6,6')
+})
+
+test('instant moves: quick drags of the same token end at the last drop', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Quick drags')
+  const { mira, bram, hero } = table
+  await slowLink(mira, { rtt: 600 })
+  for (const page of [mira, bram]) await table.open(page)
+  await table.pick(mira, 3, 4)
+  const mine = await watchToken(mira, hero.id)
+  const theirs = await watchToken(bram, hero.id)
+  let from = [3, 4]
+  for (const to of [[5, 4], [5, 7], [8, 6]]) {
+    await table.grab(mira, from[0], from[1])
+    await table.carry(mira, to[0], to[1])
+    await mira.mouse.up()
+    from = to
+  }
+  await mine.until('8,6')
+  await mine.restart()
+  await theirs.until('8,6')
+  await mira.waitForTimeout(1500)
+  assert.deepEqual(await mine.seen(), ['8,6'], 'replies to the earlier drops do not move it')
+  assert.deepEqual(await theirs.seen(), ['3,4', '5,4', '5,7', '8,6'])
+  assert.equal(await table.at(hero.id), '8,6')
+})
+
+test('instant moves: a refused drop goes straight back with the message, and an update in mid-drag leaves the token under the pointer', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Refused')
+  const { dm, mira, hero, sceneId } = table
+  const link = { rtt: 0 }
+  await slowLink(mira, link)
+  await table.open(mira)
+  await table.pick(mira, 3, 4)
+  const mine = await watchToken(mira, hero.id)
+
+  // The DM moves the same token while Mira holds it: it stays in her hand, and her drop wins.
+  await table.grab(mira, 3, 4)
+  await table.carry(mira, 6, 6)
+  await mine.until('6,6')
+  await mine.restart()
+  await table.command(dm, { type: 'move', sceneId, tokenId: hero.id, x: 1, y: 1 })
+  await mira.waitForTimeout(700)
+  assert.deepEqual(await mine.seen(), ['6,6'], 'an update in mid-drag does not move it')
+  await mira.mouse.up()
+  await mira.waitForTimeout(700)
+  assert.deepEqual(await mine.seen(), ['6,6'])
+  assert.equal(await table.at(hero.id), '6,6', 'it is really where it was dropped')
+
+  // The DM locks the layer and Mira's screen has not heard yet: the server refuses her drop.
+  link.rtt = 1600
+  await table.command(dm, { type: 'layers', sceneId, locked: ['board'] })
+  await table.grab(mira, 6, 6)
+  await table.carry(mira, 8, 3)
+  await mine.until('8,3')
+  await mine.restart()
+  const refused = mira.waitForResponse(response => response.url().endsWith('/commands'))
+  await mira.mouse.up()
+  assert.equal((await refused).status(), 400)
+  await mira.getByText('ชั้นนี้ล็อกอยู่').first().waitFor()
+  await mine.until('6,6', 700)
+  assert.deepEqual(await mine.seen(), ['8,3', '6,6'], 'back in one step, not over the squares between')
+  assert.equal(await table.at(hero.id), '6,6')
+})
+
+test('instant moves: group drags, DM moves, arrow keys and undo jump without squares in between', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Other moves')
+  const { dm, mira, bram, hero, pet } = table
+  await slowLink(dm, { rtt: 300 })
+  for (const page of [dm, mira, bram]) await table.open(page)
+  const tracks = [await watchToken(dm, hero.id), await watchToken(dm, pet.id), await watchToken(bram, hero.id), await watchToken(bram, pet.id)]
+  const settle = async (heroAt: string, petAt: string) => {
+    for (const [index, track] of tracks.entries()) await track.until(index % 2 ? petAt : heroAt)
+    await dm.waitForTimeout(800)
+  }
+  // The DM draws a selection box around both and drags them together.
+  await dm.keyboard.down('Shift')
+  await table.grab(dm, 1, 3)
+  await table.carry(dm, 5, 6)
+  await dm.mouse.up()
+  await dm.keyboard.up('Shift')
+  await dm.getByText('เลือก 2 Token', { exact: true }).waitFor()
+  await table.grab(dm, 3, 4)
+  await table.carry(dm, 7, 5)
+  await tracks[0].until('7,5')
+  await tracks[0].restart()
+  await tracks[1].restart()
+  await dm.mouse.up()
+  await settle('7,5', '7,6')
+  assert.deepEqual(await Promise.all(tracks.map(track => track.seen())), [['7,5'], ['7,6'], ['3,4', '7,5'], ['3,5', '7,6']])
+  // Undo puts both back in one step.
+  for (const track of tracks) await track.restart()
+  await dm.locator(boardCanvas).focus()
+  await dm.keyboard.press('Control+z')
+  await settle('3,4', '3,5')
+  assert.deepEqual(await Promise.all(tracks.map(track => track.seen())), [['7,5', '3,4'], ['7,6', '3,5'], ['7,5', '3,4'], ['7,6', '3,5']])
+  // Arrow keys: one square, nothing in between.
+  const mine = await watchToken(mira, hero.id)
+  await mira.locator(boardCanvas).focus()
+  await mira.keyboard.press('ArrowRight')
+  await mine.until('4,4')
+  await tracks[2].until('4,4')
+  assert.deepEqual([await mine.seen(), (await tracks[2].seen()).slice(-2)], [['3,4', '4,4'], ['3,4', '4,4']])
+})
+
+for (const rtt of [300, 1000]) test('instant moves: two players drop different tokens at once, with a chat line and a roll in between, on a ' + rtt + ' ms link', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Together ' + rtt)
+  const { dm, mira, bram, hero, scout } = table
+  for (const page of [mira, bram]) { await slowLink(page, { rtt }); await table.open(page) }
+  await Promise.all([table.pick(mira, 3, 4), table.pick(bram, 3, 8)])
+  const [heroMira, scoutMira] = [await watchToken(mira, hero.id), await watchToken(mira, scout.id)]
+  const [heroBram, scoutBram] = [await watchToken(bram, hero.id), await watchToken(bram, scout.id)]
+  await Promise.all([table.grab(mira, 3, 4), table.grab(bram, 3, 8)])
+  await Promise.all([table.carry(mira, 6, 6), table.carry(bram, 7, 9)])
+  await Promise.all([heroMira.until('6,6'), scoutBram.until('7,9')])
+  await Promise.all([heroMira.restart(), scoutBram.restart()])
+  // Both let go at once, while a roll and a chat line neither screen has heard of go in.
+  const answers = [mira, bram].map(page => page.waitForResponse(response => response.url().endsWith('/commands')))
+  await table.command(dm, { type: 'roll', formula: '1d20' })
+  await Promise.all([mira.mouse.up(), bram.mouse.up(), table.command(dm, { type: 'chat', text: 'go' })])
+  for (const answer of answers) assert.equal((await answer).status(), 200, 'an unrelated change is no reason to refuse a move')
+  await Promise.all([heroBram.until('6,6'), scoutMira.until('7,9')])
+  await mira.waitForTimeout(rtt * 2 + 300)
+  assert.deepEqual([await heroMira.seen(), await scoutBram.seen()], [['6,6'], ['7,9']], 'each stays where its player dropped it')
+  assert.deepEqual([await heroBram.seen(), await scoutMira.seen()], [['3,4', '6,6'], ['3,8', '7,9']], 'and jumps once for the other')
+  assert.deepEqual([await table.at(hero.id), await table.at(scout.id)], ['6,6', '7,9'])
+})
+
+test('instant moves: a dropped object stays put while the server answers, and goes back when refused', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Objects')
+  const { dm, mira, bram, sceneId } = table
+  // Anyone may drag an item set down at the table.
+  await table.command(mira, { type: 'placeItem', sceneId, x: 5, y: 3, item: { name: 'Rope', description: '' } })
+  const rope = (await table.state()).scenes[0].objects![0].id
+  const link = { rtt: 1000 }
+  await slowLink(mira, link)
+  for (const page of [mira, bram]) await table.open(page)
+  await table.pick(mira, 5, 3)
+  const mine = await watchToken(mira, rope)
+  const theirs = await watchToken(bram, rope)
+  await table.grab(mira, 5, 3)
+  await table.carry(mira, 8, 5)
+  await mine.until('8,5')
+  await mine.restart()
+  await table.command(dm, { type: 'roll', formula: '1d20' })
+  await mira.mouse.up()
+  await theirs.until('8,5')
+  await mira.waitForTimeout(link.rtt * 2 + 300)
+  assert.deepEqual([await mine.seen(), await theirs.seen()], [['8,5'], ['5,3', '8,5']])
+  // The DM locks the layer; Mira's screen has not heard.
+  link.rtt = 1600
+  await table.command(dm, { type: 'layers', sceneId, locked: ['board'] })
+  await table.grab(mira, 8, 5)
+  await table.carry(mira, 4, 6)
+  await mine.until('4,6')
+  await mine.restart()
+  await mira.mouse.up()
+  await mira.getByText('ชั้นนี้ล็อกอยู่').first().waitFor()
+  await mine.until('8,5', 700)
+  assert.deepEqual(await mine.seen(), ['4,6', '8,5'])
+})
+
+for (const kind of ['token', 'object'] as const) test('instant moves: while the reply to a drop is slow, the mover still sees the DM move the same ' + kind + ', also back to its first square', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Slow reply ' + kind)
+  const { dm, mira, bram, hero, sceneId } = table
+  await table.command(mira, { type: 'placeItem', sceneId, x: 3, y: 2, item: { name: 'Rope', description: '' } })
+  const id = kind === 'token' ? hero.id : (await table.state()).scenes[0].objects![0].id
+  const y = kind === 'token' ? 4 : 2
+  for (const page of [mira, bram]) await table.open(page)
+  await table.pick(mira, 3, y)
+  const mine = await watchToken(mira, id)
+  const theirs = await watchToken(bram, id)
+  for (const [x2, y2] of [[7, 5], [3, y]]) {
+    // Only the HTTP reply to Mira's drop is held; the socket keeps going.
+    let release!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    await mira.route('**/api/rooms/*/commands', async route => {
+      const response = await route.fetch()
+      await hold
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await table.grab(mira, 3, y)
+    await table.carry(mira, 5, y)
+    await mine.until('5,' + y)
+    await Promise.all([mine.restart(), theirs.restart()])
+    await mira.mouse.up()
+    await theirs.until('5,' + y)
+    await table.command(dm, kind === 'token' ? { type: 'move', sceneId, tokenId: id, x: x2, y: y2 } : { type: 'moveObject', sceneId, objectId: id, x: x2, y: y2 })
+    await theirs.until(x2 + ',' + y2)
+    await mine.until(x2 + ',' + y2, 2000)
+    release()
+    await mira.waitForTimeout(500)
+    assert.deepEqual(await mine.seen(), ['5,' + y, x2 + ',' + y2], 'one jump, and the late reply changes nothing')
+    // Start the next round from the first square again.
+    if (x2 !== 3) {
+      await table.command(dm, kind === 'token' ? { type: 'move', sceneId, tokenId: id, x: 3, y } : { type: 'moveObject', sceneId, objectId: id, x: 3, y })
+      await mine.until('3,' + y)
+    }
+  }
+})
+
+for (const kind of ['token', 'object'] as const) test('instant moves: a tab that missed its own drop and 40 more from another tab of the same player shows the latest ' + kind + ' square once it reconnects', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Two tabs ' + kind)
+  const { mira, hero, sceneId } = table
+  await table.command(mira, { type: 'placeItem', sceneId, x: 3, y: 2, item: { name: 'Rope', description: '' } })
+  const id = kind === 'token' ? hero.id : (await table.state()).scenes[0].objects![0].id
+  const y = kind === 'token' ? 4 : 2
+  // Tab A: while `deaf`, no push, poll or reply reaches it. Closing the socket lets it reconnect by itself.
+  let deaf = false
+  let cut = () => {}
+  await mira.routeWebSocket(/\/socket$/, socket => {
+    const server = socket.connectToServer()
+    server.onMessage(message => { if (!deaf) socket.send(message) })
+    cut = () => { void server.close(); void socket.close() }
+  })
+  await mira.route(/\/api\/rooms\/[^/]+$/, route => deaf ? route.abort() : route.continue())
+  let release!: () => void
+  const hold = new Promise<void>(resolve => { release = resolve })
+  let taken!: (status: number) => void
+  const saved = new Promise<number>(resolve => { taken = resolve })
+  // Tab B: the same player, cookie and all.
+  const tabB = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await tabB.context().addCookies(await mira.context().cookies())
+  for (const page of [mira, tabB]) await table.open(page)
+  await table.pick(mira, 3, y)
+  await mira.route('**/api/rooms/*/commands', async route => {
+    const response = await route.fetch()
+    taken(response.status())
+    await hold
+    await route.fulfill({ response })
+  }, { times: 1 })
+  const mine = await watchToken(mira, id)
+  const other = await watchToken(tabB, id)
+  await table.grab(mira, 3, y)
+  await table.carry(mira, 5, y)
+  await mine.until('5,' + y)
+  await mine.restart()
+  deaf = true
+  await mira.mouse.up()
+  assert.equal(await saved, 200)
+  await other.until('5,' + y)
+  for (let count = 0; count < 40; count++) {
+    const x = count % 2 ? 7 : 8
+    await table.command(tabB, kind === 'token' ? { type: 'moveTokens', sceneId, tokens: [{ id, x, y }] } : { type: 'moveObject', sceneId, objectId: id, x, y })
+  }
+  await other.until('7,' + y)
+  assert.deepEqual(await mine.seen(), ['5,' + y])
+  deaf = false
+  cut()
+  await mine.until('7,' + y, 8000)
+  release()
+  await mira.waitForTimeout(500)
+  assert.deepEqual(await mine.seen(), ['5,' + y, '7,' + y], 'one jump, before the reply and not changed by it')
 })

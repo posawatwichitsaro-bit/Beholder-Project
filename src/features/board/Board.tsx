@@ -1,5 +1,7 @@
 import { Footprints } from 'lucide-react'
 import { currentPace, useDamageLanded } from '../../state/pacing.ts'
+import { useDrops, withDrops } from '../../state/drops.ts'
+import type { Dropped } from '../../state/drops.ts'
 import { TransformControls, TransformHandles } from './TransformHandles.tsx'
 import type { Shape } from './TransformHandles.tsx'
 import { hiddenLayer, isLocked, layerOf, layers } from '../../../shared/layers.ts'
@@ -10,7 +12,7 @@ import { OngoingDamage } from '../combat/OngoingDamage.tsx'
 import { GroupHp, TokenCard } from './TokenCard.tsx'
 import { conditionImage, onIconsLoaded } from './conditionArt.ts'
 import type { MarkLook } from './pixiBoard.ts'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
 import { Crosshair, Grid3x3, Maximize, Minus, MousePointer2, MoreHorizontal, Plus, Ruler } from 'lucide-react'
 import { controlsActor, damageKinds, sizes } from '../../../shared/model.ts'
@@ -53,7 +55,8 @@ import type { ObjectLook, PixiBoard, TokenLook } from './pixiBoard.ts'
 type Action = { label: string; run: () => void; disabled?: boolean; roll?: (mode: RollMode) => void; odds?: () => Odds | undefined }
 type Props = {
   room: Snapshot; scene: Scene; selected: string; targetId?: string; select: (id: string) => void
-  move: (tokenIds: string[], delta: Point) => void; place?: (position: Point) => void
+  /** Tokens let go on new squares: they stay there while the server confirms. */
+  move: (tokens: Dropped[]) => void; place?: (position: Point) => void
   copy: (tokenIds: string[], objectIds: string[]) => void
   paste: (position?: Point) => void
   placementLabel?: string
@@ -66,8 +69,8 @@ type Props = {
   areaLabel?: string
   /** A sheet or monster card dropped on a cell. */
   drop?: (payload: TokenDragPayload, cell: Point) => void
-  /** DM dragged an object to a new cell. */
-  moveObject?: (objectId: string, position: Point) => void
+  /** An object let go on a new cell, kept there like a token. */
+  moveObject?: (object: Dropped) => void
   /** Grid calibration: the next drag draws a box over map cells and reports it in map pixels. */
   calibrate?: (rect: { x: number; y: number; width: number; height: number }) => void
   /** DM: a ±HP field in the token bar (8 heals, -15 damages). */
@@ -86,6 +89,8 @@ type Props = {
   targeting?: { actorId: string; reach?: number; normal?: number; long?: number; picked: string[]; pick: (actorId: string) => void; label: (actorId: string) => string | undefined }
 }
 const objectColors = { container: '#6e5432', prop: '#4b5e58', structure: '#5c5a66', item: '#6a5470', shop: '#7a6a2a' }
+const carried = (pieces: { id: string; x: number; y: number }[], delta: Point): Dropped[] =>
+  pieces.map(({ id, x, y }) => ({ id, from: { x, y }, to: { x: x + delta.x, y: y + delta.y } }))
 type Mode = 'pan' | 'measure' | 'select' | 'move' | 'area' | 'object' | 'calibrate' | 'paint' | 'wall' | 'wallBox'
 type Gesture = {
   from: Point; camera: Point; mode: Mode; tokens: Token[]; delta?: Point
@@ -102,8 +107,11 @@ function sortByLayer<T extends { layer?: Layer }>(list: T[]) {
   return [...list].sort((a, b) => rank(a) - rank(b))
 }
 
-export function Board({ room, scene, selected, targetId, select, move, copy, paste, place, placementLabel, mainTokenId, actions, focus, areaKind, areaSize, areaLabel, preview, onArea, drop, moveObject, calibrate, gridOverride, quickHp, command, attackDrop, targeting }: Props) {
+export function Board({ room, scene: served, selected, targetId, select, move, copy, paste, place, placementLabel, mainTokenId, actions, focus, areaKind, areaSize, areaLabel, preview, onArea, drop, moveObject, calibrate, gridOverride, quickHp, command, attackDrop, targeting }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  // Everything on the board reads `scene`: the server's (`served`) with pieces just dropped kept where they were let go.
+  const drops = useDrops(state => state.drops)
+  const scene = useMemo(() => withDrops(served, drops, room.revision), [served, drops, room.revision])
   const [size, setSize] = useState({ x: 640, y: 480 })
   const [camera, setCamera] = useState({ x: 36, y: 36 })
   const [zoom, setZoom] = useState(1)
@@ -111,8 +119,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
   const [tool, setTool] = useState<'token' | 'measure'>('token')
   const [group, setGroup] = useState<string[]>([])
   const [objectGroup, setObjectGroup] = useState<string[]>([])
-  const [draft, setDraft] = useState<{ tokenIds: string[]; delta: Point }>()
-  const [objectDraft, setObjectDraft] = useState<{ id: string; delta: Point }>()
+  // Tokens in hand, on the squares they would drop on: absolute, so an update in mid-drag cannot pull them away.
+  const [draft, setDraft] = useState<Dropped[]>()
+  const [objectDraft, setObjectDraft] = useState<Dropped>()
   const [selectedObject, setSelectedObject] = useState<string>()
   // 0.22: the shape being dragged with the handles (drawn before it is sent).
   const [shapeDraft, setShapeDraft] = useState<{ id: string; feet?: { width: number; height: number }; anchor?: { dx: number; dy: number }; rotation?: number }>()
@@ -403,24 +412,24 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     // 0.21: draw by layer (background, board, DM); the background may sit above the tokens.
     const settings = scene.layers
     const objects: ObjectLook[] = sortByLayer(scene.objects ?? []).map(object => {
-      const shift = objectDraft?.id === object.id ? objectDraft.delta : { x: 0, y: 0 }
+      const at = objectDraft?.id === object.id ? objectDraft.to : object
       const picture = ready2(object.image ? images.current.get(object.image) : undefined)
       return {
-        id: object.id, x: object.x + shift.x, y: object.y + shift.y, width: object.width, height: object.height, name: object.name,
+        id: object.id, x: at.x, y: at.y, width: object.width, height: object.height, name: object.name,
         color: objectColors[object.kind], picture, contained: Boolean(object.image && sceneArtByImage(object.image)),
         faded: object.kind === 'structure' && object.hp <= 0, selected: selectedObject === object.id || objectGroup.includes(object.id),
         hp: object.kind === 'structure' && object.hp > 0 ? { hp: object.hp, maxHp: object.maxHp } : undefined,
         top: Boolean(settings?.backgroundAbove && layerOf(object) === 'background'),
         rotation: shapeDraft?.id === object.id && shapeDraft.rotation !== undefined ? shapeDraft.rotation : object.rotation, flip: object.flip,
         ...(shapeDraft?.id === object.id && shapeDraft.feet ? { width: shapeDraft.feet.width / 5, height: shapeDraft.feet.height / 5,
-          x: object.x + (shapeDraft.anchor?.dx ?? 0) / 5 + shift.x, y: object.y + (shapeDraft.anchor?.dy ?? 0) / 5 + shift.y } : {}),
+          x: at.x + (shapeDraft.anchor?.dx ?? 0) / 5, y: at.y + (shapeDraft.anchor?.dy ?? 0) / 5 } : {}),
         hiddenTag: dm && hiddenLayer(settings, layerOf(object))
       }
     })
     const tokens: TokenLook[] = sortByLayer(scene.tokens).map(token => {
       const index = scene.tokens.indexOf(token)
       const veiled = hiddenLayer(settings, layerOf(token))
-      const delta = draft?.tokenIds.includes(token.id) ? draft.delta : undefined
+      const at = draft?.find(item => item.id === token.id)?.to ?? token
       const actor = creature(token)
       const affected = Boolean(outline && areaContains(outline, { x: token.x + span(token) / 2, y: token.y + span(token) / 2 }))
       // AC changes show on the AC shield, not as another icon.
@@ -439,7 +448,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       const picked = Boolean(targeting?.picked.includes(token.actorId))
       const highlighted = picked || affected || targetId === token.actorId || group.includes(token.id) || selected === token.actorId
       return {
-        id: token.id, x: token.x + (delta?.x ?? 0), y: token.y + (delta?.y ?? 0), span: span(token),
+        id: token.id, x: at.x, y: at.y, span: span(token),
         name: actor?.name ?? '?', initials: actor ? tokenInitials(actor.name) : '?',
         portrait: ready2(actor?.portrait ? images.current.get(actor.portrait) : undefined),
         monsterArt: Boolean(actor?.portrait && isMonsterArt(actor.portrait)),
@@ -457,7 +466,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
       }
     })
     board.setObjects(objects)
-    board.setTokens(tokens, new Set(draft?.tokenIds ?? []))
+    board.setTokens(tokens)
     const inUse = new Set([map, ...tokens.map(item => item.portrait), ...objects.map(item => item.picture), ...tokens.flatMap(item => item.marks.map(mark => mark.image))].filter((item): item is HTMLImageElement => Boolean(item)))
     board.prune(inUse)
   }, [ready, scene, room.publicActors, selected, targetId, mainTokenId, draft, objectDraft, shapeDraft, damageTick, selectedObject, objectGroup, group, imageRevision, outline, map, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY, targeting?.picked.join(',')])
@@ -496,7 +505,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     if (!ready) return
     const vision = scene.vision
     const player = !dm && vision?.enabled && scene.view
-    const watched = dm && viewAs && vision?.enabled ? playerView(scene, room.actors, viewAs) : undefined
+    const watched = dm && viewAs && vision?.enabled ? playerView(served, room.actors, viewAs) : undefined
     const fog = player ? {
       visible: new Set(scene.view!.visible), dimmed: new Set(scene.view!.dimmed), darkvision: new Set(scene.view!.darkvision),
       explored: new Set(scene.view!.explored), opaque: true
@@ -512,7 +521,7 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         magic: [...(vision?.magicDarkness ?? []), ...(painting && visionTool === 'magic' ? painting : [])] } : undefined,
       drawing, cursor
     })
-  }, [ready, scene.vision, scene.view, scene.tokens, room.actors, viewAs, visionOpen, visionTool, painting, drawing, cursor, wallSel, wallDraft, wallBox, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
+  }, [ready, scene.vision, scene.view, served.tokens, room.actors, viewAs, visionOpen, visionTool, painting, drawing, cursor, wallSel, wallDraft, wallBox, detailZoom, gridSpec.cell, gridSpec.originX, gridSpec.originY])
 
   function pointer(event: { clientX: number; clientY: number; currentTarget: Element }) {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -726,10 +735,10 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     else if (action.mode === 'move') {
       const step = action.tokens.every(token => span(token) === .5) ? .5 : 1
       action.delta = { x: Math.round(dx / grid / step) * step, y: Math.round(dy / grid / step) * step }
-      setDraft({ tokenIds: action.tokens.map(token => token.id), delta: action.delta })
+      setDraft(carried(action.tokens, action.delta))
     } else if (action.mode === 'object' && action.object) {
       action.delta = { x: Math.round(dx / grid), y: Math.round(dy / grid) }
-      setObjectDraft({ id: action.object.id, delta: action.delta })
+      setObjectDraft(carried([action.object], action.delta)[0])
     } else if (action.moved) {
       setPanning(true)
       view({ x: action.camera.x + dx, y: action.camera.y + dy }, transform.current.zoom)
@@ -768,9 +777,9 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
         landing.x >= token.x && landing.x < token.x + span(token) && landing.y >= token.y && landing.y < token.y + span(token) &&
         (dm || !room.actors.some(actor => actor.id === token.actorId))) : undefined
       if (dragged && foe && attackDrop) attackDrop(dragged.actorId, foe.actorId)
-      else move(action.tokens.map(token => token.id), action.delta)
+      else move(carried(action.tokens, action.delta))
     } else if (action?.mode === 'object' && action.object && action.delta && (action.delta.x || action.delta.y)) {
-      moveObject?.(action.object.id, { x: action.object.x + action.delta.x, y: action.object.y + action.delta.y })
+      moveObject?.(carried([action.object], action.delta)[0])
     } else if (action?.mode === 'calibrate' && calibrate) {
       const rect = bounds(action.from, pointer(event))
       const view = transform.current
@@ -846,8 +855,14 @@ export function Board({ room, scene, selected, targetId, select, move, copy, pas
     return { used, speed: speedAllowance(sheet, scene.combat, encumbrance), reasons: speedReasons(sheet, encumbrance) }
   }
   const barBudget = budget(selectedToken)
-  const dragging = draft && draft.tokenIds.length === 1 ? scene.tokens.find(token => token.id === draft.tokenIds[0]) : undefined
-  const dragBudget = dragging && draft ? budget(dragging, moveCost(scene, room.actors.find(actor => actor.id === dragging.actorId), dragging, { x: dragging.x + draft.delta.x, y: dragging.y + draft.delta.y })) : undefined
+  /** Feet for the drag, plus the way to where it was picked up when the server has not counted that drop yet. */
+  function legs(token: Token, { from, to }: Dropped) {
+    const actor = room.actors.find(item => item.id === token.actorId)
+    return moveCost(scene, actor, token, from) + moveCost(scene, actor, from, to)
+  }
+  const held = draft?.length === 1 ? draft[0] : undefined
+  const dragging = held && served.tokens.find(token => token.id === held.id)
+  const dragBudget = dragging && held ? budget(dragging, legs(dragging, held)) : undefined
   // One-click conditions on the token bar (the DM, or the token's owner).
   const [conditionsOpen, setConditionsOpen] = useState(false)
   const [acOpen, setAcOpen] = useState(false)

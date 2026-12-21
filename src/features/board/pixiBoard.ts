@@ -116,8 +116,8 @@ export class PixiBoard {
   private objects = new Map<string, { view: Container; look: string }>()
   private grid: Grid = { cell: 48, originX: 0, originY: 0 }
   private view: View = { camera: { x: 0, y: 0 }, zoom: 1 }
-  /** Where tokens are drawn now and where they are heading (cell coordinates), for the move tween. */
-  private motion = new Map<string, { from: Point; to: Point; start: number }>()
+  /** Where each token stands (cell coordinates). A move is drawn there at once: there is no movement animation. */
+  private squares = new Map<string, Point>()
   private reduceMotion = false
   /** The zoom that line widths and text are built for; it follows the view only once a zoom settles. */
   private detail = 1
@@ -135,8 +135,8 @@ export class PixiBoard {
     this.screen.addChild(this.boxLayer)
     app.stage.addChild(this.world, this.screen)
     this.effects = new BoardEffects(this.effectLayer)
-    // Render on demand: Pixi normally draws every frame; here a frame is drawn only after a change,
-    // while a token glides or while an effect plays. An idle board then costs nothing (battery on phones).
+    // Render on demand: Pixi normally draws every frame; here a frame is drawn only after a change
+    // or while an effect plays. An idle board then costs nothing (battery on phones).
     app.ticker.remove(app.render, app)
     app.ticker.add(() => {
       const moving = this.step()
@@ -303,11 +303,10 @@ export class PixiBoard {
     return view
   }
 
-  setTokens(list: TokenLook[], dragging: Set<string>) {
+  setTokens(list: TokenLook[]) {
     this.dirty = true
     const keep = new Set(list.map(item => item.id))
-    for (const [id, entry] of this.tokens) if (!keep.has(id)) { entry.view.destroy({ children: true }); this.tokens.delete(id); this.motion.delete(id) }
-    const now = performance.now()
+    for (const [id, entry] of this.tokens) if (!keep.has(id)) { entry.view.destroy({ children: true }); this.tokens.delete(id); this.squares.delete(id) }
     list.forEach((item, index) => {
       const look = lookKey(item, this.detail)
       let entry = this.tokens.get(item.id)
@@ -318,30 +317,19 @@ export class PixiBoard {
         this.tokens.set(item.id, entry)
       }
       if (this.tokenLayer.children[index] !== entry.view) this.tokenLayer.addChildAt(entry.view, Math.min(index, this.tokenLayer.children.length))
-      // A token that moved (not one the user is dragging right now) glides to its new square.
-      const target = { x: item.x, y: item.y }
-      const motion = this.motion.get(item.id)
-      if (!motion || dragging.has(item.id) || this.reduceMotion) this.motion.set(item.id, { from: target, to: target, start: now })
-      else if (motion.to.x !== target.x || motion.to.y !== target.y) this.motion.set(item.id, { from: this.currentCell(motion, now), to: target, start: now })
+      this.squares.set(item.id, { x: item.x, y: item.y })
     })
     this.step()
   }
 
-  private currentCell(motion: { from: Point; to: Point; start: number }, now: number) {
-    const t = Math.min(1, (now - motion.start) / moveMs)
-    const eased = 1 - Math.pow(1 - t, 3)
-    return { x: motion.from.x + (motion.to.x - motion.from.x) * eased, y: motion.from.y + (motion.to.y - motion.from.y) * eased }
-  }
-
-  /** Every frame: tweened token positions. Nothing else changes per frame unless an effect is playing. */
+  /** Every frame: tokens on their squares, plus the jolt of a hit. True while something still shakes. */
   private step() {
     const now = performance.now()
     let moving = false
-    for (const [id, motion] of this.motion) {
+    for (const [id, square] of this.squares) {
       const entry = this.tokens.get(id)
       if (!entry) continue
-      if (now - motion.start < moveMs + 20 && (motion.from.x !== motion.to.x || motion.from.y !== motion.to.y)) moving = true
-      const at = this.cellToWorld(this.currentCell(motion, now))
+      const at = this.cellToWorld(square)
       const jolt = this.jolt(id, now)
       if (jolt) moving = true
       entry.view.position.set(at.x + (jolt?.x ?? 0), at.y + (jolt?.y ?? 0))
@@ -359,12 +347,12 @@ export class PixiBoard {
     return moving
   }
 
-  /** World position of a token's centre right now (mid-tween included), for effects. */
+  /** World position of a token's centre, for effects. */
   tokenCenter(id: string) {
     const entry = this.tokens.get(id)
-    const motion = this.motion.get(id)
-    if (!entry || !motion) return undefined
-    const at = this.cellToWorld(this.currentCell(motion, performance.now()))
+    const square = this.squares.get(id)
+    if (!entry || !square) return undefined
+    const at = this.cellToWorld(square)
     const half = entry.view.label ? Number(entry.view.label) * this.grid.cell / 2 : this.grid.cell / 2
     return { x: at.x + half, y: at.y + half, radius: half * .84 }
   }
@@ -690,8 +678,6 @@ export class PixiBoard {
     for (const [image, texture] of this.textures) if (!inUse.has(image)) { texture.destroy(false); this.textures.delete(image) }
   }
 }
-
-const moveMs = 220
 
 /** What a piece looks like, as a string: unchanged looks keep their Pixi objects. Position is left out. */
 function lookKey(item: TokenLook | ObjectLook, zoom: number) {

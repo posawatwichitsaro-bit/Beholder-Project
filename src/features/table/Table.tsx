@@ -1,5 +1,6 @@
 import { appVersion } from '../../../shared/version.ts'
 import { useHeldRoom } from '../../state/pacing.ts'
+import { dropObject, dropTokens } from '../../state/drops.ts'
 import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
@@ -712,10 +713,10 @@ export function Table({ account, changeAccount }: AccountProps) {
           if (!value || room.actors.some(item => item.id === value)) setSelected(value)
           if (value && !dm && !room.actors.some(item => item.id === value)) setAttackTarget(value)
         }}
-        move={(tokenIds, delta) => void commandHere({ type: 'moveTokens', tokenIds, dx: delta.x, dy: delta.y })}
+        move={tokens => void dropTokens(scene.id, tokens)}
         copy={copyBoard} paste={position => void pasteBoard(position)}
         drop={dropToken}
-        moveObject={(objectId, position) => void commandHere({ type: 'moveObject', objectId, ...position })}
+        moveObject={object => void dropObject(scene.id, object)}
         place={placingEncounter ? point => {
           const { label: _label, sceneId: _scene, ...placement } = placingEncounter
           void commandHere({ type: 'placeEncounter', ...placement, x: Math.floor(point.x), y: Math.floor(point.y) })
