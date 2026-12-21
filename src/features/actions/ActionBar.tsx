@@ -9,7 +9,7 @@ import type { ActionBarModel, CustomAction, UseActionOptions } from '../../../sh
 import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { BarAction } from './types.ts'
 import { ActionOptions, asksOptions } from './ActionOptions.tsx'
-import { readPref, writePref } from './prefs.ts'
+import { isSideways, readPref, writePref } from './prefs.ts'
 import { ActionIcon } from '../../ui/ActionIcon.tsx'
 import { costMarks } from './costMarks.ts'
 import { econGlyph, econText } from '../combat/economyText.ts'
@@ -52,7 +52,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   /** Asked to show itself in full (its turn came, or the sheet's button); `unfolded` says it has. */
   unfold: boolean; unfolded: () => void
 }) {
-  const [collapsed, setCollapsed] = useState(() => readPref('collapsed', phone))
+  const [collapsed, setCollapsed] = useState(() => isSideways() || readPref('collapsed', phone))
   const [picking, setPicking] = useState<{ def: BarAction; mode?: RollMode }>()
   const section = useHudHeight<HTMLElement>('--ab-height', true, collapsed ? 'collapsed' : picking?.def.id)
   useEffect(() => { if (unfold) { setCollapsed(false); unfolded() } }, [unfold])

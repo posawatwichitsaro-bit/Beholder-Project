@@ -5367,3 +5367,56 @@ test('small gaps: on a phone a dialog from the sheet covers the resize handles o
   assert.deepEqual(await dock.evaluate(element => getComputedStyle(element).zIndex), '60', 'the panel that holds the dialog is over everything on the board')
   assert.ok((await handles.evaluateAll((all, test) => all.map(new Function('return ' + test)() as (e: Element) => boolean), onTop.toString())).every(top => !top), 'the dialog covers them')
 })
+
+test('small gaps: a phone held sideways plays a turn by taps: dice menu, history, Action Bar, new Action, End Turn', { timeout: 90000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  for (const [width, height] of [[667, 375], [844, 390]]) {
+    const table = await sheetTable(browser, 'Sideways ' + width, { ...phoneSeat, viewport: { width, height }, reducedMotion: 'reduce' })
+    const { dm, mira, command, state, sceneId, actorId } = table
+    const galen = await actorId('Galen')
+    await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+    // A wide screen goes back to the list of sheets.
+    const list = mira.getByRole('button', exact('ปิด ชีตในห้อง'))
+    if (await list.count()) await list.tap()
+    await command(dm, { type: 'combat', sceneId, participants: [galen, await actorId('Ghoul')] })
+    await turnTo(table, 'Ghoul')
+    for (let i = 0; i < 3; i++) await command(mira, { type: 'roll', formula: '1d20' })
+    // Its token is picked: still from opening its sheet, or, when its turn came first, by a tap below the turn order.
+    const token = (await state()).scenes[0].tokens.find(item => item.actorId === galen)!
+    await command(dm, { type: 'move', sceneId, tokenId: token.id, x: 7, y: 3 })
+    await mira.waitForTimeout(500)
+    const ring = mira.locator('.action-wheel')
+    if (!await ring.count()) {
+      const at = await squareAt(mira, 7, 3)
+      await mira.touchscreen.tap(at.x, at.y)
+    }
+    await ring.waitFor()
+    const dice = mira.locator('.dice-bar'), menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
+    const history = async () => {
+      await dice.getByRole('button', exact('เปิดเมนูลูกเต๋า')).tap()
+      await menu.getByRole('tab', exact('ลูกเต๋า')).tap()
+      await menu.getByRole('tab', exact('ประวัติ')).tap()
+      await menu.locator('.rolls li').nth(1).waitFor()
+      const close = menu.getByRole('button', exact('ปิดเมนูลูกเต๋า'))
+      await (await close.count() ? close : dice.getByRole('button', exact('ย่อเมนูลูกเต๋า'))).tap()
+      await menu.waitFor({ state: 'detached' })
+    }
+    await history()
+    await ring.waitFor()
+    await turnTo(table, 'Galen')
+    await mira.locator('.turn-banner-end').waitFor()
+    await history()
+    // The bar is on the creature whose turn it is, and waits folded.
+    const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+    await bar.getByRole('button', exact('เปิด Action Bar')).tap()
+    await bar.getByRole('button', exact('สร้าง Action')).tap()
+    await mira.getByRole('dialog', { name: /Action/ }).getByRole('button', exact('ยกเลิก')).tap()
+    await mira.locator('.turn-banner-end').tap()
+    await mira.locator('.turn-banner').waitFor({ state: 'detached' })
+    const fight = (await state()).scenes.find(scene => scene.id === sceneId)!.combat!
+    assert.notEqual(fight.order[fight.turn].actorId, galen)
+    await mira.close()
+    await dm.close()
+  }
+})

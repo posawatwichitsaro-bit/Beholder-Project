@@ -16,6 +16,7 @@ import { sendCommand } from '../../state/useCommand.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
 import { CustomActionForm } from './CustomActionForm.tsx'
 import type { BarAction } from './types.ts'
+import { isSideways } from './prefs.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
@@ -61,7 +62,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     return () => query.removeEventListener('change', change)
   }, [])
   // The turn comes to a creature this seat runs: the bar goes to it once, by dropping another pick of yours (picking again
-  // afterwards stays), and opens on a phone. A page loaded in mid-turn is left as it was.
+  // afterwards stays), and opens on a phone held upright. A page loaded in mid-turn is left as it was.
   const turnId = scene?.combat?.order[scene.combat.turn]?.actorId
   const mineUp = room.actors.find(item => item.id === turnId && (controlsActor(item, room.me.id) || (dm && item.kind === 'monster')))
   const turnKey = scene?.combat ? scene.id + ':' + scene.combat.round + ':' + turnId : ''
@@ -70,8 +71,9 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     if (seenTurn.current === turnKey) return
     seenTurn.current = turnKey
     if (!mineUp || !barActor(room, scene, mineUp.id)) return
-    if ([barPick, selectedId].some(id => (phone || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
-    if (phone) setUnfold(mineUp.id)
+    const sideways = isSideways()
+    if ([barPick, selectedId].some(id => (phone || sideways || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
+    if (phone && !sideways) setUnfold(mineUp.id)
   }, [turnKey])
   // An open Custom Action form keeps its character, like an open targeting step: the bar moves on when it closes.
   const [editing, setEditing] = useState<{ actorId: string; action: CustomAction | 'new' }>()
