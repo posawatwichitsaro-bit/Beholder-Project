@@ -4129,7 +4129,8 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   await library.getByRole('button', exact('สมัครบัญชี')).click()
   await two.getByRole('button', exact('บันทึกเป็นชีตใหม่')).click()
   await two.getByRole('button', exact('บันทึกชีต')).click()
-  await two.getByRole('heading', exact('Mage')).waitFor()
+  // Mage's own sheet stays open above the library.
+  await library.getByRole('heading', exact('Mage')).waitFor()
   await two.goto(base)
   await startTable(two, 'Second table')
   await openPanel(two, 'คลังส่วนตัว')
