@@ -234,6 +234,8 @@ label.queue-check { display: inline-flex; align-items: center; gap: 6px; color: 
   box-shadow: var(--bh-shadow-md, 0 8px 24px #0008); font-size: var(--bh-text-sm);
 }
 .token-card header { display: grid; }
+.token-card:has(.token-card-close) header { padding-right: 36px; }
+.table .token-card-close { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; }
 .token-card header b { font-family: var(--bh-font-heading); color: var(--bh-text-strong); }
 .token-card header small { color: var(--bh-text-muted); }
 .token-card-stats { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

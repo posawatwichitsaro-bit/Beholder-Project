@@ -1,3 +1,5 @@
+/** A phone held sideways: no height for an Action Bar that opens by itself. */
+export const isSideways = () => typeof window !== 'undefined' && window.matchMedia('(max-height: 500px) and (orientation: landscape)').matches
 /** Per-viewer Action Bar settings in this browser (a convenience only: storage may be blocked). */
 const key = 'beholder.actionBar'
 export function readPref(name: string, fallback: boolean): boolean {

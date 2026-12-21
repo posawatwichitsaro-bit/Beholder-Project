@@ -1,4 +1,6 @@
 /* "พื้นที่ของฉัน" and the picture size dialog (0.20). Works on parchment (lobby) and leather (table panel). */
+/* The link under an upload error when the quota is full. */
+.table .storage-link, .table .toast .storage-link { width: auto; height: auto; min-height: 36px; padding: 4px 12px; font-size: var(--bh-text-sm); font-weight: 700; white-space: nowrap; }
 .storage-panel { display: grid; gap: var(--bh-space-2); margin-top: var(--bh-space-3); }
 .storage-panel h2 { display: flex; align-items: center; gap: 6px; margin: 0; font: 700 var(--bh-text-md) var(--bh-font-heading); }
 .storage-meter { height: 10px; border-radius: var(--bh-radius-pill); background: color-mix(in srgb, currentColor 14%, transparent); overflow: hidden; }

@@ -3,6 +3,7 @@ import { ImagePlus, Trash2 } from 'lucide-react'
 import { blankSheet } from '../../../shared/model.ts'
 import type { Sheet } from '../../../shared/model.ts'
 import { sizeText, storageLimits } from '../../../shared/storage.ts'
+import { StorageLink } from '../account/StorageLink.tsx'
 import { api } from '../../lib/api.ts'
 import type { TokenDragProps } from '../board/tokenDrag.ts'
 import { portraitFrom } from '../sheets/PictureInput.tsx'
@@ -64,7 +65,7 @@ export function TokenLibrary({ placeMonster, dragMonster }: {
       }} /></label>
     <small className="muted">{tokens ? tokens.length + '/' + storageLimits.tokens + ' รูป · ' + sizeText(tokens.reduce((sum, token) => sum + token.bytes, 0)) : ''} · ย่อเหลือไม่เกิน 512 px</small>
     {progress && <p role="status" className="feedback">{progress}</p>}
-    {error && <p role="alert" className="feedback">{error}</p>}
+    {error && <p role="alert" className="feedback">{error} <StorageLink message={error} /></p>}
     <label>ค้นหา Token<input value={filter} onChange={event => setFilter(event.target.value)} /></label>
     {tokens && !tokens.length && <p className="muted">ยังไม่มีรูปในคลัง · อัปโหลดได้ทีละหลายรูป แล้วลากลงกระดาน</p>}
     <ul className="token-grid">{shown.map(token => <li key={token.id} onPointerEnter={() => warm(token)} onFocus={() => warm(token)}>

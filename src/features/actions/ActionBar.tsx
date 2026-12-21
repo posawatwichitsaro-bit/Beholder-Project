@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
 import type { CSSProperties } from 'react'
 import { ChevronDown, ChevronUp, Footprints, Pencil, Plus, X } from 'lucide-react'
@@ -8,9 +8,8 @@ import { rollMenuProps } from '../../ui/RollMenu.tsx'
 import type { ActionBarModel, CustomAction, UseActionOptions } from '../../../shared/actions.ts'
 import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { BarAction } from './types.ts'
-import { CustomActionForm } from './CustomActionForm.tsx'
 import { ActionOptions, asksOptions } from './ActionOptions.tsx'
-import { readPref, writePref } from './prefs.ts'
+import { isSideways, readPref, writePref } from './prefs.ts'
 import { ActionIcon } from '../../ui/ActionIcon.tsx'
 import { costMarks } from './costMarks.ts'
 import { econGlyph, econText } from '../combat/economyText.ts'
@@ -38,7 +37,7 @@ const rolls = (def: BarAction) => def.steps.some(step => step.kind === 'attack' 
  * they come from, each showing its cost, what it spends, its range and mastery before it is pressed.
  * A button the rules say not to press now keeps working: it only turns to the warning style with the reason.
  */
-export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentration, saveCustom, deleteCustom, phone }: {
+export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentration, customize, phone, unfold, unfolded }: {
   actor: Actor; model: ActionBarModel; scene?: Scene; dm: boolean
   /** The spell catalog (0.32): the option panel shows a spell's dice at the picked slot. */
   spells?: SpellLookup
@@ -46,15 +45,17 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   choose: (def: BarAction, options: UseActionOptions) => void
   /** The ◎ chip's X: situational:endConcentration. */
   endConcentration: () => void
-  saveCustom: (action: CustomAction) => void
-  deleteCustom: (id: string) => void
+  /** Open the Custom Action form; it lives outside the bar, which the next turn may replace. */
+  customize: (action: CustomAction | 'new') => void
   /** Phones: a bottom sheet with a pull-tab instead of a bar over the board. */
   phone: boolean
+  /** Asked to show itself in full (its turn came, or the sheet's button); `unfolded` says it has. */
+  unfold: boolean; unfolded: () => void
 }) {
-  const [collapsed, setCollapsed] = useState(() => readPref('collapsed', phone))
+  const [collapsed, setCollapsed] = useState(() => isSideways() || readPref('collapsed', phone))
   const [picking, setPicking] = useState<{ def: BarAction; mode?: RollMode }>()
-  const [editing, setEditing] = useState<CustomAction | 'new'>()
   const section = useHudHeight<HTMLElement>('--ab-height', true, collapsed ? 'collapsed' : picking?.def.id)
+  useEffect(() => { if (unfold) { setCollapsed(false); unfolded() } }, [unfold])
   const toggle = () => setCollapsed(value => { writePref('collapsed', !value); return !value })
   const { header } = model
   const customs = actor.customActions ?? []
@@ -115,11 +116,11 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
           {spell?.ritual && <span className="ab-mark" title="Ritual"> Ⓡ</span>}</span>
         <span className="ab-meta">{def.cost.map(cost => costMarks[cost].label).join(' + ') || 'ฟรี'}{meta.length ? ' · ' + meta.join(' · ') : ''}</span>
       </button>
-      {custom && <button type="button" className="ab-edit" aria-label={'แก้ ' + custom.name} onClick={() => setEditing(custom)}><Pencil size={12} aria-hidden="true" /></button>}
+      {custom && <button type="button" className="ab-edit" aria-label={'แก้ ' + custom.name} onClick={() => customize(custom)}><Pencil size={12} aria-hidden="true" /></button>}
     </li>
   }
 
-  return <><section ref={section} className={'action-bar' + (phone ? ' sheet' : '') + (collapsed ? ' collapsed' : '')} aria-label={'Action Bar ของ ' + actor.name}
+  return <section ref={section} className={'action-bar' + (phone ? ' sheet' : '') + (collapsed ? ' collapsed' : '')} aria-label={'Action Bar ของ ' + actor.name}
     style={{ '--ab-groups': model.groups.length } as CSSProperties}>
     <header className="action-bar-top">
       <b className="action-bar-who">{actor.name}{header.myTurn && <span className="ab-turn"> · เทิร์นนี้</span>}</b>
@@ -134,16 +135,11 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
       </div>)}
       <div className="ab-group" role="group" aria-label="กำหนดเอง (สร้างใหม่)">
         {!model.groups.some(group => group.source === 'custom') && <span className="ab-group-label" aria-hidden="true">กำหนดเอง</span>}
-        <ul><li className="ab-item"><button type="button" className="ab-action ab-add" onClick={() => setEditing('new')} title="สร้าง action เอง (homebrew, ของที่ระบบยังไม่รู้จัก)">
+        <ul><li className="ab-item"><button type="button" className="ab-action ab-add" onClick={() => customize('new')} title="สร้าง action เอง (homebrew, ของที่ระบบยังไม่รู้จัก)">
           <Plus size={14} aria-hidden="true" /><span className="ab-name">สร้าง Action</span></button></li></ul>
       </div>
     </div>}
     {picking && !collapsed && <ActionOptions key={picking.def.id} def={picking.def} actor={actor} fighting={header.inCombat} spells={spells}
       initial={picking.mode ? { rollMode: picking.mode } : {}} confirm={options => go(picking.def, options)} cancel={() => setPicking(undefined)} />}
   </section>
-    {/* Outside the bar: the bar is transformed and low in the stack, a dialog must not be. */}
-    {editing && <CustomActionForm actor={actor} initial={editing === 'new' ? undefined : editing} dm={dm} scene={scene}
-      close={() => setEditing(undefined)} save={action => { saveCustom(action); setEditing(undefined) }}
-      remove={editing === 'new' ? undefined : () => { deleteCustom((editing as CustomAction).id); setEditing(undefined) }} />}
-  </>
 }

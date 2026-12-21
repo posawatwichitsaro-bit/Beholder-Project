@@ -6,6 +6,7 @@ import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
 import type { LibrarySection } from '../library/PersonalLibrary.tsx'
 import { StoragePanel } from '../account/StoragePanel.tsx'
+import { StorageLink, useOpenStorageRequests } from '../account/StorageLink.tsx'
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { blankSheet, controlsActor, sizes, objectDefinition, objectLabels, objectOwner, tokenRoleLabels } from '../../../shared/model.ts'
@@ -177,6 +178,9 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [boardSelected, setBoardSelected] = useState('')
   // 0.31: an action waiting for its targets (the board is in targeting mode).
   const [aim, setAim] = useState<Aim>()
+  /** The creature whose Action Bar was asked for on its sheet, until another pick; and whose bar is to open in full. */
+  const [barPick, setBarPick] = useState<string>()
+  const [unfoldBar, setUnfoldBar] = useState<string>()
   const fireAction = useRef<(aim: Aim) => void>(undefined)
   // 0.32: the token menu lists spells too (the catalog loads once someone here has a spellbook).
   const spellLookup = useSpellLookup(room.actors.some(hasSpells))
@@ -287,6 +291,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     else dispatchDock({ type: 'toggle', id })
     if (!wideScreen()) setRailOpen(false)
   }
+  useOpenStorageRequests(() => { clearMessages(); setManageOpen(false); openPanel('account') })
   /** Close dock panels (a pinned one stays). */
   const closePanels = () => dispatchDock({ type: 'closeAll' })
   const isPressed = (id: PanelId) => id === 'combat' && dm ? dmCombat
@@ -457,6 +462,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   function showActor(id: string, tab?: 'spells') {
     setSheetTab(tab ? { actorId: id, tab, at: Date.now() } : undefined)
     setBoardSelected(id)
+    setBarPick(undefined)
     const kept = sheetPinned && actor ? actor.id : undefined
     if (kept === id) { dispatchDock(phone ? { type: 'show', id: 'actor' } : { type: 'open', id: 'actor' }); return }
     // A pinned sheet is not replaced: the other one opens under it. Only your main character takes the pinned place.
@@ -480,6 +486,16 @@ export function Table({ account, changeAccount }: AccountProps) {
     save: (top: number) => { sheetViews.current[id] = { ...sheetViews.current[id], top }; if (id === selected) saveSheet.current() }
   })
   const showSpells = (id: string) => showActor(id, 'spells')
+  /** From the sheet: the bar goes to this character and opens; on a phone the sheet tucks away for it. */
+  function showActionBar(id: string) {
+    setAim(undefined)
+    setBarPick(id)
+    // Its token ring would sit over the bar (and, on a phone, over the tab that brings the sheet back).
+    setBoardSelected('')
+    setUnfoldBar(id)
+    dispatchDock({ type: 'tuck' })
+    if (phone) setDiceOpen(false)
+  }
   function saveToLibrary(value: Sheet) {
     setLibraryDraft(value)
     setLibrarySection('sheets')
@@ -590,6 +606,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const calibratingScene = dm && calibrating?.sceneId === scene?.id ? scene : undefined
 
   const sheetBody = (shown: Actor) => <SheetView key={shown.id} actor={shown} scene={scene} room={room} preferredTarget={attackTarget} chooseTarget={setAttackTarget}
+    openBar={barActor(room, scene, shown.id) && (() => showActionBar(shown.id))}
     edit={() => setSheet({ initial: shown, actor: shown })} copy={() => saveToLibrary(shown)}
     drawArea={(shape, done) => { dispatchDock({ type: 'tuck' }); setSpellArea({ ...shape, done }) }}
     openTab={sheetTab?.actorId === shown.id ? sheetTab : undefined} startTab={sheetViews.current[shown.id]?.tab}
@@ -776,6 +793,7 @@ export function Table({ account, changeAccount }: AccountProps) {
         select={value => {
           // An open sheet stays on its character; on a phone it tucks away for the map.
           dispatchDock({ type: 'tuck' })
+          setBarPick(undefined)
           if (combatOpen && combat) {
             setCombatTarget(value === combat.order[combat.turn].actorId ? '' : value)
             return
@@ -829,7 +847,7 @@ export function Table({ account, changeAccount }: AccountProps) {
           const combatMoves = !dm && attacker && foe && marking && !markedBy(attacker.id, foe) ? [{ label: 'ย้าย Hunter’s Mark มาที่ ' + foe.name + ' (Bonus Action)',
             run: () => void commandHere({ type: 'moveMark', actorId: attacker.id, targetId: foe.id }) }] : []
           // 0.31: the Action Bar's actions that fit this token (same model as the bar).
-          const acting = barActor(room, scene, boardSelected && boardSelected !== token.actorId ? boardSelected : undefined)
+          const acting = barActor(room, scene, [barPick, boardSelected].find(id => id && id !== token.actorId))
             ?? barActor(room, scene, combat?.order[combat.turn]?.actorId) ?? (dm ? undefined : attacker)
           const barMenu = acting ? tokenMenuActions(room, scene, acting.id, token.actorId, next => fireAction.current?.(next), showSpells, spellLookup) : []
           return [
@@ -885,7 +903,8 @@ export function Table({ account, changeAccount }: AccountProps) {
       {scene?.combat && scene.id === room.activeSceneId && <TurnBanner scene={scene} room={room} send={commandHere} />}
       <DamageQueue room={room} send={send} />
       <RiderOffers room={room} send={commandHere} />
-      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction}
+      <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} barPick={barPick} clearSelected={() => { setBoardSelected(''); setBarPick(undefined) }}
+        unfold={unfoldBar} setUnfold={setUnfoldBar} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction}
         drawArea={(shape, done) => setSpellArea({ ...shape, done })} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
@@ -922,7 +941,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     <MusicPlayer room={room} />
     <XpAward room={room} scene={scene} send={commandHere} />
     {sending > 0 && <div className="send-status" aria-live="polite">กำลังส่ง…{sending > 1 ? ` (${sending})` : ''}</div>}
-    {(error || notice) && <div className="toast" role={error ? 'alert' : 'status'}>{error || notice}<button aria-label="ปิดข้อความ" onClick={clearMessages}>×</button></div>}
+    {(error || notice) && <div className="toast" role={error ? 'alert' : 'status'}>{error || notice}<StorageLink message={error} /><button aria-label="ปิดข้อความ" onClick={clearMessages}>×</button></div>}
     {manageOpen && dm && <ManageScreen room={room} send={send} close={() => setManageOpen(false)}
       openSheet={target => { setManageOpen(false); showActor(target.id) }}
       goTo={(sceneId, actorId) => {

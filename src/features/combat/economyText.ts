@@ -14,5 +14,7 @@ export const econText = {
   attack: (value: number, perAction: number) => left('Attack', value, perAction),
   bonus: (value: number) => left('Bonus', value, 1),
   reaction: (used: boolean) => left('Reaction', used ? 0 : 1, 1),
-  move: (value: number, speed: number) => left('เดิน', value, speed, ' ft', 'ได้อีก ')
+  move: (value: number, speed: number) => left('เดิน', value, speed, ' ft', 'ได้อีก '),
+  /** For the DM's monsters: how far it went out of its Speed. */
+  moved: (used: number, speed: number) => 'เดินแล้ว ' + used + '/' + speed + ' ft' + (used > speed ? ' · เกิน ' + (used - speed) : '')
 }

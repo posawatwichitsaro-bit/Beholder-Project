@@ -73,6 +73,12 @@
     border-radius: 16px 16px 0 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; z-index: 3;
   }
   .table .action-bar.sheet.collapsed { z-index: 1; left: 8px; right: auto; bottom: 140px; border-radius: 999px; padding: 4px 6px 4px 12px; max-width: calc(100% - 16px); }
+  /* The open sheet leaves its last strip to the folded dice bar (it does not scroll into it), so every roll and the dice menu stay in reach.
+     Not beside the DM's combat panel: half a phone has no room for both, so there the bar covers the dice until it folds. */
+  .table:not(.with-combat) .action-bar.sheet:not(.collapsed) { border-bottom: calc(76px + env(safe-area-inset-bottom, 0px)) solid transparent; padding-bottom: 6px; }
+  .table:not(.with-combat):has(.action-bar.sheet:not(.collapsed)) .dice-bar:not(.open) { z-index: 4; bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
+  /* The room menu, while open, still goes over them. */
+  .table:has(.action-bar.sheet:not(.collapsed)):not(:has(.dice-bar.open)) .hud-rail { z-index: 4; }
   .action-bar.sheet .action-bar-top { flex-wrap: wrap; }
   .action-bar.sheet .action-bar-groups { display: grid; overflow: visible; gap: 8px; }
   .action-bar.sheet .ab-group + .ab-group { padding-left: 0; border-left: 0; padding-top: 6px; border-top: 1px solid var(--bh-line-strong); }
@@ -279,4 +285,21 @@
   .table.with-combat .workspace .action-bar.sheet.sheet:not(.collapsed) {
     max-height: min(60%, max(110px, calc(100% - 12px - var(--queue-height, 0px) - var(--result-height, 0px))));
   }
+}
+
+/* ---------- A phone held sideways: the turn pieces fill the height, so what you open goes over them ----------
+   Folded, the bar waits in the corner beside the dice bar; unfolded it stands right above the dice bar.
+   Both, and the dice bar, go over the turn order, the turn banner and a picked token's ring; the open dice menu over all of it. */
+@media (min-width: 641px) and (max-height: 500px) {
+  .table .action-bar { z-index: 4; bottom: 90px; }
+  .table .action-bar.collapsed { left: auto; right: 8px; bottom: 24px; transform: none; max-width: 180px; }
+  /* A side panel leaves the dice bar the whole width: above it then. */
+  .table:has(> .hud-dock:not([hidden])) .action-bar.collapsed { bottom: 90px; }
+  .action-bar.collapsed .action-bar-who { overflow: hidden; text-overflow: ellipsis; }
+  .table .dice-bar { z-index: 4; }
+  .table .dice-bar.dice-bar.open { z-index: 5; }
+  .table .hud-rail { z-index: 4; }
+}
+@media (min-width: 761px) and (max-height: 500px) {
+  .table:has(.hud-rail:not([hidden])):not(:has(> .hud-dock:not([hidden]))) .action-bar.collapsed { right: calc(var(--hud-rail) + var(--hud-gap)); }
 }

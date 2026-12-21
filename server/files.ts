@@ -5,7 +5,7 @@ import { Router } from 'express'
 import express from 'express'
 import sharp from 'sharp'
 import type { Member, Room } from '../shared/model.ts'
-import { fileKinds, imageScales, storageLimits } from '../shared/storage.ts'
+import { fileKinds, imageScales, quotaFullText, storageLimits } from '../shared/storage.ts'
 import type { FileKind, StorageReport } from '../shared/storage.ts'
 import { Invalid } from './rules.ts'
 import { Forbidden } from './commands.ts'
@@ -37,7 +37,7 @@ export async function checkSpace(query: Query, directory: string, owner: string,
   const used = await usedBy(query, owner)
   const quota = quotaOf(owner)
   if (used + bytes > quota) {
-    throw new Invalid('พื้นที่ของคุณเต็ม (ใช้ ' + gb(used) + ' จาก ' + gb(quota) + ') · ลบหรือบีบอัดไฟล์ที่หน้า "พื้นที่ของฉัน"')
+    throw new Invalid(quotaFullText + ' (ใช้ ' + gb(used) + ' จาก ' + gb(quota) + ') · ลบหรือบีบอัดไฟล์ที่หน้า "พื้นที่ของฉัน"')
   }
 }
 const gb = (bytes: number) => bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + ' GB' : Math.round(bytes / 1024 ** 2) + ' MB'

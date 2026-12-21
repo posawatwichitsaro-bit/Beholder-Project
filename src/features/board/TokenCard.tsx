@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Footprints, HeartPulse, Shield } from 'lucide-react'
+import { Footprints, HeartPulse, Shield, X } from 'lucide-react'
 import { abilities, damageKinds } from '../../../shared/model.ts'
 import type { Actor, DamageKind, Snapshot } from '../../../shared/model.ts'
 import { abilityModifier, bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
@@ -18,9 +18,11 @@ type View = Snapshot['publicActors'][number]
  * and attacks, without opening the sheet. Creatures this seat does not control show only name and conditions
  * (and AC for player characters).
  */
-export function TokenCard({ view, sheet, at, command, enter, leave }: {
+export function TokenCard({ view, sheet, at, command, enter, leave, close }: {
   view: View; sheet?: Actor; at: { x: number; y: number }
   command?: (command: Command) => Promise<boolean>; enter: () => void; leave: () => void
+  /** Opened by touch: there is no pointer to rest on it, so it stays until closed. */
+  close?: () => void
 }) {
   const [editAc, setEditAc] = useState(false)
   const ac = sheet ? acOf(sheet) : view.ac !== undefined ? acOf({ ac: view.ac, effects: view.effects }) : undefined
@@ -29,7 +31,8 @@ export function TokenCard({ view, sheet, at, command, enter, leave }: {
     return { key, bonus: trained ? bonusForCheck(sheet, trained) : abilityModifier(sheet.abilities[key]), trained: Boolean(trained) }
   }) : []
   const skills = sheet ? (Object.keys(sheet.skillChecks ?? {}) as Skill[]).map(key => ({ key, bonus: bonusForCheck(sheet, sheet.skillChecks![key]!) })) : []
-  return <aside className="token-card" style={{ left: at.x, top: at.y }} aria-label={'การ์ด ' + view.name} onPointerEnter={enter} onPointerLeave={leave}>
+  return <aside className="token-card" style={{ left: at.x, top: at.y }} aria-label={'การ์ด ' + view.name} onPointerEnter={close ? undefined : enter} onPointerLeave={close ? undefined : leave}>
+    {close && <button type="button" className="bh-icon-button token-card-close" aria-label="ปิดการ์ด" onClick={close}><X size={16} aria-hidden="true" /></button>}
     <header><b>{view.name}</b>{sheet?.classLevel && <small>{sheet.classLevel}</small>}</header>
     <div className="token-card-stats">
       {ac !== undefined && <button type="button" className="token-card-ac" disabled={!command} title={sheet ? acSources(sheet) : undefined}

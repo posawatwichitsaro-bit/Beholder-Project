@@ -14,7 +14,9 @@ import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
 import { sendCommand } from '../../state/useCommand.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
+import { CustomActionForm } from './CustomActionForm.tsx'
 import type { BarAction } from './types.ts'
+import { isSideways } from './prefs.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
@@ -36,8 +38,12 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
  * The 0.31 Action flow around the board: the Action Bar for the creature you run, the targeting
  * HUD while you pick, and one result card afterwards. Everything goes out as one `useAction`.
  */
-export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, fireRef, drawArea }: {
-  room: Snapshot; scene?: Scene; selectedId?: string
+export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, aim, setAim, openSpells, fireRef, drawArea }: {
+  room: Snapshot; scene?: Scene; selectedId?: string; clearSelected: () => void
+  /** The creature the sheet's button brought here; it goes before the token picked on the board, until the next pick. */
+  barPick?: string
+  /** The creature whose bar is to open in full (the sheet's button asks through it too). */
+  unfold?: string; setUnfold: (actorId: string | undefined) => void
   aim?: Aim; setAim: (aim: Aim | undefined) => void
   /** Filled in here: the token menu fires an action at a token through it. */
   fireRef: { current?: (aim: Aim) => void }
@@ -55,7 +61,28 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
     query.addEventListener('change', change)
     return () => query.removeEventListener('change', change)
   }, [])
-  const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
+  // The turn comes to a creature this seat runs: the bar goes to it once, by dropping another pick of yours (picking again
+  // afterwards stays), and opens on a phone held upright. A page loaded in mid-turn is left as it was.
+  const turnId = scene?.combat?.order[scene.combat.turn]?.actorId
+  const mineUp = room.actors.find(item => item.id === turnId && (controlsActor(item, room.me.id) || (dm && item.kind === 'monster')))
+  const turnKey = scene?.combat ? scene.id + ':' + scene.combat.round + ':' + turnId : ''
+  const seenTurn = useRef(turnKey)
+  useEffect(() => {
+    if (seenTurn.current === turnKey) return
+    seenTurn.current = turnKey
+    if (!mineUp || !barActor(room, scene, mineUp.id)) return
+    const sideways = isSideways()
+    if ([barPick, selectedId].some(id => (phone || sideways || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
+    if (phone && !sideways) setUnfold(mineUp.id)
+  }, [turnKey])
+  // An open Custom Action form keeps its character, like an open targeting step: the bar moves on when it closes.
+  const [editing, setEditing] = useState<{ actorId: string; action: CustomAction | 'new' }>()
+  const editor = room.actors.find(item => item.id === editing?.actorId)
+  const sendCustom = (body: { action: CustomAction } | { deleteId: string }) => {
+    setEditing(undefined)
+    if (editing) void sendCommand({ type: 'customAction', actorId: editing.actorId, ...body })
+  }
+  const actor = barActor(room, scene, aim?.actorId) ?? barActor(room, scene, editing?.actorId) ?? barActor(room, scene, barPick) ?? barActor(room, scene, selectedId) ?? barActor(room, scene, scene?.combat?.order[scene.combat.turn]?.actorId)
   const spells = useSpellLookup(hasSpells(actor))
   const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
@@ -130,10 +157,14 @@ export function ActionHost({ room, scene, selectedId, aim, setAim, openSpells, f
 
   return <>
     {actor && model && !aim && <ActionBar key={actor.id} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose} spells={spells}
+      unfold={unfold === actor.id} unfolded={() => setUnfold(undefined)}
       endConcentration={() => endConcentration ? send(actor.id, endConcentration, {}, [actor.id])
         : model.header.concentration && void sendCommand({ type: 'removeEffect', actorId: actor.id, effectId: model.header.concentration.effectId })}
-      saveCustom={(action: CustomAction) => void sendCommand({ type: 'customAction', actorId: actor.id, action })}
-      deleteCustom={id => void sendCommand({ type: 'customAction', actorId: actor.id, deleteId: id })} />}
+      customize={action => setEditing({ actorId: actor.id, action })} />}
+    {/* Outside the bar: the bar is transformed and low in the stack, a dialog must not be. */}
+    {editing && editor && <CustomActionForm actor={editor} initial={editing.action === 'new' ? undefined : editing.action} dm={dm} scene={scene}
+      close={() => setEditing(undefined)} save={action => sendCustom({ action })}
+      remove={editing.action === 'new' ? undefined : () => sendCustom({ deleteId: (editing.action as CustomAction).id })} />}
     {aim && <TargetingHud room={room} scene={scene} aim={aim} dm={dm} encumbrance={encumbrance}
       confirm={() => latest.current.confirm()} cancel={() => setAim(undefined)}
       unpick={id => { const at = aim.picked.lastIndexOf(id); setAim({ ...aim, picked: aim.picked.filter((_, index) => index !== at) }) }}

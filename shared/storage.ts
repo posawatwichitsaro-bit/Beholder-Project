@@ -8,6 +8,8 @@ export const storageLimits = {
   /** One song file. */
   song: 20 * 1024 ** 2
 }
+/** How the quota refusal starts; the client adds a link to the storage page to it. */
+export const quotaFullText = 'พื้นที่ของคุณเต็ม'
 /** Picture sizes offered on upload, in % of width and height; 100 is the default. */
 export const imageScales = [100, 75, 50, 25] as const
 export type ImageScale = typeof imageScales[number]

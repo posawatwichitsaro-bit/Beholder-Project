@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ArrowBigUpDash, Copy, HeartPulse, Pencil, Shield, Footprints, Sparkles, Swords, Zap } from 'lucide-react'
-import { abilities, sizes } from '../../../shared/model.ts'
+import { ArrowBigUpDash, Copy, HeartPulse, Pencil, Plus, Shield, Footprints, Sparkles, Swords, Zap } from 'lucide-react'
+import { abilities, controlsActor, sizes } from '../../../shared/model.ts'
 import type { Ability, Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { abilityModifier, bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
 import type { Skill } from '../../../shared/characterStats.ts'
@@ -23,6 +23,8 @@ import { RestPanel } from './RestPanel.tsx'
 import { Spellbook } from '../spells/Spellbook.tsx'
 import { inspirationDie } from '../../../shared/classFeatures.ts'
 import { ClassFeatures } from './ClassFeatures.tsx'
+import { CustomActionForm } from '../actions/CustomActionForm.tsx'
+import type { CustomAction } from '../../../shared/actions.ts'
 import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
 import type { DrawArea } from '../spells/Spellbook.tsx'
@@ -38,8 +40,10 @@ const signed = (value: number) => (value >= 0 ? '+' : '') + value
  * a weapon to attack with it. The roll options (advantage, proficiency, target,
  * cover) sit above and apply to the next roll. Editing opens SheetEditor.
  */
-export function SheetView({ actor, scene, room, send, edit, copy, preferredTarget, chooseTarget, drawArea, openTab, startTab, onTab }: {
+export function SheetView({ actor, scene, room, send, edit, copy, openBar, preferredTarget, chooseTarget, drawArea, openTab, startTab, onTab }: {
   actor: Actor; scene?: Scene; room: Snapshot; send: Send; edit: () => void; copy: () => void
+  /** Show this creature in the Action Bar; not given when it has no token on the scene. */
+  openBar?: () => void
   /** The creature picked on the board; it becomes this sheet's target when it is in the scene. */
   preferredTarget?: string
   chooseTarget?: (id: string) => void
@@ -58,6 +62,11 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
   useEffect(() => { if (openTab) setTab(openTab.tab) }, [openTab?.at])
   useEffect(() => { onTab?.(tab) }, [tab])
   const [levelling, setLevelling] = useState(false)
+  const [customizing, setCustomizing] = useState<CustomAction | 'new'>()
+  const sendCustom = (body: { action: CustomAction } | { deleteId: string }) => {
+    setCustomizing(undefined)
+    void send({ type: 'customAction', actorId: actor.id, ...body })
+  }
   const [mode, setMode] = useState<Mode>('normal')
   const [proficient, setProficient] = useState(false)
   const [target, setTarget] = useState('')
@@ -237,7 +246,15 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
           </div>)}
         </div>
         {/* 0.31: attacks, Grapple, Shove, Dodge, Help… are on the Action Bar; the sheet keeps damage rolls and moving Hunter's Mark. */}
-        <p className="sheet-note">โจมตีและใช้ Action จากแถบ Action ด้านล่างกระดาน</p>
+        {openBar ? <button type="button" className="sheet-wide" onClick={openBar}>เปิดแถบ Action ของ {actor.name}</button>
+          : <p className="sheet-note">วาง Token ในฉากเพื่อใช้แถบ Action</p>}
+        {(dm || controlsActor(actor, room.me.id)) && <div className="sheet-attacks" role="group" aria-label="Action ที่กำหนดเอง">
+          {actor.customActions?.map(action => <div className="sheet-attack" key={action.id}>
+            <span className="sheet-attack-name"><Sparkles size={14} aria-hidden="true" /> {action.name}{action.text && <small>{action.text}</small>}</span>
+            <button type="button" aria-label={'แก้ ' + action.name} onClick={() => setCustomizing(action)}><Pencil size={14} aria-hidden="true" /></button>
+          </div>)}
+          <button type="button" className="sheet-wide" onClick={() => setCustomizing('new')}><Plus size={14} aria-hidden="true" /> สร้าง Action</button>
+        </div>}
         {marking && <div className="sheet-combat-moves" role="group" aria-label="การกระทำในการต่อสู้">
           <button type="button" disabled={!targetId || targetIsFriend} onClick={() => void send({ type: 'moveMark', actorId: actor.id, targetId })}>ย้าย Hunter’s Mark</button>
         </div>}
@@ -264,7 +281,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
           {pactLevels.map(slot => <option key={'p' + slot.level} value={'p' + slot.level} disabled={slot.left < 1}>Pact ระดับ {slot.level} (เหลือ {slot.left}/{slot.max})</option>)}
         </select></label>
         <label>สูตร Damage ของเวท (ใช้กับ Save)<input value={spellDamage} onChange={event => setSpellDamage(event.target.value)} /></label>
-        <p className="sheet-note">เวทโจมตีที่ไม่มีในคลัง: สร้างเป็น Custom Action ในแถบ Action (โบนัส = Spell attack)</p>
+        <p className="sheet-note">เวทโจมตีที่ไม่มีในคลัง: สร้างเป็น Custom Action ในแท็บ Actions (โบนัส = Spell attack)</p>
         <form className="sheet-cast" onSubmit={event => {
           event.preventDefault()
           void send({ type: 'castSave', actorId: actor.id, targetId, sceneId: scene?.id, ability: saveAbility, label: spellName, half, formula: spellDamage, slotLevel: castLevel || undefined, ...(usePact && castLevel ? { pact: true } : {}) })
@@ -300,6 +317,9 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
         {dm && <DmNotes key={actor.id + (actor.dmNotes ?? '')} notes={actor.dmNotes} label="โน้ตลับของ DM" send={send} target={{ actorId: actor.id }} />}
       </div>}
     </div>
+    {customizing && <CustomActionForm actor={actor} initial={customizing === 'new' ? undefined : customizing} dm={dm} scene={scene}
+      close={() => setCustomizing(undefined)} save={action => sendCustom({ action })}
+      remove={customizing === 'new' ? undefined : () => sendCustom({ deleteId: customizing.id })} />}
     {levelling && <LevelUpDialog actor={actor} send={send} close={() => setLevelling(false)} />}
   </article>
 }

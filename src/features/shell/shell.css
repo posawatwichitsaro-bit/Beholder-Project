@@ -80,6 +80,8 @@
   --line: var(--bh-line); --muted: var(--bh-text-muted);
 }
 .table .hud-dock[hidden] { display: none; }
+/* The dock is its own stacking context: a dialog opened from a panel rises above the board only if the dock does. */
+.table .hud-dock:has(.scrim) { z-index: var(--bh-z-dialog); }
 .table .hud-dock[data-count='1'] { bottom: auto; max-height: calc(100% - var(--header-height) - 2 * var(--hud-gap)); }
 .hud-dock-panel {
   flex: 1 1 0; min-height: 0; display: flex; flex-direction: column;
@@ -121,6 +123,8 @@
   .table > .sheet-tab { z-index: 2; bottom: 9px; height: 36px; min-height: 0; max-width: 104px; padding: 0 10px; }
   .table > .sheet-tab :is(.sheet-tab-word, .sheet-tab-name + svg) { display: none; }
   .table.with-combat > .sheet-tab { bottom: 53%; }
+  /* The open Action Bar covers that strip; the tab rides on top of it. */
+  .table:not(.with-combat):has(.action-bar.sheet:not(.collapsed)) > .sheet-tab { bottom: calc(var(--ab-height, 0px) + 8px); }
 }
 
 /* Board furniture moves left of the rail. */
