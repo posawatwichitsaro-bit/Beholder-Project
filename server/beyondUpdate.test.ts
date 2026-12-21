@@ -330,6 +330,29 @@ test('an unticked Max HP holds HP on a calculated sheet, whatever else is ticked
   assert.equal(rowsOf(hero(), missing).after.maxHp, 38)
 })
 
+test('a large negative HP or AC bonus is worked out from the sum before its floor, ticked or not', () => {
+  const calculations: Sheet['calculations'] = { hp: { classes: [{ die: 8, levels: 5 }], bonus: -30 } }
+  const { mira, run, hero } = table({ calculations, hp: 8, maxHp: 8 })
+  const fields = page({ CON: '8', MaxHP: '6', 'CLASS  LEVEL': 'Cleric 5' })
+  // Unticked: 23 from the levels at CON 8, so -15 keeps 8.
+  const held = rowsOf(hero(), fields)
+  assert.deepEqual([held.row('maxHp')?.checked, held.plan.hp, held.after.hp, held.after.maxHp, held.after.calculations?.hp?.bonus], [false, undefined, 8, 8, -15])
+  assert.match(held.row('maxHp')!.note!, /คงที่ 8 /)
+  run(mira, update(hero(), fields))
+  assert.deepEqual([hero().hp, hero().maxHp, hero().abilities.CON, parseSheet(hero(), 'pc').maxHp], [8, 8, 8, 8])
+  // Ticked: the PDF's value exactly, up or down, and the preview says the same.
+  for (const [max, bonus, hp] of [[12, -11, 8], [6, -17, 6]] as const) {
+    const start = parseSheet(sheet({ calculations, hp: 8, maxHp: 8 }), 'pc')
+    const { row, plan, after } = rowsOf(start, page({ CON: '8', MaxHP: String(max), 'CLASS  LEVEL': 'Cleric 5' }), { maxHp: true })
+    assert.deepEqual([row('maxHp')?.to, row('maxHp')?.result, after.maxHp, after.hp, after.calculations?.hp?.bonus], [max, undefined, max, hp, bonus])
+    assert.deepEqual(plan.hp, hp < 8 ? { from: 8, to: hp } : undefined)
+    assert.equal(parseSheet(after, 'pc').maxHp, max)
+  }
+  const cursed = parseSheet(sheet({ calculations: { armor: { base: 10, dex: 'full', shield: false, bonus: -30 } } }), 'pc')
+  assert.equal(cursed.ac, 0)
+  assert.equal(rowsOf(cursed, page({ AC: '12' }), { ac: true }).after.ac, 12)
+})
+
 test('numbers that follow a ticked field by the sheet’s own rules are named in the preview', () => {
   const auto = parseSheet(sheet({ calculations: { armor: { base: 11, dex: 'full', shield: false, bonus: 0 } } }), 'pc')
   const { plan, row } = rowsOf(auto, page({ DEX: '14', AC: '18' }))

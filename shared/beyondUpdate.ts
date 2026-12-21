@@ -1,6 +1,6 @@
 import { abilities } from './model.ts'
 import type { Ability, Sheet } from './model.ts'
-import { abilityModifier, bonusForCheck, calculatedSheet, commonSkills, hitDiceByClass } from './characterStats.ts'
+import { abilityModifier, bonusForCheck, calculatedSheet, commonSkills, fixedMaxHp, hitDiceByClass } from './characterStats.ts'
 import type { CheckBonus, HitDie, Skill } from './characterStats.ts'
 import { parseSlots } from './conditions.ts'
 import type { SlotLevel } from './conditions.ts'
@@ -144,11 +144,17 @@ export function applyBeyondChanges(sheet: Sheet, changes: Pick<BeyondChange, 'ke
   if (to.has('speed')) next.speed = to.get('speed') as number
   for (const key of ['maxHp', 'ac', 'proficiency'] as const) if (to.has(key) && !calculatedBy(sheet, key)) next[key] = to.get(key) as number
   if (next.calculations) {
+    // Bonuses come from the sums before the calculator's own floor (1 HP, AC 0): a clamped result hides how far below it is.
     const { hp, armor } = next.calculations
-    const plain = calculatedSheet(next)
-    next.calculations = { ...next.calculations,
-      ...(hp ? { hp: { ...hp, bonus: Math.max(-200, Math.min(500, hp.bonus + ((to.get('maxHp') as number | undefined) ?? sheet.maxHp) - plain.maxHp)) } } : {}),
-      ...(armor && to.has('ac') ? { armor: { ...armor, bonus: Math.max(-30, Math.min(99, armor.bonus + (to.get('ac') as number) - plain.ac)) } } : {}) }
+    const maxHp = (to.get('maxHp') as number | undefined) ?? sheet.maxHp
+    if (hp && calculatedSheet(next).maxHp !== maxHp) {
+      const levels = fixedMaxHp({ ...hp, bonus: 0 }, abilityModifier(next.abilities.CON))
+      next.calculations = { ...next.calculations, hp: { ...hp, bonus: Math.max(-200, Math.min(500, maxHp - levels)) } }
+    }
+    if (armor && to.has('ac')) {
+      const worn = calculatedSheet({ ...next, calculations: { ...next.calculations, armor: { ...armor, bonus: 99 } } }).ac - 99
+      next.calculations = { ...next.calculations, armor: { ...armor, bonus: Math.max(-30, Math.min(99, (to.get('ac') as number) - worn)) } }
+    }
     next = calculatedSheet(next)
   }
   next.hp = next.maxHp < sheet.hp && next.maxHp !== sheet.maxHp ? next.maxHp : sheet.hp
