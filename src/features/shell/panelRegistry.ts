@@ -6,7 +6,7 @@
  * here and its content in Table. `roles` hides panels a seat cannot use, so
  * players never see DM tools.
  */
-export type PanelId = 'scenes' | 'sheets' | 'actor' | 'objects' | 'combat' | 'dice' | 'log' | 'handouts' | 'documents' | 'music' | 'world' | 'encounters' | 'manual' | 'items' | 'library' | 'account' | 'settings'
+export type PanelId = 'scenes' | 'sheets' | 'actor' | 'actor2' | 'objects' | 'combat' | 'dice' | 'log' | 'handouts' | 'documents' | 'music' | 'world' | 'encounters' | 'manual' | 'items' | 'library' | 'account' | 'settings'
 export type PanelGroup = 'board' | 'play' | 'personal'
 export type Role = 'dm' | 'player'
 
@@ -45,7 +45,9 @@ export const panels: readonly PanelDef[] = [
   { id: 'library', short: 'คลัง', label: 'คลังส่วนตัว', group: 'personal', roles: everyone, shortcut: 'B', inRail: true, keywords: 'library saved คลัง' },
   { id: 'account', short: 'บัญชี', label: 'ตั้งค่าบัญชี', group: 'personal', roles: everyone, inRail: true, keywords: 'account settings name logout บัญชี ออกจากระบบ' },
   { id: 'settings', short: 'ตั้งค่า', label: 'ตั้งค่าการแสดงผล', group: 'personal', roles: everyone, shortcut: 'P', inRail: true, keywords: 'settings preferences size scale sound motion grid tour help shortcut ตั้งค่า ขนาด เสียง แอนิเมชัน ทัวร์ ปุ่มลัด' },
-  { id: 'actor', label: 'ชีตตัวละคร', group: 'board', roles: everyone, inRail: false }
+  { id: 'actor', label: 'ชีตตัวละคร', group: 'board', roles: everyone, inRail: false },
+  // Another creature's sheet, opened while a pinned one stays above it.
+  { id: 'actor2', label: 'ชีตที่เปิดเพิ่ม', group: 'board', roles: everyone, inRail: false }
 ]
 
 export const groupLabels: Record<PanelGroup, string> = { board: 'กระดาน', play: 'การเล่น', personal: 'ส่วนตัว' }

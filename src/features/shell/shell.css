@@ -103,6 +103,20 @@
 .table .hud-dock-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 14px 16px; }
 .table .hud-dock .section-head h2 { color: var(--bh-text-strong); font-family: var(--bh-font-heading); }
 
+/* An open character sheet stays open: its pin says so in words, and on a phone it tucks into a small tab. */
+.hud-dock-panel[hidden] { display: none; }
+.table .hud-dock-keep { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: auto; padding: 0 10px; border-radius: var(--bh-radius-pill); font: 600 var(--bh-text-xs)/1 var(--bh-font-body); white-space: nowrap; }
+.table .sheet-tab {
+  position: absolute; z-index: 3; right: 8px; bottom: 140px; max-width: calc(50% - 12px); height: 48px;
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 12px;
+  border: 1px solid var(--hud-edge); border-radius: var(--bh-radius-pill); background: var(--hud-key);
+  color: var(--bh-text-strong); font: 700 var(--bh-text-sm)/1.2 var(--bh-font-heading); box-shadow: var(--hud-float);
+}
+.sheet-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table .hud-dock > .sheet-tab { position: static; flex: none; align-self: flex-end; margin-bottom: -4px; }
+/* The DM's combat panel takes the lower 53% of a phone; the tab sits on the board above it. */
+.table.with-combat > .sheet-tab { bottom: calc(53% + 8px); }
+
 /* Board furniture moves left of the rail. */
 .table .board-tools, .table .scale { right: calc(var(--hud-rail) + var(--hud-gap)); }
 .table .dice-tray { right: calc(var(--hud-rail) + var(--hud-gap)); }

@@ -26,7 +26,8 @@ import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
 import type { DrawArea } from '../spells/Spellbook.tsx'
 
-type Tab = 'overview' | 'actions' | 'spells' | 'rest' | 'inventory' | 'notes'
+const tabIds = ['overview', 'actions', 'spells', 'rest', 'inventory', 'notes'] as const
+type Tab = typeof tabIds[number]
 type Mode = 'normal' | 'advantage' | 'disadvantage'
 const signed = (value: number) => (value >= 0 ? '+' : '') + value
 
@@ -36,7 +37,7 @@ const signed = (value: number) => (value >= 0 ? '+' : '') + value
  * a weapon to attack with it. The roll options (advantage, proficiency, target,
  * cover) sit above and apply to the next roll. Editing opens SheetEditor.
  */
-export function SheetView({ actor, scene, room, send, edit, copy, preferredTarget, chooseTarget, drawArea, openTab }: {
+export function SheetView({ actor, scene, room, send, edit, copy, preferredTarget, chooseTarget, drawArea, openTab, startTab, onTab }: {
   actor: Actor; scene?: Scene; room: Snapshot; send: Send; edit: () => void; copy: () => void
   /** The creature picked on the board; it becomes this sheet's target when it is in the scene. */
   preferredTarget?: string
@@ -45,12 +46,16 @@ export function SheetView({ actor, scene, room, send, edit, copy, preferredTarge
   drawArea?: DrawArea
   /** 0.31: open a tab from outside (the Action Bar's Magic opens Spells); `at` makes a repeat count. */
   openTab?: { tab: 'spells'; at: number }
+  /** The tab this sheet was left on (it comes back there after a reload), and a callback when it changes. */
+  startTab?: string
+  onTab?: (tab: string) => void
 }) {
   const dm = room.me.role === 'dm'
   const xpRoom = room.settings?.advancement === 'xp'
   const overloaded = actor.kind === 'pc' && room.settings?.encumbrance !== false && carryingLoad(actor).over
-  const [tab, setTab] = useState<Tab>(openTab?.tab ?? 'overview')
+  const [tab, setTab] = useState<Tab>(openTab?.tab ?? tabIds.find(id => id === startTab) ?? 'overview')
   useEffect(() => { if (openTab) setTab(openTab.tab) }, [openTab?.at])
+  useEffect(() => { onTab?.(tab) }, [tab])
   const [levelling, setLevelling] = useState(false)
   const [mode, setMode] = useState<Mode>('normal')
   const [proficient, setProficient] = useState(false)
