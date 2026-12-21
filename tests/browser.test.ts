@@ -4603,3 +4603,44 @@ test('instant moves: a dropped object stays put while the server answers, and go
   await mine.until('8,5', 700)
   assert.deepEqual(await mine.seen(), ['4,6', '8,5'])
 })
+
+for (const kind of ['token', 'object'] as const) test('instant moves: while the reply to a drop is slow, the mover still sees the DM move the same ' + kind + ', also back to its first square', { timeout: 90000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Slow reply ' + kind)
+  const { dm, mira, bram, hero, sceneId } = table
+  await table.command(mira, { type: 'placeItem', sceneId, x: 3, y: 2, item: { name: 'Rope', description: '' } })
+  const id = kind === 'token' ? hero.id : (await table.state()).scenes[0].objects![0].id
+  const y = kind === 'token' ? 4 : 2
+  for (const page of [mira, bram]) await table.open(page)
+  await table.pick(mira, 3, y)
+  const mine = await watchToken(mira, id)
+  const theirs = await watchToken(bram, id)
+  for (const [x2, y2] of [[7, 5], [3, y]]) {
+    // Only the HTTP reply to Mira's drop is held; the socket keeps going.
+    let release!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    await mira.route('**/api/rooms/*/commands', async route => {
+      const response = await route.fetch()
+      await hold
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await table.grab(mira, 3, y)
+    await table.carry(mira, 5, y)
+    await mine.until('5,' + y)
+    await Promise.all([mine.restart(), theirs.restart()])
+    await mira.mouse.up()
+    await theirs.until('5,' + y)
+    await table.command(dm, kind === 'token' ? { type: 'move', sceneId, tokenId: id, x: x2, y: y2 } : { type: 'moveObject', sceneId, objectId: id, x: x2, y: y2 })
+    await theirs.until(x2 + ',' + y2)
+    await mine.until(x2 + ',' + y2, 2000)
+    release()
+    await mira.waitForTimeout(500)
+    assert.deepEqual(await mine.seen(), ['5,' + y, x2 + ',' + y2], 'one jump, and the late reply changes nothing')
+    // Start the next round from the first square again.
+    if (x2 !== 3) {
+      await table.command(dm, kind === 'token' ? { type: 'move', sceneId, tokenId: id, x: 3, y } : { type: 'moveObject', sceneId, objectId: id, x: 3, y })
+      await mine.until('3,' + y)
+    }
+  }
+})

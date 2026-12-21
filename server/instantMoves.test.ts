@@ -70,12 +70,33 @@ test('a drop lands on the latest room whatever changed meanwhile, once, and real
   assert.equal((await send({ type: 'moveObject', sceneId, objectId: chest.id, x: 7, y: 7, revision: stale }, dm)).status, 200)
   assert.deepEqual([await spot(hero.id), await spot(ghoul.id), await spot(chest.id)], [[4, 2], [6, 5], [7, 7]])
 
+  // The mover's own snapshots name the drop, so their screen need not wait for the reply. Nobody else's do.
+  const see = async (cookie: string) => (await fetch(path, { headers: { Cookie: cookie } })).json() as Promise<Snapshot>
+  assert.deepEqual((await see(mira)).landed, [first.commandId])
+  const dmLanded = (await see(dm)).landed!
+  assert.equal(dmLanded.length, 1)
+  assert.ok(!dmLanded.includes(first.commandId))
+  // A Blinded player learns nothing from the DM's drop of a creature they cannot see.
+  await run({ type: 'conditions', actorId: hero.actorId, conditions: [{ name: 'Blinded' }] })
+  const before = await see(mira)
+  assert.ok(!before.scenes[0].tokens.some(token => token.id === ghoul.id))
+  assert.equal((await send(drop(ghoul.id, 6, 5), dm)).status, 200)
+  assert.deepEqual({ ...(await see(mira)), revision: 0 }, { ...before, revision: 0 })
+  await run({ type: 'conditions', actorId: hero.actorId, conditions: [] })
+
   // The same token moved by the DM meanwhile: the drop that arrives last wins, on its own square.
   await run({ type: 'move', sceneId, tokenId: hero.id, x: 9, y: 9 })
   assert.equal((await send(first, mira)).status, 200, 'a resend is answered from its receipt')
   assert.deepEqual(await spot(hero.id), [9, 9], 'and does not move it again')
   assert.equal((await send(drop(hero.id, 5, 2), mira)).status, 200)
   assert.deepEqual(await spot(hero.id), [5, 2])
+
+  // Only the last few are kept, and a refused drop is never named.
+  const refused = { ...drop(ghoul.id, 0, 0), commandId: randomUUID() }
+  await send(refused, mira)
+  for (let count = 0; count < 30; count++) await send(drop(hero.id, 5, 2), mira)
+  const landed = (await see(mira)).landed!
+  assert.deepEqual([landed.length, landed.includes(refused.commandId)], [25, false])
 
   // Checked on the latest room: owner, locked layer, scene change, removed.
   assert.equal((await send(drop(ghoul.id, 0, 0), mira)).status, 403)

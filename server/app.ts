@@ -286,8 +286,10 @@ export async function createApp(database: Database, assetDirectory: string, dist
    * on, and every check (scene, owner, locked layer, still there, feet moved) runs on the latest room, so someone
    * else's roll or move meanwhile is no reason to refuse it. The same piece moved by two people: the last drop wins.
    */
-  const revisionFree = (command: Command) => command.type === 'stepCharacter' || command.type === 'chat' ||
-    command.type === 'moveObject' || (command.type === 'moveTokens' && command.tokens !== undefined)
+  const revisionFree = (command: Command) => command.type === 'stepCharacter' || command.type === 'chat' || isDrop(command)
+  const isDrop = (command: Command) => command.type === 'moveObject' || (command.type === 'moveTokens' && command.tokens !== undefined)
+  /** How many of a member's drops snapshots tell them about: more than their screen can have waiting (`queueLimit`). */
+  const landedKept = 25
   app.post('/api/rooms/:id/commands', async (req, res) => {
     const command = req.body as Command
     if (!command || typeof command.commandId !== 'string' || !uuid.test(command.commandId)) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
@@ -312,6 +314,8 @@ export async function createApp(database: Database, assetDirectory: string, dist
         [hash(clipboardSecret), member.profileId ?? '']
       )).rows[0]?.pieces : undefined
       const output = applyCommand(room, member, command, clipboard)
+      // Their screen holds a drop where it was let go until a snapshot names it here, however late this reply is.
+      if (isDrop(command)) room.landed = { ...room.landed, [member.id]: [...(room.landed?.[member.id] ?? []), command.commandId as string].slice(-landedKept) }
       await save(query, room)
       const receipt = { revision: room.revision, ...output }
       await query('INSERT INTO command_receipts VALUES ($1,$2,$3,$4,$5)', [...key, JSON.stringify(receipt)])

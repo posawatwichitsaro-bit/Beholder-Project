@@ -1,23 +1,28 @@
 import { create } from 'zustand'
 import type { Scene } from '../../shared/model.ts'
-import { currentRoom } from './roomStore.ts'
+import { commandId } from '../lib/api.ts'
+import { currentRoom, useRoomStore } from './roomStore.ts'
 import { sendCommand } from './useCommand.ts'
 import type { Command } from './useCommand.ts'
 
 export type Square = { x: number; y: number }
 /** A token or object let go on the board: where it was picked up and where it was dropped. */
 export type Dropped = { id: string; from: Square; to: Square }
-/** `revision`: the room the server made of it. Until a snapshot that new arrives, the drop is what the board shows. */
-type Drop = { key: number; sceneId: string; to: Map<string, Square>; revision?: number }
+/** `key`: its command id. `revision`: the room the server made of it, once the reply says so. */
+type Drop = { key: string; sceneId: string; to: Map<string, Square>; revision?: number }
 
 /**
  * Drops the server has not confirmed on this screen yet, oldest first. A dropped piece stays where it was let go: the
  * board draws the scene through `withDrops`, so no older snapshot, push or poll puts it back meanwhile. A drop ends when
- * a snapshot that has it arrives, or at once when the server refuses it.
+ * a snapshot that has it arrives (it names the drop's command id in `landed`, so a slow reply holds nothing up), or at
+ * once when the server refuses it. From then on the board shows whatever the snapshots say.
  */
 export const useDrops = create<{ drops: readonly Drop[] }>(() => ({ drops: [] }))
-let lastKey = 0
-const forget = (key: number) => useDrops.setState(state => ({ drops: state.drops.filter(drop => drop.key !== key) }))
+const forget = (key: string) => useDrops.setState(state => ({ drops: state.drops.filter(drop => drop.key !== key) }))
+useRoomStore.subscribe(({ room }) => {
+  const { drops } = useDrops.getState()
+  if (room?.landed && drops.some(drop => room.landed!.includes(drop.key))) useDrops.setState({ drops: drops.filter(drop => !room.landed!.includes(drop.key)) })
+})
 const waiting = (drop: Drop, revision: number) => drop.revision === undefined || drop.revision > revision
 
 /** The scene as this screen shows it: pieces with an unconfirmed drop stand on their (last) dropped square. */
@@ -39,12 +44,12 @@ export const dropObject = (sceneId: string, object: Dropped) =>
 
 /** The command names the squares themselves, so the server can take it on any later room and it still ends there. */
 async function drop(sceneId: string, pieces: Dropped[], command: Command): Promise<boolean> {
-  const key = ++lastKey
+  const key = commandId()
   const { revision } = currentRoom()
   useDrops.setState(state => ({ drops: [...state.drops.filter(item => waiting(item, revision)),
     { key, sceneId, to: new Map(pieces.map(piece => [piece.id, piece.to])) }] }))
   let confirmed = false
-  const sent = await sendCommand(command, undefined, receipt => {
+  const sent = await sendCommand({ ...command, commandId: key }, undefined, receipt => {
     if (typeof receipt.revision !== 'number') return
     confirmed = true
     useDrops.setState(state => ({ drops: state.drops.map(item => item.key === key ? { ...item, revision: receipt.revision as number } : item) }))

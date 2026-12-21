@@ -285,6 +285,8 @@ export type Room = {
   undoSteps?: Record<string, UndoStep[]>
   /** What each member undid and may redo (0.13); never sent in snapshots. */
   redoSteps?: Record<string, UndoStep[]>
+  /** The last board drops taken from each member, as command ids, newest last; a snapshot carries only the viewer's own. */
+  landed?: Record<string, string[]>
   /** Table rules the DM can switch. autoDamage: a hit applies its damage without waiting for the DM. */
   /**
    * Table rules the DM can switch. autoDamage: a hit applies its damage without waiting for the DM.
@@ -303,7 +305,9 @@ export type Room = {
   /** A world map the DM has open full screen for everyone. */
   presentingMap?: PresentingMap
 }
-export type Snapshot = Omit<Room, 'invite' | 'dmInvite' | 'actors' | 'members'> & {
+export type Snapshot = Omit<Room, 'invite' | 'dmInvite' | 'actors' | 'members' | 'landed'> & {
+  /** Command ids of the viewer's own recent drops that this snapshot already has. */
+  landed?: string[]
   me: Member; members: Member[]; invite?: string; dmInvite?: string; actors: Actor[]
   publicActors: (Pick<Actor, 'id' | 'name' | 'kind' | 'size' | 'portrait' | 'hp' | 'maxHp' | 'tempHp' | 'lootResult' | 'conditions' | 'effects'> & { lootable?: boolean; ac?: number
     /** 0.31: a creature whose HP the viewer may not read (a monster for a player): hp is a percentage of maxHp 100. */

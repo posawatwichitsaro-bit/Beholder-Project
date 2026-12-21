@@ -433,7 +433,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
     return { ...view, attack }
   })
   return {
-    id: room.id, name: room.name, revision: room.revision, me: publicMember(me), members: room.members.map(publicMember),
+    id: room.id, name: room.name, revision: room.revision, landed: room.landed?.[me.id], me: publicMember(me), members: room.members.map(publicMember),
     activeSceneId: room.activeSceneId, scenes, invite: dm ? room.invite : undefined, dmInvite: dm ? room.dmInvite : undefined,
     actors: room.actors.filter(actor => dm || actor.ownerId === me.id || (controlsActor(actor, me.id) && visible.has(actor.id)))
       .map(({ dmNotes, ...actor }) => ({ ...actor, ...(dm && dmNotes ? { dmNotes } : {}), portrait: actor.portrait ?? monsterPortrait(actor.monsterReference?.id), effects: visibleEffects(actor.effects, dm) })),

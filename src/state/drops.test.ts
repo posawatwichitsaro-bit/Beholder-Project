@@ -56,6 +56,29 @@ test('a drop shows at once and stays through stale updates until a snapshot has 
   assert.deepEqual(shown(), [9, 9], 'confirmed: later moves by others show')
 })
 
+test('a snapshot that names the drop ends it before the reply, and the token follows later moves, also back home', async () => {
+  for (const [later, revision] of [[[7, 5], 10], [[1, 1], 20]] as [[number, number], number][]) {
+    held = []
+    const { accept } = useRoomStore.getState()
+    accept(room(revision, { t1: [1, 1], t2: [2, 1] }))
+    const done = dropTokens('s1', [from('t1', [1, 1], [4, 3])])
+    await tick()
+    const key = held[0].body!.commandId as string
+    accept({ ...room(revision + 1, { t1: [1, 1], t2: [9, 1] }), landed: ['another'] })
+    assert.deepEqual(shown(), [4, 3], 'newer than the pick-up, but still from before the drop')
+    accept({ ...room(revision + 2, { t1: [4, 3], t2: [9, 1] }), landed: ['another', key] })
+    assert.deepEqual(shown(), [4, 3])
+    accept({ ...room(revision + 3, { t1: later, t2: [9, 1] }), landed: ['another', key] })
+    assert.deepEqual(shown(), later, 'the reply is still on its way')
+    accept(room(revision + 1, { t1: [1, 1], t2: [9, 1] }))
+    assert.deepEqual(shown(), later, 'an old push changes nothing')
+    await held[0].answer({ revision: revision + 2 })
+    assert.deepEqual(shown(), later)
+    await held[1].answer({ ...room(revision + 3, { t1: later, t2: [9, 1] }), landed: [key] })
+    assert.equal(await done, true)
+  }
+})
+
 test('a refused drop goes back the moment the server says no', async () => {
   const done = dropTokens('s1', [from('t1', [1, 1], [4, 3])])
   await tick()
