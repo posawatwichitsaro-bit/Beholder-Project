@@ -458,13 +458,13 @@ export function Table({ account, changeAccount }: AccountProps) {
     setSheetTab(tab ? { actorId: id, tab, at: Date.now() } : undefined)
     setBoardSelected(id)
     const kept = sheetPinned && actor ? actor.id : undefined
-    if (kept === id) { dispatchDock({ type: phone ? 'show' : 'open', id: 'actor' }); return }
+    if (kept === id) { dispatchDock(phone ? { type: 'show', id: 'actor' } : { type: 'open', id: 'actor' }); return }
     // A pinned sheet is not replaced: the other one opens under it. Only your main character takes the pinned place.
     if (kept && id !== mainToken?.actorId) { setOtherSheet(id); openPanel('actor2'); return }
     const own = room.actors.some(item => item.id === id && ownCharacter(item))
     setSelected(id)
     dispatchDock({ type: 'open', id: 'actor', pin: own && !(sheetOpen && selected === id) })
-    if (kept) { setOtherSheet(kept); if (!phone) openPanel('actor2') }
+    if (kept) { setOtherSheet(kept); openPanel('actor2'); dispatchDock({ type: 'show', id: 'actor' }) }
   }
   function closePanel(id: PanelId) {
     dispatchDock({ type: 'close', id })
@@ -693,6 +693,11 @@ export function Table({ account, changeAccount }: AccountProps) {
     }} />,
   }
 
+  // On a phone one sheet shows at a time: the tab stands for the tucked one, or for the second one while the first shows.
+  const frontSheet = dock.front === 'actor2' && otherOpen && otherActor ? 'actor2' : 'actor'
+  const backSheet = frontSheet === 'actor2' ? 'actor' : 'actor2'
+  const tabId = !phone ? undefined : dock.tucked ? frontSheet : dock.open.includes(backSheet) ? backSheet : undefined
+  const tabActor = tabId === 'actor' ? sheetOpen ? actor : undefined : otherOpen ? otherActor : undefined
   const roleDefs = panelsFor(role)
   /** DM: player characters with a main token in another scene but none in the scene on screen. */
   const partyMissing = dm && scene ? room.actors.filter(item => item.kind === 'pc' && !scene.tokens.some(token => token.actorId === item.id)
@@ -744,7 +749,8 @@ export function Table({ account, changeAccount }: AccountProps) {
     }))}
       pinned={dock.pinned} pin={id => dispatchDock({ type: 'pin', id })} close={closePanel}
       tuck={phone ? () => dispatchDock({ type: 'tuck' }) : undefined}
-      tab={phone && dock.tucked && sheetOpen ? actor?.name : undefined} show={() => dispatchDock({ type: 'show' })} />
+      hidden={!phone ? [] : dock.tucked ? ['actor', 'actor2'] : tabId ? [tabId] : []}
+      tab={tabId && tabActor && { name: tabActor.name, show: () => dispatchDock({ type: 'show', id: tabId }) }} />
     <section className="workspace" aria-label="ฉากปัจจุบัน">
       {scene ? <Board key={scene.id} command={commandHere} attackDrop={(attackerId, targetId) => {
         if (dm) { setCombatTarget(targetId); void commandHere({ type: 'sheetRoll', rollType: 'attack', actorId: attackerId, targetId }) }

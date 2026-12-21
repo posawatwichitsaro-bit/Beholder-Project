@@ -116,6 +116,12 @@
 .table .hud-dock > .sheet-tab { position: static; flex: none; align-self: flex-end; margin-bottom: -4px; }
 /* The DM's combat panel takes the lower 53% of a phone; the tab sits on the board above it. */
 .table.with-combat > .sheet-tab { bottom: calc(53% + 8px); }
+@media (max-width: 640px) {
+  /* In the strip under the dice bar, right of the board status: low and small enough that tokens on the squares there can be tapped. */
+  .table > .sheet-tab { z-index: 2; bottom: 9px; height: 36px; min-height: 0; max-width: 104px; padding: 0 10px; }
+  .table > .sheet-tab :is(.sheet-tab-word, .sheet-tab-name + svg) { display: none; }
+  .table.with-combat > .sheet-tab { bottom: 53%; }
+}
 
 /* Board furniture moves left of the rail. */
 .table .board-tools, .table .scale { right: calc(var(--hud-rail) + var(--hud-gap)); }

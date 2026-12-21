@@ -14,20 +14,19 @@ export type DockItem = { id: PanelId; key?: string; title: string; body: ReactNo
  * class so panel content styled for the drawer looks the same until each
  * panel is rebuilt with the UI kit.
  *
- * `tab` (phones only): the open sheet is tucked away and this small tab, named
- * after its character, stands for it. The sheet stays mounted, so it comes
- * back exactly as it was.
+ * Phones only: `hidden` panels stay mounted but out of sight, and `tab`, named
+ * after its character, brings one hidden sheet back exactly as it was.
  */
-export function Dock({ items, pinned, pin, close, tuck, tab, show }: {
+export function Dock({ items, pinned, pin, close, tuck, tab, hidden }: {
   items: DockItem[]; pinned: PanelId | null; pin: (id: PanelId) => void; close: (id: PanelId) => void
-  /** Phones only: tuck the sheet away. */
+  /** Phones only: tuck the sheets away. */
   tuck?: () => void
-  tab?: string; show: () => void
+  tab?: { name: string; show: () => void }; hidden: PanelId[]
 }) {
   const movable = useMovable('dock')
-  const shown = tab === undefined ? items : items.filter(item => item.id !== 'actor')
-  const back = tab !== undefined && <button type="button" className="sheet-tab" aria-label={'กลับไปที่ชีต ' + tab} onClick={show}>
-    <span aria-hidden="true" className="hud-dock-icon">{panelIcons.actor}</span><span className="sheet-tab-name">ชีต {tab}</span><ChevronUp size={16} aria-hidden="true" />
+  const shown = items.filter(item => !hidden.includes(item.id))
+  const back = tab && <button type="button" className="sheet-tab" aria-label={'กลับไปที่ชีต ' + tab.name} onClick={tab.show}>
+    <span aria-hidden="true" className="hud-dock-icon">{panelIcons.actor}</span><span className="sheet-tab-name"><span className="sheet-tab-word">ชีต </span>{tab.name}</span><ChevronUp size={16} aria-hidden="true" />
   </button>
   return <>
     <aside className="table-drawer panel hud-dock" id="table-drawer" aria-label="แผงเครื่องมือ" hidden={!shown.length} data-count={shown.length} {...movable}>
@@ -45,7 +44,7 @@ export function Dock({ items, pinned, pin, close, tuck, tab, show }: {
             {pinned === item.id && item.id !== 'actor' ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
             {item.id === 'actor' && <span aria-hidden="true">{pinned === 'actor' ? 'ค้างอยู่' : 'เปิดค้าง'}</span>}
           </button>}
-          {tuck && item.id === 'actor' && <button type="button" className="hud-dock-action" aria-label={'ย่อ ' + item.title} title="ย่อเป็นแท็บเล็ก" onClick={tuck}>
+          {tuck && (item.id === 'actor' || item.id === 'actor2') && <button type="button" className="hud-dock-action" aria-label={'ย่อ ' + item.title} title="ย่อเป็นแท็บเล็ก" onClick={tuck}>
             <ChevronDown size={16} aria-hidden="true" />
           </button>}
           <button type="button" className="hud-dock-action" aria-label={'ปิด ' + item.title} title="ปิด (Esc)" onClick={() => close(item.id)}>

@@ -33,7 +33,7 @@ test('stacking keeps the current panel and adds the new one under it, at most tw
 
 test('closing a pinned panel clears the pin', () => {
   const state = run({ type: 'open', id: 'scenes' }, { type: 'pin', id: 'scenes' }, { type: 'close', id: 'scenes' })
-  assert.deepEqual(state, { open: [], pinned: null, tucked: false })
+  assert.deepEqual(state, { open: [], pinned: null, tucked: false, front: 'actor' })
 })
 
 test('since 0.07 players get the Monster Manual and the SRD item panel too, with the same shortcuts', () => {
@@ -96,9 +96,20 @@ test('on a phone the sheet tucks away for another panel and comes back alone', (
   assert.equal(open.tucked, false)
   const tucked = dockReducer(open, { type: 'open', id: 'log' })
   assert.equal(tucked.tucked, true)
-  assert.deepEqual(dockReducer(tucked, { type: 'show' }), { open: ['actor'], pinned: 'actor', tucked: false })
+  assert.deepEqual(dockReducer(tucked, { type: 'show', id: 'actor' }), { open: ['actor'], pinned: 'actor', tucked: false, front: 'actor' })
   assert.equal(dockReducer(open, { type: 'closeAll' }).tucked, true)
   assert.equal(run({ type: 'open', id: 'log' }, { type: 'tuck' }).tucked, false, 'nothing to tuck without a sheet')
+})
+
+test('on a phone two open sheets take turns: showing or closing one never loses the other', () => {
+  const both = run({ type: 'open', id: 'actor', pin: true }, { type: 'open', id: 'actor2' })
+  assert.deepEqual([both.front, both.tucked], ['actor2', false])
+  const first = dockReducer(both, { type: 'show', id: 'actor' })
+  assert.deepEqual([first.open, first.front], [['actor', 'actor2'], 'actor'])
+  const tucked = dockReducer(both, { type: 'tuck' })
+  assert.deepEqual([tucked.open, tucked.front, tucked.tucked], [['actor', 'actor2'], 'actor2', true])
+  const closed = dockReducer(both, { type: 'close', id: 'actor2' })
+  assert.deepEqual([closed.open, closed.front, closed.tucked], [['actor'], 'actor', false], 'back to the first sheet')
 })
 
 test('the open sheet is remembered per room and broken storage is ignored', () => {
