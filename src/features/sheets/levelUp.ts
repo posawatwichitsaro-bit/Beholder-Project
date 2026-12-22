@@ -3,12 +3,10 @@ import { abilityModifier, calculatedSheet, hitDiceByClass, proficiencyForLevel }
 import type { HitDie } from '../../../shared/characterStats.ts'
 import { parseSlots } from '../../../shared/conditions.ts'
 import { keepSpent, pactField, setSlotMaxima, slotsForClasses } from '../../../shared/progression.ts'
-import { classResources } from '../../../shared/rest.ts'
+import { classNames, classResources } from '../../../shared/rest.ts'
 import type { Ability } from '../../../shared/model.ts'
 import { classInfo } from './wizard.ts'
 import type { ClassName } from './wizard.ts'
-
-const classNames = Object.keys(hitDiceByClass) as ClassName[]
 
 /** "Fighter 3 / Wizard 1" → [{ name: 'Fighter', level: 3 }, { name: 'Wizard', level: 1 }]. */
 export function classesOf(classLevel: string) {

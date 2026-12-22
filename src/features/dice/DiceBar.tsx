@@ -3,17 +3,15 @@ import type { ReactNode } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Minus, PanelBottom, PanelRight, Pin, PinOff, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { abilities } from '../../../shared/model.ts'
 import type { Actor, Roll, Scene, Snapshot } from '../../../shared/model.ts'
-import { abilityModifier, bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
+import { abilityModifier, bonusForCheck, commonSkills, signed } from '../../../shared/characterStats.ts'
 import type { Skill } from '../../../shared/characterStats.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { usePrefs } from '../../state/prefs.ts'
 import { MoveHandle, rollMenuProps, useMovable } from '../../ui/index.ts'
-import { composeFormula } from './dicePool.ts'
+import { composeFormula, dieSizes } from './dicePool.ts'
 import { diceOutcome } from './diceOutcome.ts'
 import { readyLabels, useWaiting } from './dice3d/waiting.ts'
 
-const sizes = [4, 6, 8, 10, 12, 20, 100] as const
-const signed = (value: number) => (value >= 0 ? '+' : '') + value
 
 /** A die in its own shape (d4 triangle … d20 icosahedron outline), so the bar reads as dice at a glance. */
 export function DieShape({ sides, size = 34 }: { sides: number; size?: number }) {
@@ -149,7 +147,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
       if (!state.current.open || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
       const target = event.target as HTMLElement | null
       if (target?.closest('input,select,textarea,[contenteditable]')) return
-      if (/^[1-7]$/.test(event.key)) { event.preventDefault(); add(sizes[Number(event.key) - 1], 1) }
+      if (/^[1-7]$/.test(event.key)) { event.preventDefault(); add(dieSizes[Number(event.key) - 1], 1) }
       else if (event.key === 'Enter' && state.current.formula) { event.preventDefault(); void roll(state.current.formula) }
       else if (event.key === 'Escape') clear()
     }
@@ -215,7 +213,7 @@ export function DiceBar({ room, scene, send, rolls, history, open, setOpen, priv
       <button type="button" className="dice-d20" aria-label={'ทอย ' + d20} title="ทอย d20 ทันที · คลิกขวาหรือกดค้างเพื่อเลือก Advantage / Disadvantage" {...d20Menu} onClick={() => void roll(d20)}>
         <DieShape sides={20} size={44} /><span>d20{modifier ? signed(modifier) : ''}</span></button>
       <div className="dice-pool" role="group" aria-label="เลือกลูกเต๋า">
-        {sizes.map((sides, index) => <span key={sides} className="dice-pick" data-active={pool[sides] ? 'true' : undefined}>
+        {dieSizes.map((sides, index) => <span key={sides} className="dice-pick" data-active={pool[sides] ? 'true' : undefined}>
           <button type="button" className="dice-face" aria-label={'เพิ่ม d' + sides} title={'เพิ่ม d' + sides + (open ? ' (' + (index + 1) + ')' : '')} onClick={() => add(sides, 1)}>
             <DieShape sides={sides} /><span>d{sides}</span>{pool[sides] ? <b>×{pool[sides]}</b> : null}
           </button>

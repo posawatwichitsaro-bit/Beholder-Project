@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Sparkles, Trash2 } from 'lucide-react'
 import type { Actor, KnownSpell, Scene, Snapshot } from '../../../shared/model.ts'
 import { controlsActor } from '../../../shared/model.ts'
+import { signed } from '../../../shared/characterStats.ts'
 import { parseSlots } from '../../../shared/conditions.ts'
 import { characterLevel } from '../../../shared/progression.ts'
 import { areaFor, scaledDice, scalesCleanly, spellLimits, spellsInText } from '../../../shared/spells.ts'
@@ -15,7 +16,6 @@ export type SpellTarget = { id: string; name: string; foe: boolean; down?: boole
 /** Ask the board for a spell's template; `done` gets the area once it is placed. */
 export type DrawArea = (shape: { kind: Area['kind']; squares: number; label: string }, done: (area: Area) => void) => void
 
-const signed = (value: number) => (value >= 0 ? '+' : '') + value
 
 /**
  * The sheet's SRD spells (0.13): cantrips and prepared spells by level, each

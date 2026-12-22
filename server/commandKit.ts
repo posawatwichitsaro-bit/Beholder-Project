@@ -3,7 +3,6 @@ import { damageKinds, noteLimit } from '../shared/model.ts'
 import type { Actor, DamageKind, InventoryItem, LogEntry, Member, Room } from '../shared/model.ts'
 import { Invalid } from './rules.ts'
 import { effectName, tiedTo } from '../shared/effects.ts'
-import { key } from '../shared/vision.ts'
 import { isCatalogArt } from '../shared/catalogArt.ts'
 
 /**
@@ -91,8 +90,7 @@ export function damageKind(value: unknown): DamageKind {
 }
 export const sceneOf = (room: Room, actorId: string) => room.scenes.find(scene => scene.tokens.some(token => token.actorId === actorId))?.id
 export const logLimit = 300
-/** Append an Adventure Log entry (keeps the most recent 300). */
-/** Add a line to the adventure log; `entryId` (a chat line's commandId, 0.32.2) lets the sender match it to what they sent. */
+/** Add a line to the Adventure Log (keeps the most recent 300); `entryId` (a chat line's commandId, 0.32.2) lets the sender match it to what they sent. */
 export function addLog(room: Room, entry: Omit<LogEntry, 'id' | 'at'>, entryId?: string) {
   const known = entryId && !(room.log ?? []).some(item => item.id === entryId)
   room.log = [...(room.log ?? []), { id: known ? entryId : id(), at: Date.now(), ...entry }].slice(-logLimit)
