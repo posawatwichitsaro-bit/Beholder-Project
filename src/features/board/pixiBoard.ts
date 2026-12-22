@@ -124,7 +124,9 @@ export class PixiBoard {
   private textResolution = 2
 
   /** Grid lines sit over the map and under the pieces, but are drawn in screen pixels (crisp 1 px at any zoom). */
-  private gridHolder = new Container()
+  // A render group of its own: the lines are redrawn on every camera step, and without it each redraw made Pixi
+  // rebuild its draw list for every piece on the board.
+  private gridHolder = new Container({ isRenderGroup: true })
 
   private constructor(app: Application) {
     this.app = app
@@ -160,7 +162,9 @@ export class PixiBoard {
     await app.init({
       canvas, width: Math.max(1, size.x), height: Math.max(1, size.y),
       resolution: Math.min(window.devicePixelRatio || 1, 1.5), autoDensity: false,
-      antialias: true, background: '#1d1714', preference: forcedRenderer() ?? 'webgl'
+      antialias: true, background: '#1d1714', preference: forcedRenderer() ?? 'webgl',
+      // Board.tsx finds what is under the pointer itself; Pixi need not search every piece on each pointer move.
+      eventFeatures: { move: false, globalMove: false }
     })
     return new PixiBoard(app)
   }

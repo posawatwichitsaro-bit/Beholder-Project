@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { Snapshot } from '../../shared/model.ts'
-import { api } from '../lib/api.ts'
+import { api, apiSince } from '../lib/api.ts'
+import { useDrops } from './drops.ts'
 import { roomPath, useRoomStore } from './roomStore.ts'
 
 /** How often the safety-net poll asks for a full snapshot, counted from the last answer. */
@@ -13,6 +14,17 @@ function acceptFor(roomId: string, next: Snapshot) {
   const store = useRoomStore.getState()
   if (store.room && store.room.id !== roomId) return
   store.accept(next)
+}
+
+/**
+ * A poll's answer. Most polls bring the room this screen already has: taking it again would draw the whole table
+ * again every 5 s for nothing. A drop still waiting for its answer does need the nudge (state/drops.ts).
+ */
+function acceptPolled(roomId: string, next: Snapshot | undefined) {
+  const { room } = useRoomStore.getState()
+  const known = room?.id === roomId && (!next || (next.revision === room.revision && JSON.stringify(next) === JSON.stringify(room)))
+  if (!known) { if (next) acceptFor(roomId, next) }
+  else if (useDrops.getState().drops.length) acceptFor(roomId, { ...room })
 }
 
 /** Fetch the latest snapshot of a room into the store. */
@@ -47,12 +59,13 @@ export function connectRoom(roomId: string) {
   open()
   let poll: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | undefined
+  let tag: string | undefined
   const tick = async () => {
     const current = request = new AbortController()
     const limit = setTimeout(() => current.abort(), pollTimeoutMs)
     try {
-      const next = await api<Snapshot>(roomPath(roomId), { signal: current.signal })
-      if (!closed) acceptFor(roomId, next)
+      const answer = await apiSince<Snapshot>(roomPath(roomId), tag, { signal: current.signal })
+      if (!closed) { tag = answer.tag; acceptPolled(roomId, answer.value) }
     } catch {
       // Offline, a server error or the time limit: the next poll tries again.
     } finally {

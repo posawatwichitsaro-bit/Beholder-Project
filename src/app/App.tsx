@@ -6,8 +6,11 @@ import { useRoomStore } from '../state/roomStore.ts'
 import { applyDisplayPrefs, usePrefs } from '../state/prefs.ts'
 import { Entry } from '../features/entry/Entry.tsx'
 import type { AccountProps } from '../features/entry/Entry.tsx'
-import { Table } from '../features/table/Table.tsx'
-import { UiKitGallery } from '../features/dev/UiKitGallery.tsx'
+import { onDemand, whenIdle } from '../lib/onDemand.tsx'
+
+const opening = <main className="entry"><p>กำลังเปิดโต๊ะ…</p></main>
+const Table = onDemand(() => import('../features/table/Table.tsx').then(file => file.Table), opening)
+const UiKitGallery = onDemand(() => import('../features/dev/UiKitGallery.tsx').then(file => file.UiKitGallery))
 
 /**
  * Routes
@@ -31,7 +34,9 @@ export function App() {
   const uiScale = usePrefs(state => state.uiScale)
   const reduceMotion = usePrefs(state => state.reduceMotion)
   useEffect(() => applyDisplayPrefs({ uiScale, reduceMotion }), [uiScale, reduceMotion])
-  if (loading) return <main className="entry"><p>กำลังเปิดโต๊ะ…</p></main>
+  // From the lobby the table is one click away: have it ready.
+  useEffect(() => whenIdle(Table.preload), [])
+  if (loading) return opening
   const props: AccountProps = { account, changeAccount: setAccount }
   return <BrowserRouter>
     <Routes>
@@ -92,7 +97,10 @@ function Join(props: AccountProps) {
  * the room again because the account email changes.
  */
 // 0.32.1: opening a room link fetches the board renderer while the app starts, not ~3 s later when the board mounts.
-if (typeof location !== 'undefined' && location.pathname.startsWith('/room/')) void import('../features/board/pixiBoard.ts').catch(() => {})
+if (typeof location !== 'undefined' && location.pathname.startsWith('/room/')) {
+  void Table.preload()
+  void import('../features/board/pixiBoard.ts').catch(() => {})
+}
 
 function RoomRoute(props: AccountProps) {
   const { id = '' } = useParams()
@@ -126,7 +134,9 @@ function RoomRoute(props: AccountProps) {
       return () => { active = false }
     }
     setLoading(true)
-    api<Snapshot>('/api/rooms/' + id).then(state => {
+    const table = Table.preload()
+    api<Snapshot>('/api/rooms/' + id).then(async state => {
+      await table
       if (!active) return
       setError('')
       useRoomStore.getState().enterRoom(state)
@@ -137,7 +147,7 @@ function RoomRoute(props: AccountProps) {
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [id, email, location.key])
-  if (loading) return <main className="entry"><p>กำลังเปิดโต๊ะ…</p></main>
+  if (loading) return opening
   if (room?.id === id) return <Table key={room.id + room.me.id} {...props} />
   return <Entry {...props} roomId={id} dmLink={false} enter={enter} initialError={error} />
 }
