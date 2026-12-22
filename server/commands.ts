@@ -371,7 +371,8 @@ const visibleEffects = (effects: Effect[] | undefined, dm: boolean) => dm ? effe
 /** 0.20: a monster's AC, and what changes it, stay with the DM. */
 const withoutAc = (effects: Effect[] | undefined) => effects?.map(({ ac: _ac, ...effect }) => effect)
 
-export function snapshot(room: Room, me: Member): Snapshot {
+/** What `me` may see of the room. `allRolls` keeps every roll instead of the last 40 (the older pages of the roll history). */
+export function snapshot(room: Room, me: Member, allRolls = false): Snapshot {
   const publicMember = ({ id, name, role }: Member): Member => ({ id, name, role })
   const dm = me.role === 'dm'
   // DM notes (0.13) never leave the server for players.
@@ -455,7 +456,7 @@ export function snapshot(room: Room, me: Member): Snapshot {
         effects: showAc ? visibleEffects(effects, dm) : withoutAc(visibleEffects(effects, dm)), lootable: kind === 'monster' && life === 'dead', ...(showAc ? { ac } : {}) }
     }),
     templates: dm ? room.templates : [],
-    rolls: rolls.slice(-40),
+    rolls: allRolls ? rolls : rolls.slice(-40),
     log: visibleLog(room, me).slice(-80).map(entry => unseen.length ? { ...entry, text: mask(entry.text) } : entry),
     settings: room.settings,
     music: room.music,

@@ -3,3 +3,7 @@ dist
 .git
 .data
 .env
+# Database dumps and uploaded files must not end up inside the app image.
+backups
+.env.*
+.claude
