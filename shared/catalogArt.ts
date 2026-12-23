@@ -25,6 +25,8 @@ export function boardArt(item: { ref?: string; image?: string }) {
   return (item.ref && objectByRef.get(item.ref)) || itemIcon(item.ref) || item.image
 }
 
+/** One of the older catalog pictures of items, kept for the board and for items saved with its path. */
+export const isInventoryArt = (image: string) => inventoryImages.has(image)
 export const isMonsterArt = (image: string) => monsterImages.has(image)
 export const sceneArtByImage = (image: string) => objectImages.get(image)
 export const isCatalogArt = (image: string) => monsterImages.has(image) || inventoryImages.has(image) || objectImages.has(image)
