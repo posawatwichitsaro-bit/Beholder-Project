@@ -8,7 +8,8 @@ import { rollMenuProps } from '../../ui/RollMenu.tsx'
 import type { ActionBarModel, CustomAction, UseActionOptions } from '../../../shared/actions.ts'
 import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { BarAction } from './types.ts'
-import { ActionOptions, asksOptions } from './ActionOptions.tsx'
+import { ActionOptions } from './ActionOptions.tsx'
+import { asksOptions, onlySlot } from './slotChoice.ts'
 import { isSideways, readPref, writePref } from './prefs.ts'
 import { ActionIcon } from '../../ui/ActionIcon.tsx'
 import { costMarks } from './costMarks.ts'
@@ -63,7 +64,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   function press(def: BarAction, mode?: RollMode) {
     // 0.32: anything with a choice (slot, Ritual, points, mode, skill, Shove) asks it in the one option panel first.
     if (asksOptions(def, header.inCombat)) { setPicking({ def, mode }); return }
-    go(def, mode ? { rollMode: mode } : {})
+    go(def, { ...onlySlot(def), ...(mode ? { rollMode: mode } : {}) })
   }
   function go(def: BarAction, options: UseActionOptions) {
     setPicking(undefined)
