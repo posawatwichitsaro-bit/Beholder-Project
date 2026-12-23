@@ -2,9 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { HardDrive, Trash2, Minimize2 } from 'lucide-react'
 import { fileKinds, sizeText } from '../../../shared/storage.ts'
 import type { FileKind, StorageReport } from '../../../shared/storage.ts'
-import { api } from '../../lib/api.ts'
-
-const json = (body: object) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+import { api, json } from '../../lib/api.ts'
 
 /**
  * "พื้นที่ของฉัน" (0.20): what this account stores, by kind and room, largest first.

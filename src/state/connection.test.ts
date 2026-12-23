@@ -3,13 +3,14 @@ import { afterEach, beforeEach, mock, test } from 'node:test'
 import type { Snapshot } from '../../shared/model.ts'
 import { useRoomStore } from './roomStore.ts'
 import { connectRoom } from './connection.ts'
+import { useDrops } from './drops.ts'
 
 /**
  * The room poll is a safety net under the WebSocket. On a slow link a full snapshot (~1 MB) can take
  * longer than the 5 s poll: the old setInterval then stacked request on request (Dec 6: one GET took
  * 73 s, 60 s of it queued behind earlier ones). A poll must wait for its own answer before the next.
  */
-type Call = { url: string; signal?: AbortSignal; answer: (snapshot: Snapshot) => void }
+type Call = { url: string; signal?: AbortSignal; tag?: string; answer: (snapshot: Snapshot, tag?: string) => void; unchanged: () => void }
 let calls: Call[] = []
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 const room = (id: string, revision: number) => ({ id, revision } as Snapshot)
@@ -24,7 +25,9 @@ beforeEach(() => {
     fetch: (url: string, options?: RequestInit) => new Promise((resolve, reject) => {
       const signal = options?.signal ?? undefined
       signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
-      calls.push({ url, signal, answer: snapshot => resolve({ ok: true, status: 200, json: async () => snapshot }) })
+      calls.push({ url, signal, tag: (options?.headers as Record<string, string> | undefined)?.['If-None-Match'],
+        answer: (snapshot, tag) => resolve({ ok: true, status: 200, headers: new Headers(tag ? { ETag: tag } : {}), json: async () => snapshot }),
+        unchanged: () => resolve({ ok: false, status: 304, headers: new Headers() }) })
     })
   })
   useRoomStore.getState().enterRoom(room('a', 1))
@@ -77,4 +80,27 @@ test('leaving a room stops its poll, and its late answer never lands in the next
   mock.timers.tick(5000)
   assert.deepEqual(calls.slice(1).map(call => call.url), ['/api/rooms/b'])
   stopB()
+})
+
+test('a poll that brings nothing new does not draw the table again; a changed room and an unconfirmed drop still do', async () => {
+  const stop = connectRoom('a')
+  const poll = async (answer: (call: Call) => void) => { mock.timers.tick(5000); answer(calls.at(-1)!); await flush() }
+  let draws = 0
+  const off = useRoomStore.subscribe((state, before) => { if (state.room !== before.room) draws++ })
+  await poll(call => call.answer(room('a', 1), 'W/"one"'))
+  assert.equal(draws, 0, 'the same room was taken again')
+  await poll(call => call.unchanged())
+  assert.equal(calls[1].tag, 'W/"one"')
+  assert.equal(draws, 0)
+  // Same revision, other content (a table restored from a backup): taken.
+  await poll(call => call.answer({ ...room('a', 1), name: 'Restored' } as Snapshot, 'W/"two"'))
+  assert.equal(draws, 1)
+  await poll(call => call.answer(room('a', 2), 'W/"three"'))
+  assert.equal(draws, 2)
+  useDrops.setState({ drops: [{ key: 'k', sceneId: 's', to: new Map() }] })
+  await poll(call => call.unchanged())
+  assert.equal(draws, 3, 'a waiting drop was not nudged')
+  useDrops.setState({ drops: [] })
+  off()
+  stop()
 })

@@ -1,7 +1,6 @@
 import { sizes } from '../../shared/model.ts'
-import type { Actor, Roll, Room, Scene, Token } from '../../shared/model.ts'
+import type { Actor, Room, Scene } from '../../shared/model.ts'
 import { d20, Invalid } from '../rules.ts'
-import { key } from '../../shared/vision.ts'
 import { encounterLimits, spreadAround, xpForCr } from '../../shared/encounters.ts'
 import type { Encounter } from '../../shared/encounters.ts'
 import { monsterSheet } from '../../shared/monsterManual.ts'

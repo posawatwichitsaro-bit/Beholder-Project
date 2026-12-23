@@ -3,9 +3,7 @@ import { Minus, Plus, RotateCcw } from 'lucide-react'
 import type { Roll } from '../../../shared/model.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { rollMenuProps } from '../../ui/index.ts'
-import { composeFormula } from './dicePool.ts'
-
-const sizes = [4, 6, 8, 10, 12, 20, 100] as const
+import { composeFormula, dieSizes } from './dicePool.ts'
 
 /**
  * Build a roll by tapping dice (each tap adds one: d6 d6 d4 → 2d6+1d4), nudge
@@ -32,7 +30,7 @@ export function DiceRoller({ send, rolls, me }: { send: Send; rolls: Roll[]; me:
   const d20Menu = rollMenuProps(mode => void roll(d20, mode === 'advantage' ? { advantage: true } : mode === 'disadvantage' ? { disadvantage: true } : undefined), { title: 'd20' })
   return <div className="dice-roller">
     <div className="dice-pool" role="group" aria-label="เลือกลูกเต๋า">
-      {sizes.map(sides => <div key={sides} className="dice-pick" data-active={pool[sides] ? 'true' : undefined}>
+      {dieSizes.map(sides => <div key={sides} className="dice-pick" data-active={pool[sides] ? 'true' : undefined}>
         <button type="button" className="dice-face" aria-label={'เพิ่ม d' + sides} {...(sides === 20 ? d20Menu : {})} onClick={() => add(sides, 1)}>
           <span>d{sides}</span>{pool[sides] ? <b>×{pool[sides]}</b> : null}
         </button>

@@ -19,8 +19,8 @@ export const fullCasterSlots = [
   [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1],
   [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 3, 2, 2, 1, 1]
 ]
-const fullCasters: string[] = ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Wizard']
-const halfCasters: string[] = ['Paladin', 'Ranger', 'Artificer']
+export const fullCasters: string[] = ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Wizard']
+export const halfCasters: string[] = ['Paladin', 'Ranger', 'Artificer']
 
 const asText = (counts: number[]) => counts.map((count, index) => 'L' + (index + 1) + ' ' + count + '/' + count).join(', ')
 

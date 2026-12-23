@@ -4,7 +4,7 @@ import express from 'express'
 import type { Request, Response, NextFunction } from 'express'
 import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, writeFile, unlink } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { landedKept } from '../shared/model.ts'
@@ -372,7 +372,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
     }
   }
   app.put('/api/rooms/:id/scenes/:sceneId/map', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
-    const stored = await uploadImage(req, 'map', (room, file) => {
+    await uploadImage(req, 'map', (room, file) => {
         const scene = room.scenes.find(item => item.id === req.params.sceneId)
         if (!scene) throw new Invalid('ไม่พบฉาก')
         scene.map = file
@@ -396,7 +396,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
   })
   // Handout pictures (0.14): the DM uploads one per handout; only the DM and the handout's recipients can open it.
   app.put('/api/rooms/:id/handouts/:handoutId/image', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
-    const stored = await uploadImage(req, 'handout', (room, file) => {
+    await uploadImage(req, 'handout', (room, file) => {
         const handout = room.handouts?.find(item => item.id === req.params.handoutId)
         if (!handout) throw new Invalid('ไม่พบ Cutscene')
         handout.image = file
@@ -434,7 +434,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
   })
   // World map pictures (0.16): the DM uploads one per map; players can open it once the map is shared.
   app.put('/api/rooms/:id/world/:mapId/image', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '25mb' }), async (req, res) => {
-    const stored = await uploadImage(req, 'world', (room, file) => {
+    await uploadImage(req, 'world', (room, file) => {
         const map = room.worldMaps?.find(item => item.id === req.params.mapId)
         if (!map) throw new Invalid('ไม่พบแผนที่')
         map.image = file

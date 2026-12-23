@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Actor, InventoryItem, LootSkill, Snapshot } from '../../../shared/model.ts'
 import { commandId } from '../../lib/api.ts'
 import { armorFromCatalog, weaponAttack, withMagicBonus } from '../../../shared/itemCatalog.ts'
-import { itemIcon } from '../../../shared/catalogArt.ts'
+import { ItemIcon } from '../items/ItemIcon.tsx'
 import { ItemCatalogPicker, loadItemCatalog } from '../items/ItemCatalogPicker.tsx'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { itemLights } from '../../../shared/vision.ts'
@@ -37,9 +37,8 @@ export const blankItem = (bonus = false): InventoryItem => ({
 const firstLine = (text: string) => text.split(/\r?\n/)[0]
 
 export function ItemName({ item, loot = false }: { item: InventoryItem; loot?: boolean }) {
-  const image = item.image ?? itemIcon(item.ref)
   return <div className="item-name">
-    <span className={loot && item.lootTier === 'bonus' ? 'bonus-loot' : undefined}>{image && <img className="catalog-item-icon" src={image} alt="" />} {item.name}{(item.quantity ?? 1) > 1 && ' ×' + item.quantity}</span>
+    <span className={loot && item.lootTier === 'bonus' ? 'bonus-loot' : undefined}><ItemIcon item={item} /> {item.name}{(item.quantity ?? 1) > 1 && ' ×' + item.quantity}</span>
     {(item.rarity || item.attunement) && <span className="item-badges">
       {item.rarity && <span data-rarity={item.rarity}>{item.rarity}</span>}{item.attunement && <span>Attunement</span>}
     </span>}

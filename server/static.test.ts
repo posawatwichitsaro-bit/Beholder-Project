@@ -164,6 +164,13 @@ test('a room is compressed on request and never publicly cacheable', async () =>
   assert.equal(gzip.headers['content-encoding'], 'gzip')
   assert.equal(brotliDecompressSync(br.body).toString(), plain.body.toString())
   assert.equal(gunzipSync(gzip.body).toString(), plain.body.toString())
+  // The answer is named, so a poll that already has it gets it back empty; anyone without a seat still gets nothing.
+  const tag = br.headers.etag!
+  const again = await raw(path, { ...browser, Cookie: cookie, 'If-None-Match': tag })
+  assert.deepEqual([again.status, again.body.length, again.headers['cache-control']], [304, 0, 'private, no-store'])
+  assert.equal((await raw(path, { ...browser, 'If-None-Match': tag })).status, 403)
+  await raw(path + '/commands', { ...json, Cookie: cookie }, 'POST', JSON.stringify({ type: 'chat', text: 'more', revision, commandId: crypto.randomUUID() }))
+  assert.equal((await raw(path, { ...browser, Cookie: cookie, 'If-None-Match': tag })).status, 200)
   const joined = await raw('/api/join', json, 'POST', JSON.stringify({ invite: room.invite, name: 'Lyra' }))
   assert.equal(joined.status, 200)
   assert.equal(joined.headers['content-encoding'], 'br')

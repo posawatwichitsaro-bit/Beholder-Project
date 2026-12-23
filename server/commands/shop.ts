@@ -1,7 +1,7 @@
 import { Invalid } from '../rules.ts'
 import { coinKinds, collectCoins, formatCopper, maxCoins, pay, shopLimits, shopPrice } from '../../shared/shop.ts'
 import type { Coins, ShopItem } from '../../shared/shop.ts'
-import { id, text, number, record, get, requireDM, parseItem, addLog, unhandled } from '../commandKit.ts'
+import { id, number, record, get, requireDM, parseItem, addLog, unhandled } from '../commandKit.ts'
 import type { CommandContext } from '../commands.ts'
 
 /** A shop ware (0.15): an item and its price in copper; no price means the table agrees one. */

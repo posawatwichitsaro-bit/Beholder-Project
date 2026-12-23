@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import { abilities } from '../../../shared/model.ts'
 import type { Ability, Sheet } from '../../../shared/model.ts'
-import { abilityModifier, armorPresets, hitDiceByClass } from '../../../shared/characterStats.ts'
+import { abilityModifier, armorPresets, hitDiceByClass, signed } from '../../../shared/characterStats.ts'
 import { Button, Dialog } from '../../ui/index.ts'
 import { PictureInput } from './PictureInput.tsx'
 import { PregenPicker } from './PregenPicker.tsx'
@@ -19,7 +19,6 @@ const rollDie = () => {
   do crypto.getRandomValues(value); while (value[0] >= 252)
   return value[0] % 6 + 1
 }
-const signed = (value: number) => (value >= 0 ? '+' : '') + value
 
 /**
  * New character, one question at a time: who → class & level → ability
