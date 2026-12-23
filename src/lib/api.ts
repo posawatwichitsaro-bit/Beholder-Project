@@ -6,8 +6,18 @@ export class ApiError extends Error {
   }
 }
 
+/** `api`, but an answer the server says is still `tag` comes back without its body. */
+export async function apiSince<T>(url: string, tag: string | undefined, options?: RequestInit): Promise<{ value?: T; tag?: string }> {
+  const response = await fetch(url, { ...options, ...(tag ? { headers: { 'If-None-Match': tag } } : {}) })
+  if (response.status === 304) return { tag }
+  return { value: await answer<T>(response), tag: response.headers?.get('ETag') ?? undefined }
+}
+
 export async function api<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, options)
+  return answer<T>(await fetch(url, options))
+}
+
+async function answer<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}))
     throw new ApiError(response.status, problem.error ?? 'เชื่อมต่อไม่สำเร็จ')

@@ -2,6 +2,7 @@ import express from 'express'
 import type { Request, Response } from 'express'
 import { stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { brotliCompress, constants, gzip } from 'node:zlib'
 
@@ -63,10 +64,14 @@ const smallest = 4096
 /**
  * `res.json` for the answers that can reach a megabyte (a whole room), compressed off the main thread.
  * Cache-Control is left as the /api middleware set it: private, no-store.
+ * A client that names the answer it already has (If-None-Match) gets an empty 304 when nothing changed.
  */
 export async function sendLargeJson(req: Request, res: Response, value: unknown) {
   const body = Buffer.from(JSON.stringify(value))
-  res.type('json').vary('Accept-Encoding')
+  const tag = 'W/"' + createHash('sha1').update(body).digest('base64url') + '"'
+  res.vary('Accept-Encoding').set('ETag', tag)
+  if (req.headers['if-none-match'] === tag) return void res.status(304).end()
+  res.type('json')
   const encoding = body.length >= smallest && (req.acceptsEncodings('br') || req.acceptsEncodings('gzip'))
   if (!encoding) return void res.send(body)
   const packed = encoding === 'br'
