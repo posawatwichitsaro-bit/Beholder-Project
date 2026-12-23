@@ -81,6 +81,8 @@
 .queue-rolling { opacity: .72; }
 .queue-rolling .queue-line { font-style: italic; }
 .queue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.queue-all { padding: 8px 12px; border-bottom: 1px solid var(--bh-parchment-line); }
+.queue-all button { flex: 1 1 auto; }
 .queue-actions select, .queue-actions input { flex: 1 1 90px; background: #f8efdc; border-color: var(--bh-parchment-line); color: var(--bh-ink); min-height: 32px; }
 .table .damage-queue button:not(.primary) { background: transparent; border-color: var(--bh-parchment-line); color: var(--bh-ink); }
 .table .damage-queue button:not(.primary):hover { background: var(--bh-ink); color: var(--bh-text-strong); }
