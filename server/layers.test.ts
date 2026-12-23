@@ -67,3 +67,15 @@ test('hiding, locking and ordering layers; a hidden lantern lights nothing for p
   run(dm, { type: 'setLayer', tokenIds: [room.scenes[0].tokens.find(token => token.actorId === 'bandit')!.id], layer: 'dm' })
   assert.ok(!seen().has('6,3'), 'a hidden torch gives players no light')
 })
+
+test('older pages of the roll history hide the same names as the first', () => {
+  const { room, run } = table()
+  run(dm, { type: 'place', actorId: 'bandit', x: 3, y: 0, layer: 'dm' })
+  const roll = { name: 'DM', formula: '1d20', faces: [9], modifier: 0, total: 9 }
+  room.rolls = Array.from({ length: 60 }, (_, index) => ({ ...roll, id: 'roll' + index, label: 'Shortsword · Bandit' }))
+  const player = snapshot(roundTrip(room), mira, true)
+  assert.equal(player.rolls.length, 60)
+  assert.ok(player.rolls.every(entry => !entry.label.includes('Bandit')))
+  assert.equal(snapshot(room, mira).rolls.length, 40, 'a normal snapshot keeps the last 40')
+  assert.ok(snapshot(room, dm, true).rolls[0].label.includes('Bandit'))
+})

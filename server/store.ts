@@ -15,6 +15,8 @@ export async function migrate(database: Database) {
 
 export function postgres(connectionString: string): Database {
   const pool = new pg.Pool({ connectionString })
+  // An idle connection the database drops (a restart, say) is replaced on the next query; unheard, this event ends the server.
+  pool.on('error', error => console.error('database connection lost:', error.message))
   return {
     query: (sql, values) => pool.query(sql, values),
     async transaction(work) {

@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { landedKept } from '../shared/model.ts'
 import type { Member, Room, TableSummary } from '../shared/model.ts'
-import { addLog, applyCommand, Conflict, copyBoardSelection, Forbidden, snapshot, text, visibleRolls } from './commands.ts'
+import { addLog, applyCommand, Conflict, copyBoardSelection, Forbidden, snapshot, text } from './commands.ts'
 import type { BoardPiece, Command } from './commands.ts'
 import { Invalid } from './rules.ts'
 import type { Database, Query } from './store.ts'
@@ -21,7 +21,7 @@ import { maskedMap } from './mapMask.ts'
 import { createAuthThrottle } from './authThrottle.ts'
 import { accountRoutes } from './account.ts'
 import { accountCookie, activeProfile, profileSecret, secureCookie } from './profiles.ts'
-import { adoptStoredFiles, encodeImage, fileRoutes, ownerKey, saveFile } from './files.ts'
+import { adoptStoredFiles, encodeImage, fileRoutes, ownerKey, saveFile, uploadName } from './files.ts'
 import { clientRoutes, sendLargeJson } from './static.ts'
 import type { FileKind } from '../shared/storage.ts'
 
@@ -69,7 +69,8 @@ export async function createApp(database: Database, assetDirectory: string, dist
   const app = express()
   app.disable('x-powered-by')
   const server = createServer(app)
-  const sockets = new WebSocketServer({ noServer: true })
+  // Browsers only listen on this socket; anything longer than a ping is refused (the default allows 100 MB a message).
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 })
   const subscribers = new Map<WebSocket, { roomId: string; memberId: string; accountSecret?: string; sessionExpires?: number }>()
 
   async function roomBy(query: Query, id: string, lock = false) {
@@ -148,8 +149,13 @@ export async function createApp(database: Database, assetDirectory: string, dist
     origin === undefined || (hasPublicOrigin ? publicOrigins.includes(origin) : origin === (host && (secure ? 'https://' : 'http://') + host))
   const allowAttempt = createAuthThrottle()
 
+  app.use((_req, res, next) => {
+    // No other site may put the table in a frame and trick someone into clicking it.
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self'" })
+    next()
+  })
   app.use('/api', (req, res, next) => {
-    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+    res.set('Cache-Control', 'private, no-store')
     const site = req.headers['sec-fetch-site']
     if (site === 'cross-site' || site === 'same-site' || !sameOrigin(req.headers.origin, req.headers.host, req.secure)) {
       return next(new Forbidden('Origin ไม่ถูกต้อง'))
@@ -258,7 +264,8 @@ export async function createApp(database: Database, assetDirectory: string, dist
   app.get('/api/rooms/:id/rolls', async (req, res) => {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
     const room = await roomBy(database.query, req.params.id)
-    const rolls = visibleRolls(room, memberOf(room, id))
+    // From the snapshot, so an older page hides the same names (creatures on a hidden layer or out of sight) as the first.
+    const { rolls } = snapshot(room, memberOf(room, id), true)
     const end = req.query.before ? rolls.findIndex(roll => roll.id === req.query.before) : rolls.length
     res.json(end < 0 ? [] : rolls.slice(Math.max(0, end - 40), end))
   })
@@ -450,7 +457,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Invalid('ใช้ไฟล์ MP3 หรือ Ogg ไม่เกิน 20 MB')
     const mime = audioType(req.body)
     if (!mime) throw new Invalid('ไฟล์นี้ไม่ใช่ MP3 หรือ Ogg')
-    const name = decodeURIComponent(String(req.headers['x-file-name'] ?? 'เพลง')).replace(/\.[a-z0-9]+$/i, '').slice(0, 80) || 'เพลง'
+    const name = uploadName(req, 'เพลง').replace(/\.[a-z0-9]+$/i, '').slice(0, 80) || 'เพลง'
     let stored: Awaited<ReturnType<typeof saveFile>> | undefined
     try {
       const room = await database.transaction(async query => {

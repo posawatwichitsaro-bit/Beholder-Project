@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, stat, statfs, unlink, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Router } from 'express'
+import type { Request } from 'express'
 import express from 'express'
 import sharp from 'sharp'
 import type { Member, Room } from '../shared/model.ts'
@@ -39,6 +40,10 @@ export async function checkSpace(query: Query, directory: string, owner: string,
   if (used + bytes > quota) {
     throw new Invalid(quotaFullText + ' (ใช้ ' + gb(used) + ' จาก ' + gb(quota) + ') · ลบหรือบีบอัดไฟล์ที่หน้า "พื้นที่ของฉัน"')
   }
+}
+/** The file name a browser sent (percent-encoded in a header); one that cannot be decoded is the sender's mistake, not a server error. */
+export function uploadName(req: Request, fallback = '') {
+  try { return decodeURIComponent(String(req.headers['x-file-name'] ?? fallback)) } catch { throw new Invalid('ชื่อไฟล์ไม่ถูกต้อง') }
 }
 const gb = (bytes: number) => bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + ' GB' : Math.round(bytes / 1024 ** 2) + ' MB'
 
@@ -199,7 +204,7 @@ export function fileRoutes(database: Database, directory: string, rewrite: (room
     const { rows } = await database.query<{ count: string }>("SELECT count(*)::text AS count FROM stored_files WHERE owner_key = $1 AND kind = 'token'", [me])
     if (Number(rows[0].count) >= storageLimits.tokens) throw new Invalid('คลัง Token เก็บได้ ' + storageLimits.tokens + ' รูป')
     const image = await encodeImage(req.body, 100, 512)
-    const name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')).replace(/\.[a-z0-9]+$/i, '')
+    const name = uploadName(req).replace(/\.[a-z0-9]+$/i, '')
     const file = await database.transaction(query => saveFile(query, directory, { owner: me, kind: 'token', name, ...image }))
     res.status(201).json({ id: file.id, name, bytes: image.bytes.length })
   })
