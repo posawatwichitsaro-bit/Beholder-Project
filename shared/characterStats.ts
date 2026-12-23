@@ -14,6 +14,8 @@ export const armorPresets = {
   'Mage Armor': { base: 13, dex: 'full' }
 } as const
 export type HitDie = 6 | 8 | 10 | 12
+/** A modifier the way a sheet shows it: +3, +0, -1. */
+export const signed = (value: number) => (value >= 0 ? '+' : '') + value
 export type ArmorSettings = {
   base: number; dex: 'full' | 'medium' | 'none'; shield: boolean; bonus: number; extra?: Ability
   /** Magic bonus of the worn armor and of the shield (+1 to +3), kept apart so re-equipping never stacks. */

@@ -3,6 +3,7 @@ import type { Ability, DamageKind, Sheet, Size } from '../../../shared/model.ts'
 import { abilityModifier, armorPresets, calculatedSheet, commonSkills, hitDiceByClass, proficiencyForLevel } from '../../../shared/characterStats.ts'
 const commonSkillAbility = (skill: Skill): Ability => commonSkills[skill]
 import type { CheckBonus, HitDie, Skill } from '../../../shared/characterStats.ts'
+import { fullCasters, fullCasterSlots, halfCasters } from '../../../shared/progression.ts'
 import { backgrounds, isBackground, isSpecies, species, speciesLine, withBackground } from './origins.ts'
 import type { BackgroundBonus } from './origins.ts'
 
@@ -26,15 +27,6 @@ export const classInfo: Record<ClassName, { saves: [Ability, Ability]; order: Ab
 }
 
 export const standardArray = [15, 14, 13, 12, 10, 8] as const
-
-/** Spell slots per level for a full caster (SRD 5.2.1 spellcasting tables), index = character level − 1. */
-const fullCasterSlots = [
-  [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2],
-  [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1],
-  [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 3, 2, 2, 1, 1]
-]
-const fullCasters: ClassName[] = ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Wizard']
-const halfCasters: ClassName[] = ['Paladin', 'Ranger', 'Artificer']
 
 /** Starting spell slots as "L1 4/4, L2 2/2" (pact magic for Warlocks); empty for non-casters. */
 export function spellSlotsFor(className: ClassName, level: number) {

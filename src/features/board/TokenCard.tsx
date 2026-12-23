@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Footprints, HeartPulse, Shield, X } from 'lucide-react'
 import { abilities, damageKinds } from '../../../shared/model.ts'
 import type { Actor, DamageKind, Snapshot } from '../../../shared/model.ts'
-import { abilityModifier, bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
+import { abilityModifier, bonusForCheck, commonSkills, signed } from '../../../shared/characterStats.ts'
 import type { Skill } from '../../../shared/characterStats.ts'
 import { acOf, acSources } from '../../../shared/effects.ts'
 import { speedNow } from '../../../shared/movement.ts'
@@ -10,7 +10,6 @@ import { ConditionBadges } from '../combat/ConditionBadges.tsx'
 import { AcControl } from '../combat/AcControl.tsx'
 import type { Command } from '../../state/useCommand.ts'
 
-const signed = (value: number) => (value >= 0 ? '+' : '') + value
 type View = Snapshot['publicActors'][number]
 
 /**
