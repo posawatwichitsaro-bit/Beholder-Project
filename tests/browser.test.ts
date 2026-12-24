@@ -1828,6 +1828,12 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
     { name: '02.png', mimeType: 'image/png', buffer: await slidePng('#3a6a9a') }, { name: '01.png', mimeType: 'image/png', buffer: await slidePng('#9a3a3a') }])
   await form.getByText('จะเพิ่ม 2 หน้า', { exact: false }).waitFor()
   await form.getByRole('button', exact('สร้าง Cutscene')).click()
+  // The size question opens over the form: Escape closes the question only, and the form keeps what was typed.
+  await dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' }).waitFor()
+  await dm.keyboard.press('Escape')
+  await dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' }).waitFor({ state: 'detached' })
+  assert.equal(await form.getByLabel('หัวข้อ').inputValue(), 'จดหมายจากท่านเคานต์')
+  await form.getByRole('button', exact('สร้าง Cutscene')).click()
   await confirmImageScale(dm)
   await form.waitFor({ state: 'detached' })
   await waitInPage(dm, async url => (await (await fetch(url)).json()).handouts?.[0]?.slides?.length === 2, path)
@@ -5729,4 +5735,17 @@ test('an attack is two clicks, a habitual Enter keeps the turn, and the DM settl
   assert.equal(await mira.getByRole('region', exact('เลือกเป้า · Attack')).count(), 0)
   await mira.waitForTimeout(500)
   assert.equal(await turn(), before, 'still the same turn')
+
+  // From the token menu, a creature out of reach is asked about first.
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const count = (await state()).rolls.length
+  at = await squareAt(mira, 13, 8)
+  await mira.mouse.click(at.x, at.y, { button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', { name: /Attack/ }).first().click()
+  const ask = mira.getByRole('region', exact('เลือกเป้า · Attack'))
+  await ask.getByText(/อยู่นอกระยะ/).waitFor()
+  await mira.waitForTimeout(300)
+  assert.equal((await state()).rolls.length, count, 'nothing sent yet')
+  await ask.getByRole('button', exact('ยืนยัน')).click()
+  await ask.waitFor({ state: 'detached' })
 })
