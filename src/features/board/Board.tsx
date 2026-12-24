@@ -145,9 +145,11 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   /** The board was last pressed with a finger: no hover there, so the token menu offers the summary card. */
   const touching = useRef(false)
   const gesture = useRef<Gesture | null>(null)
-  /** The token being pressed or just dragged: its wheel opens when it is let go where it was, so a drag starts light and ends on a clear board. */
-  const [grabbed, setGrabbed] = useState<string>()
-  useEffect(() => { if (!selected && !selectedObject) setGrabbed(undefined) }, [selected, selectedObject])
+  // A drag starts light and ends on a clear board: a token's wheel is away while it is pressed, and stays away once it was
+  // dragged, whatever else is pressed, panned or pinched after (loop r9), until it is clicked or picked anew. Both are actor ids.
+  const [pressed, setPressed] = useState<string>()
+  const [dragged, setDragged] = useState<string[]>([])
+  useEffect(() => setDragged(ids => ids.some(id => id !== selected) ? ids.filter(id => id === selected) : ids), [selected])
   const pointers = useRef(new Map<number, Point>())
   const mouse = useRef<Point>(undefined)
   const pinch = useRef<{ a: Point; b: Point; ids: [number, number]; camera: Point; zoom: number } | null>(null)
@@ -611,7 +613,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     setObjectDraft(undefined)
     setSelection(undefined)
     setAreaDraft(undefined)
-    setGrabbed(undefined)
+    setPressed(undefined)
   }
 
   function down(event: PointerEvent<HTMLCanvasElement>) {
@@ -706,7 +708,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       // A card about to show, or showing, would lie over where the token goes.
       clearTimeout(hoverTimer.current)
       if (!hover?.held) setHover(undefined)
-      setGrabbed(token.id)
+      setPressed(token.actorId)
       // Picked when let go (`up`): the Action Bar and the panels that follow the pick would hold up the drag's first step.
       setSelectedObject(undefined)
       if (!group.includes(token.id)) { setGroup([token.id]); setObjectGroup([]) }
@@ -862,7 +864,12 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     }
     if (!spaceHeld.current) setPanning(false)
     if (action?.token && !action.aim && (!action.moved || action.mode === 'move')) select(action.token.actorId)
-    setGrabbed(action?.moved ? action.token?.id : undefined)
+    setPressed(undefined)
+    if (action?.token && !action.aim) {
+      const { actorId } = action.token
+      const away = action.moved && (action.mode === 'move' || actorId === selected)
+      if (away || !action.moved) setDragged(ids => [...ids.filter(id => id !== actorId), ...(away ? [actorId] : [])])
+    }
     gesture.current = null
     setDraft(undefined)
     setObjectDraft(undefined)
@@ -909,7 +916,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   const barTarget = selectedToken ?? barObject
   const selectionCount = group.length + objectGroup.length
   const heldCard = Boolean(hover?.held && scene.tokens.some(token => token.id === hover.tokenId))
-  const showBar = Boolean(barTarget && grabbed !== barTarget.id && !menu && !heldCard && !place && !areaKind && !targeting && selectionCount <= 1 && !draft && !objectDraft)
+  const showBar = Boolean(barTarget && !(selectedToken && [pressed, ...dragged].includes(selectedToken.actorId)) && !menu && !heldCard && !place && !areaKind && !targeting && selectionCount <= 1 && !draft && !objectDraft)
   const barActions = showBar ? actions(selectedToken, selectedToken ? { x: selectedToken.x, y: selectedToken.y } : { x: barObject!.x, y: barObject!.y }, barObject) : []
   const barActor = selectedToken && creature(selectedToken)
   const barSheet = selectedToken && room.actors.find(actor => actor.id === selectedToken.actorId)

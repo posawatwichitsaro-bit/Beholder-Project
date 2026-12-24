@@ -12,6 +12,10 @@ export const pollTimeoutMs = 30000
 export const silentMs = 8000
 /** The same for the socket's push of a change this screen already has; a slow line may still be bringing it. */
 export const pushMs = 15000
+/** On a line known to be slow both wait longer (`patience`), but never longer than this. */
+const silentMostMs = 24000, pushMostMs = 60000
+/** …and polls less often, but at least this often: they bring what the socket brings, and hold up it and the commands. */
+const pollMostMs = 15000
 /** A socket still not open by then is given up for a new one. */
 const openTimeoutMs = 15000
 
@@ -43,67 +47,111 @@ export async function refreshRoom(roomId: string) {
  * a WebSocket for pushes (reconnecting after 1.2 s) plus a 5 s poll as a safety net.
  * Returns the cleanup that closes both.
  *
- * A line can die without anyone closing it: the socket then looks open for minutes (loop r8). It is replaced when a poll
- * does not begin to answer for `silentMs`, when the socket has not said for `pushMs` that the room moved on, when the browser
- * says the network changed, and when the page is shown again after a sleep. Until the new one opens the table is offline.
+ * A line can die without anyone closing it: the socket then looks open for minutes (loop r8). It is doubted when nothing at
+ * all comes for `silentMs` while a poll waits for its answer, when no socket has said for `pushMs` that the room moved on,
+ * when the browser says the network changed, and when the page is shown again after a sleep. Another one is then opened.
  *
- * The poll is one request at a time: the next one starts 5 s after the last answer (or failure),
+ * A slow line looks the same at first (loop r9). So the doubted socket is still listened to: whichever of the two brings the
+ * room first is kept. And how long the line has taken for an answer sets how long it may be silent from then on.
+ * The table is offline from the doubt until anything is heard; a socket that is only behind the polls does not make it so.
+ *
+ * The poll is one request at a time: the next one starts 5 s after the last answer (or failure; on a slow line later),
  * never on a fixed clock. A full snapshot is ~1 MB; on a slow link a fixed 5 s interval stacked
  * requests behind each other until each took a minute (Dec 6, 0.31).
  */
 export function connectRoom(roomId: string) {
   const store = useRoomStore.getState()
-  let socket: WebSocket | undefined
+  /** The sockets listened to, with the newest revision each has brought: one, or two while the first is doubted. */
+  const sockets = new Map<WebSocket, number>()
+  /** `line` is the one that has brought the room; `newest` is another only while `line` is doubted. */
+  let newest: WebSocket | undefined, line: WebSocket | undefined
+  /** Why: nothing is heard, only the socket is behind, or the network is another one. */
+  let doubt: 'silent' | 'behind' | 'moved' = 'silent', doubted = 0
   let retry: ReturnType<typeof setTimeout>
   let closed = false
-  let opening: ReturnType<typeof setTimeout>
+  /** Runs while `newest` has not opened. */
+  let opening: ReturnType<typeof setTimeout> | undefined
   let owing: ReturnType<typeof setTimeout> | undefined
-  /** The newest revision this socket has brought, and when anything last came from the server. */
-  let told = -1, heard = Date.now()
+  let silent: ReturnType<typeof setTimeout> | undefined
+  /** When anything last came from the server, and when the latest poll was asked. */
+  let heard = Date.now(), asked = 0
+  /** How long this line lately took to bring a whole room by a poll, or to break a silence. */
+  let pace = 0
+  const patience = (least: number, times: number, most: number) => Math.min(most, Math.max(least, pace * times))
+  const quiet = () => patience(silentMs, 2, silentMostMs)
+  /** While a poll waits for its answer, a silence this long from everything is a doubt. */
+  const listen = () => {
+    clearTimeout(silent)
+    silent = setTimeout(() => { silent = undefined; renew('silent') }, quiet())
+  }
+  /** Something came. From a line that was there before, it also tells how slow that line is. */
+  const word = (before: boolean) => {
+    const silence = Date.now() - Math.max(heard, asked)
+    if (before && silence > silentMs) pace = Math.max(pace, silence)
+    heard = Date.now()
+    if (silent) listen()
+  }
+  const opened = () => { clearTimeout(opening); opening = undefined }
+  /** Listen to this one alone. The others' close events, which may take minutes, no longer count. */
+  const keep = (socket: WebSocket) => {
+    clearTimeout(retry)
+    opened()
+    for (const other of [...sockets.keys()]) if (other !== socket) { sockets.delete(other); other.close() }
+    newest = line = socket
+  }
   const open = () => {
     clearTimeout(retry)
-    clearTimeout(opening)
-    const mine = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + roomPath(roomId) + '/socket')
-    told = -1
-    opening = setTimeout(renew, openTimeoutMs)
-    mine.onopen = () => { if (closed || socket !== mine) return; clearTimeout(opening); heard = Date.now(); store.setOnline(true) }
+    opened()
+    const mine = newest = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + roomPath(roomId) + '/socket')
+    const since = Date.now()
+    sockets.set(mine, -1)
+    opening = setTimeout(() => { opening = undefined; renew(heard > since ? 'behind' : 'silent') }, openTimeoutMs)
+    mine.onopen = () => { if (closed || !sockets.has(mine)) return; if (mine === newest) opened(); word(false); store.setOnline(true) }
     mine.onmessage = event => {
-      if (closed || socket !== mine) return
+      if (closed || !sockets.has(mine)) return
       const next = JSON.parse(event.data) as Snapshot
-      heard = Date.now()
-      told = next.revision
+      word(mine === line)
+      // On another network, what the old one still brings may have been on its way before.
+      if (mine === newest || doubt !== 'moved') { keep(mine); store.setOnline(true) }
+      sockets.set(mine, next.revision)
       // It brings news, so it lives; still behind, the next poll asks this again.
       clearTimeout(owing)
       owing = undefined
       store.accept(next)
     }
     mine.onclose = () => {
-      if (closed || socket !== mine) return
-      clearTimeout(opening)
+      if (closed || !sockets.delete(mine) || mine !== newest) return
+      opened()
       store.setOnline(false)
       retry = setTimeout(open, 1200)
     }
   }
-  /** Give up on this socket and open another. Its own close event, which may take minutes, no longer counts. */
-  function renew() {
+  /** Doubt `line` and open another socket beside it. One that never brought anything is given up. */
+  function renew(why: typeof doubt) {
     if (closed) return
-    const old = socket
-    store.setOnline(false)
+    doubt = why
+    doubted = Date.now()
+    if (why !== 'behind') store.setOnline(false)
+    // One is on its way already.
+    if (why === 'silent' && opening) return
+    for (const socket of [...sockets.keys()]) if (socket !== line) { sockets.delete(socket); socket.close() }
     open()
-    old?.close()
   }
+  /** Another network, or one slept through: how slow the last one was says nothing of it. */
+  const changed = () => { pace = 0; renew('moved') }
   open()
-  /** The server pushes every revision: one this screen has from elsewhere must follow on the socket soon. */
+  /** The server pushes every revision: one this screen has from elsewhere must follow on a socket soon. */
   const expectPush = () => {
     const { room } = useRoomStore.getState()
-    if (owing || room?.id !== roomId || room.revision <= told) return
-    const { revision } = room, asked = socket
-    owing = setTimeout(() => { owing = undefined; if (socket === asked && told < revision && useRoomStore.getState().online) renew() }, pushMs)
+    const waited = newest!, told = () => sockets.get(waited) ?? -1
+    if (owing || room?.id !== roomId || room.revision <= told()) return
+    const { revision } = room
+    owing = setTimeout(() => { owing = undefined; if (newest === waited && told() < revision && useRoomStore.getState().online) renew('behind') }, patience(pushMs, 3, pushMostMs))
   }
-  const shown = () => { if (document.visibilityState === 'visible' && Date.now() - heard > pollMs + silentMs) renew() }
+  const shown = () => { if (document.visibilityState === 'visible' && Date.now() - heard > patience(pollMs, 1, pollMostMs) + quiet()) changed() }
   const page = typeof window === 'undefined' ? undefined : window
-  page?.addEventListener('offline', renew)
-  page?.addEventListener('online', renew)
+  page?.addEventListener('offline', changed)
+  page?.addEventListener('online', changed)
   page?.document.addEventListener('visibilitychange', shown)
   let poll: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | undefined
@@ -111,30 +159,52 @@ export function connectRoom(roomId: string) {
   const tick = async () => {
     const current = request = new AbortController()
     const limit = setTimeout(() => current.abort(), pollTimeoutMs)
-    // The request itself is left to go on: on a slow line it may still answer.
-    const asked = socket
-    const silent = setTimeout(() => { if (socket === asked) renew() }, silentMs)
+    const began = asked = Date.now()
+    let answering = false
+    // Doubted or not, the request itself is left to go on: on a slow line it may still answer.
+    listen()
+    const reached = () => {
+      if (closed) return
+      answering = true
+      clearTimeout(silent)
+      silent = undefined
+      word(true)
+      // Gone, or of a network that is left: only the new socket tells.
+      if (!line || !sockets.has(line) || (doubt === 'moved' && line !== newest)) return
+      // Asked before the doubt and answered after all: the line was only slow.
+      if (doubt === 'silent' && doubted > began) keep(line)
+      store.setOnline(true)
+    }
     try {
-      const answer = await apiSince<Snapshot>(roomPath(roomId), tag, { signal: current.signal }, () => clearTimeout(silent))
-      if (!closed) { heard = Date.now(); tag = answer.tag; acceptPolled(roomId, answer.value); expectPush() }
+      const answer = await apiSince<Snapshot>(roomPath(roomId), tag, { signal: current.signal }, reached)
+      if (!closed) {
+        heard = Date.now()
+        // One quick answer does not make a slow line quick.
+        if (answer.value) pace = Math.max(heard - began, pace * .75)
+        tag = answer.tag
+        acceptPolled(roomId, answer.value)
+        expectPush()
+      }
     } catch {
       // Offline, a server error or the time limit: the next poll tries again.
+      if (answering && current.signal.aborted) pace = Math.max(pace, Date.now() - began)
     } finally {
       clearTimeout(limit)
       clearTimeout(silent)
+      silent = undefined
       if (request === current) request = undefined
-      if (!closed) poll = setTimeout(tick, pollMs)
+      if (!closed) poll = setTimeout(tick, patience(pollMs, 1, pollMostMs))
     }
   }
   poll = setTimeout(tick, pollMs)
   return () => {
     closed = true
-    for (const timer of [retry, opening, owing, poll]) clearTimeout(timer)
-    page?.removeEventListener('offline', renew)
-    page?.removeEventListener('online', renew)
+    for (const timer of [retry, opening, owing, silent, poll]) clearTimeout(timer)
+    page?.removeEventListener('offline', changed)
+    page?.removeEventListener('online', changed)
     page?.document.removeEventListener('visibilitychange', shown)
     request?.abort()
-    socket?.close()
+    for (const socket of sockets.keys()) socket.close()
   }
 }
 

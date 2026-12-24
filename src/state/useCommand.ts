@@ -255,7 +255,7 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
     if (press) settled(receipt.first ?? sentId, [...earlier, sentId, ...(lost ? [lost.key] : [])])
     // Accepted: the sender's own change shows at once, even on a creature whose hit is still held.
     if (written) hpHolds.accept(command, written)
-    await refreshed(room.id)
+    await refreshed(room.id, receipt.revision)
     if (receipt.sceneId) created?.(receipt.sceneId)
     answered?.(receipt as Record<string, unknown>)
     // Some commands answer with a short message for this seat only (undo says what it took back).
@@ -302,7 +302,7 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
 const revisionFree = new Set(['chat', 'beyondUpdate', 'moveTokens', 'moveObject'])
 
 /** `already`: this is the receipt of an earlier press the command named, `first`; the command itself was not done. */
-type Receipt = { sceneId?: string; notice?: string; already?: boolean; first?: string }
+type Receipt = { revision?: number; sceneId?: string; notice?: string; already?: boolean; first?: string }
 /** After `silentMs` without an answer, how often the same request is tried on another connection… */
 const resendMs = 2000
 /** …until the command is given up: it may have been done, and the ones behind it have waited long enough. */
@@ -337,11 +337,18 @@ function post(url: string, payload: RequestInit): Promise<Receipt> {
   })
 }
 
-/** The snapshot after a command; the next command does not wait longer than `silentMs` for it. The poll brings it otherwise. */
-const refreshed = (roomId: string) => {
-  let timer: ReturnType<typeof setTimeout>
-  return Promise.race([refreshRoom(roomId).catch(() => {}), new Promise<void>(resolve => { timer = setTimeout(resolve, silentMs) })]).finally(() => clearTimeout(timer))
-}
+/**
+ * The snapshot after a command; the next command does not wait longer than `silentMs` for it. The poll brings it otherwise.
+ * With `made`, the revision the command made, the socket's push of it will do: the browser may have handed the request
+ * a connection that died, and the card would go on saying "กำลังส่ง…" of an action long done (loop r9).
+ */
+const refreshed = (roomId: string, made = Infinity) => new Promise<void>(resolve => {
+  const end = () => { clearTimeout(timer); off(); resolve() }
+  const look = () => { const { room } = useRoomStore.getState(); if (room?.id !== roomId || room.revision >= made) end() }
+  const timer = setTimeout(end, silentMs), off = useRoomStore.subscribe(look)
+  refreshRoom(roomId).catch(() => {}).then(end)
+  look()
+})
 
 /** `send` plus a `pending` flag so buttons can show that a command is on its way. */
 export function useCommand() {

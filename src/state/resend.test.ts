@@ -811,3 +811,26 @@ test('loop r7: a lost press is known never to be done once the room has moved pa
   t.mock.timers.runAll()
   await settle()
 })
+
+test('loop r9: an action whose answer came is told as soon as the socket brings it, though the refresh hangs on a dead connection', async () => {
+  for (const early of [false, true]) {
+    useRoomStore.getState().enterRoom(room(5))
+    let answered = 0
+    globalThis.fetch = (async (url: string) => {
+      if (!String(url).endsWith('/commands')) return new Promise<Response>(() => {})
+      if (early) useRoomStore.getState().accept(room(6))
+      return new Response(JSON.stringify({ revision: 6, rollIds: ['r1'] }))
+    }) as typeof fetch
+    const began = Date.now(), sending = sendCommand(attack, undefined, () => { answered++ })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    if (!early) {
+      // An older room is not it.
+      useRoomStore.getState().accept({ ...room(5) })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(answered, 0)
+      useRoomStore.getState().accept(room(6))
+    }
+    assert.equal(await sending, true)
+    assert.deepEqual([answered, Date.now() - began < 2000, useRoomStore.getState().pending], [1, true, 0])
+  }
+})

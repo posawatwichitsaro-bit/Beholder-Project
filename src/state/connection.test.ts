@@ -17,7 +17,7 @@ const room = (id: string, revision: number) => ({ id, revision } as Snapshot)
 
 beforeEach(() => {
   calls = []
-  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
   Object.assign(globalThis, {
     location: { protocol: 'http:', host: 'table.test' },
     // No WebSocket server: the socket never opens, which is when the poll matters most.
@@ -44,8 +44,8 @@ test('a room poll slower than the 5 s interval never overlaps the next one', asy
   calls[0].answer(room('a', 2))
   await flush()
   assert.equal(useRoomStore.getState().room?.revision, 2)
-  // The next poll comes 5 s after the answer.
-  mock.timers.tick(4999)
+  // The next poll comes after the answer: 5 s, or on a line as slow as this one 15 (loop r9).
+  mock.timers.tick(14999)
   assert.equal(calls.length, 1)
   mock.timers.tick(1)
   assert.equal(calls.length, 2)
@@ -126,9 +126,13 @@ test('a line that dies without closing is noticed by the poll: offline is said a
   mock.timers.tick(7999)
   assert.deepEqual([online(), all.length], [true, 1])
   mock.timers.tick(1)
-  assert.deepEqual([online(), all.length, all[0].closed], [false, 2, true])
-  all[1].onopen!(); all[1].say(room('a', 2))
+  assert.deepEqual([online(), all.length], [false, 2])
+  all[1].onopen!()
   assert.equal(online(), true)
+  // It may only have been slow: it is let go once the other has brought the room.
+  assert.equal(all[0].closed, false)
+  all[1].say(room('a', 2))
+  assert.deepEqual([online(), all[0].closed], [true, true])
   // The dead one's close event comes minutes later: it is not this line's.
   all[0].onclose!()
   assert.equal(online(), true)
@@ -161,7 +165,10 @@ test('a socket that does not bring what the poll brought is replaced; one that i
   calls[1].answer(room('a', 3)); await flush()
   assert.equal(all.length, 1)
   for (let i = 0; i < 3; i++) { mock.timers.tick(5000); await flush(); calls.at(-1)!.unchanged(); await flush() }
-  assert.deepEqual([online(), all.length], [false, 2])
+  // The polls still bring the table, so it is not offline.
+  assert.deepEqual([online(), all.length], [true, 2])
+  all[1].onopen!(); all[1].say(room('a', 3))
+  assert.equal(all[0].closed, true)
   stop()
 })
 
@@ -172,4 +179,128 @@ test('a socket that never opens is given up for another, and none is opened afte
   stop()
   mock.timers.tick(60000)
   assert.equal(all.length, 2)
+})
+
+/** Goes on until the next poll has been asked. */
+async function nextPoll() {
+  const before = calls.length
+  for (let i = 0; i < 20 && calls.length === before; i++) { mock.timers.tick(1000); await flush() }
+  assert.equal(calls.length, before + 1)
+}
+/** A poll that is answered at once, `times` in a row. */
+async function quickPolls(times: number) {
+  for (let i = 0; i < times; i++) { await nextPoll(); calls.at(-1)!.unchanged(); await flush() }
+}
+
+test('loop r9: a slow line that lives is doubted once: what it brings late counts, and it is given longer from then on', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  mock.timers.tick(5000)
+  mock.timers.tick(8000)
+  assert.deepEqual([online(), all.length], [false, 2])
+  // The poll is answered after 12 s: the line was slow, not dead.
+  mock.timers.tick(4000)
+  calls[0].answer(room('a', 2)); await flush()
+  assert.deepEqual([online(), all[0].closed, all[1].closed], [true, false, true])
+  all[0].say(room('a', 2))
+  // The same silence again, and longer: no new socket, never offline.
+  for (let revision = 3; revision < 6; revision++) {
+    await nextPoll()
+    mock.timers.tick(16000)
+    assert.deepEqual([online(), all.length], [true, 2])
+    calls.at(-1)!.answer(room('a', revision)); await flush()
+    mock.timers.tick(4000)
+    all[0].say(room('a', revision))
+  }
+  // Dead after all: noticed, only later.
+  await nextPoll()
+  mock.timers.tick(24000)
+  assert.deepEqual([online(), all.length], [false, 3])
+  stop()
+})
+
+test('loop r9: on a slow line a push may take three times as long as a poll does; a quick line does not wait so long', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  mock.timers.tick(5000); mock.timers.tick(7000)
+  calls[0].answer(room('a', 2)); await flush()
+  // Each comes 7 s after the last.
+  await quickPolls(2)
+  mock.timers.tick(6000)
+  assert.equal(all.length, 1, '20 s behind a poll that took 7')
+  mock.timers.tick(1000)
+  assert.deepEqual([online(), all.length], [true, 2])
+  stop()
+})
+
+test('loop r9: what the socket brings while a poll waits is a line that lives', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  mock.timers.tick(5000)
+  for (let revision = 2; revision < 5; revision++) { mock.timers.tick(6000); all[0].say(room('a', revision)) }
+  assert.deepEqual([online(), all.length], [true, 1])
+  mock.timers.tick(8000)
+  assert.deepEqual([online(), all.length], [false, 2])
+  stop()
+})
+
+test('loop r9: on another network only the new socket counts, though the old one still has something to say', async () => {
+  const hear: Record<string, () => void> = {}, target = { addEventListener: (name: string, run: () => void) => { hear[name] = run }, removeEventListener: () => {} }
+  Object.assign(globalThis, { window: { ...target, document: target } })
+  try {
+    const all = sockets(), stop = connectRoom('a')
+    all[0].onopen!(); all[0].say(room('a', 1))
+    mock.timers.tick(5000)
+    hear.online()
+    assert.deepEqual([online(), all.length], [false, 2])
+    calls[0].answer(room('a', 2)); await flush()
+    assert.equal(online(), false)
+    // On its way before the change: taken, but it does not end the search.
+    all[0].say(room('a', 3))
+    assert.deepEqual([useRoomStore.getState().room?.revision, all[1].closed], [3, false])
+    all[1].onopen!(); all[1].say(room('a', 4))
+    assert.deepEqual([online(), all[0].closed, all[1].closed], [true, true, false])
+    stop()
+  } finally { delete (globalThis as { window?: unknown }).window }
+})
+
+test('loop r9: a second socket that cannot open is dropped if the first one speaks, and tried again if it does not', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  mock.timers.tick(5000)
+  mock.timers.tick(8000)
+  assert.equal(all.length, 2)
+  mock.timers.tick(3000)
+  all[0].say(room('a', 2))
+  assert.deepEqual([online(), all[0].closed, all[1].closed], [true, false, true])
+  mock.timers.tick(4000)
+  assert.deepEqual([online(), all.length], [true, 2])
+  // Its late close event, and the first one's own, are told apart.
+  all[1].onclose!()
+  assert.equal(online(), true)
+  all[0].onclose!()
+  assert.equal(online(), false)
+  mock.timers.tick(1200)
+  assert.equal(all.length, 3)
+  mock.timers.tick(15000)
+  assert.deepEqual([online(), all.length, all[2].closed], [false, 4, true])
+  stop()
+})
+
+test('loop r9: a silence while another socket is being opened says offline, and opens no third', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  mock.timers.tick(5000)
+  calls[0].answer(room('a', 2)); await flush()
+  await quickPolls(2)
+  await nextPoll()
+  // 15 s behind, and the poll of just now is not answered either.
+  assert.deepEqual([online(), all.length], [true, 2])
+  mock.timers.tick(8000)
+  assert.deepEqual([online(), all.length, all[1].closed], [false, 2, false])
+  mock.timers.tick(7000)
+  assert.deepEqual([online(), all.length, all[1].closed], [false, 3, true])
+  all[2].onopen!(); all[2].say(room('a', 3))
+  assert.deepEqual([online(), all[0].closed], [true, true])
+  stop()
 })
