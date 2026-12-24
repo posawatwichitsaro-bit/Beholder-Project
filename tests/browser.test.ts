@@ -5890,11 +5890,11 @@ test('loop r2: in a big fight the DM can press next and back turn at every deskt
     for (const width of [1024, 1280, 1366, 1440, 1536, 1920]) {
       await dm.setViewportSize({ width, height: 768 })
       await dm.waitForTimeout(250)
-      for (const [name, button] of [['next', next], ['back', back]] as const) if (!await button.evaluate(onTop)) covered.push(name + ' ' + width + (docked ? ' docked' : ''))
+      for (const [name, button] of [['next', next], ['back', back], ['tools', dm.locator('.board-tools button').first()], ['select', dm.locator('.board-tools button:not(.move-handle)').first()]] as const) if (!await button.evaluate(onTop)) covered.push(name + ' ' + width + (docked ? ' docked' : ''))
       if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/order-' + width + (docked ? '-dock' : '') + '.png', clip: { x: 0, y: 0, width, height: 260 } })
     }
   }
-  assert.deepEqual(covered, [], 'nothing lies over the turn buttons')
+  assert.deepEqual(covered, [], 'nothing lies over the turn buttons, nor the bar over the board tools')
   const turn = async () => (await state()).scenes[0].combat!.turn
   const before = await turn()
   await dm.setViewportSize({ width: 1366, height: 768 })
@@ -5931,12 +5931,17 @@ test('loop r2: a press that did not get through says so and can be sent again, o
   await mira.route(sends, route => route.abort())
   await dodge.click()
   await card.getByText('Dodge ยังไม่ได้รับคำตอบ').waitFor()
+  await mira.waitForTimeout(400)
   if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost.png' })
+  assert.equal(await mira.locator('.toast').count(), 0, 'said once, on the card')
   assert.equal(await card.getByText('ส่งแล้ว').count(), 0)
   assert.equal(await mira.getByText('Failed to fetch').count(), 0, 'the message is in Thai')
   await mira.unroute(sends)
   await card.getByRole('button', exact('ส่งอีกครั้ง')).click()
-  await card.getByText('ส่งแล้ว').waitFor()
+  // The Action was spent already, so the answer is the card with its warning.
+  const through = card.locator('.action-result-warn:not(.action-lost)')
+  await through.waitFor()
+  assert.equal(await card.locator('.action-lost').count(), 0)
   assert.equal(await used(), before + 1)
   await card.getByRole('button', exact('ปิดการ์ดผล')).click()
   // 4. The server did it but both answers were lost: sending again must not do it twice.
@@ -5947,6 +5952,6 @@ test('loop r2: a press that did not get through says so and can be sent again, o
   await mira.unroute(sends)
   await command(dm, { type: 'roll', formula: '1d4' })
   await card.getByRole('button', exact('ส่งอีกครั้ง')).click()
-  await card.getByText('ส่งแล้ว').waitFor()
+  await through.waitFor()
   assert.equal(await used(), before + 2, 'the server answered from its receipt')
 })

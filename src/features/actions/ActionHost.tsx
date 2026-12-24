@@ -14,6 +14,7 @@ import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
 import { sendCommand } from '../../state/useCommand.ts'
+import { useRoomStore } from '../../state/roomStore.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
 import { CustomActionForm } from './CustomActionForm.tsx'
 import type { BarAction } from './types.ts'
@@ -113,6 +114,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
         if (receipt.open === 'spells') openSpells(actorId)
       }, ({ message, status, again }) => {
         setResult(shown => shown?.at === at ? undefined : shown)
+        // The card tells it, with the button; the toast would say the same over the Action Bar.
+        useRoomStore.getState().setError('')
         // Turned away by the rules (400, 403): the same press would be again, so the card only says why.
         const retry = again ? () => { setResult(waiting); void again() } : status === 409 || status === 429 ? () => send(actorId, def, options, targetIds, area) : undefined
         setLost(list => [...list.filter(item => item.at !== at), { at, actorId, actionId: def.id, name: def.name, message, unsure: Boolean(again),

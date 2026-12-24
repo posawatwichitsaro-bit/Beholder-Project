@@ -8,9 +8,11 @@
   background: #1f1612f2; border: 1px solid #8a5a2a; border-radius: 14px;
   box-shadow: 0 8px 24px #000a, inset 0 1px 0 #e0b87833;
 }
-/* Centred in what the rail leaves: a long turn order ran under the rail, and ไปเทิร์นถัดไป with it. */
+/* Centred between the board tools and the rail: a long turn order ran under the rail, and ไปเทิร์นถัดไป with it.
+   The turn banner under it keeps the same middle. */
 @media (min-width: 761px) {
-  .table:has(.hud-rail:not([hidden])) .initiative-bar { left: calc((100% - var(--hud-rail) - var(--hud-gap)) / 2); }
+  .table:has(.hud-rail:not([hidden])) :is(.initiative-bar, .turn-banner) { left: calc((100% + 76px - var(--hud-rail) - var(--hud-gap)) / 2); }
+  .table:has(.hud-rail:not([hidden])) .initiative-bar { max-width: calc(100% - 76px - var(--hud-rail) - 2 * var(--hud-gap)); }
 }
 .table:has(> .hud-dock:not([hidden])) .initiative-bar {
   left: calc((100% - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2);
