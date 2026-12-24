@@ -458,3 +458,49 @@ test('one-creature spells take one target; an upcast Hold Person takes more; the
   assert.equal(single.length, 37)
   for (const item of single) assert.ok(!item.area && !/^[^.]*(up to \w+ creatures|each creature|any number)/i.test(item.description), item.name)
 })
+
+test('loop r3: a player\'s undo does not bring back a spell on another creature whose caster the same save dropped to 0 HP', () => {
+  const setup = (hp: number) => {
+    const t = table()
+    const { room, run, use } = t
+    const [wizard, monk, rogue] = ['wiz', 'monk', 'rog'].map(key => goblin(room, key))
+    run(dm, { type: 'settings', settings: { autoDamage: true } })
+    use('wiz', { actionId: 'spell:' + spell('fireball'), area: { kind: 'circle', from: { x: 1.5, y: 2 }, to: { x: 1.5, y: 3 } } })
+    // The same ask, for the caster, who holds Bless on the monk; the rogue's Bless comes from someone else.
+    const ask = room.rolls.find(roll => roll.cast && !roll.cast.resolved)!
+    ask.targetId = ask.cast!.targetId = 'wiz'
+    ask.cast!.dc = 60
+    wizard.hp = hp
+    wizard.effects = [{ id: 'focus', condition: 'Concentration', sourceId: 'wiz', sourceLabel: 'Bless' }, { id: 'bard', condition: 'Inspired' }]
+    monk.effects = [{ id: 'bless', condition: 'Blessed', sourceId: 'wiz', sourceLabel: 'Bless', concentration: true }, { id: 'own', condition: 'Dodging' }]
+    rogue.effects = [{ id: 'other', condition: 'Blessed', sourceId: 'g1', sourceLabel: 'Bless', concentration: true }]
+    room.undoSteps = undefined
+    const effects = (key: string) => goblin(room, key).effects!.map(effect => effect.id)
+    return { ...t, ask, effects }
+  }
+  // Nothing spent: nothing to take back. The Bless stays gone with the Concentration.
+  const fallen = setup(1)
+  fallen.run(mira, { type: 'spellSave', rollId: fallen.ask.id })
+  assert.equal(goblin(fallen.room, 'wiz').hp, 0)
+  assert.deepEqual([fallen.effects('monk'), fallen.effects('rog')], [['own'], ['other']], 'only the caster\'s spell ended')
+  assert.throws(() => fallen.run(mira, { type: 'undo' }), /ไม่มีอะไรให้ย้อน/)
+  assert.deepEqual([goblin(fallen.room, 'wiz').hp, fallen.effects('wiz'), fallen.effects('monk')], [0, ['bard'], ['own']])
+
+  // What the player spent on it still comes back, without the Bless; redo spends it again.
+  const spent = setup(1)
+  spent.run(mira, { type: 'spellSave', rollId: spent.ask.id, inspiration: true })
+  const after = structuredClone(spent.room.actors)
+  spent.run(mira, { type: 'undo' })
+  assert.deepEqual([goblin(spent.room, 'wiz').hp, spent.effects('wiz'), spent.effects('monk')], [0, ['bard'], ['own']])
+  spent.run(mira, { type: 'redo' })
+  assert.deepEqual(spent.room.actors, after)
+
+  // The DM takes the whole save back: HP, Concentration and the Bless together, and can redo it.
+  const ruled = setup(1)
+  ruled.run(dm, { type: 'spellSave', rollId: ruled.ask.id })
+  assert.deepEqual(ruled.effects('monk'), ['own'])
+  ruled.run(dm, { type: 'undo' })
+  assert.deepEqual([goblin(ruled.room, 'wiz').hp, ruled.effects('wiz'), ruled.effects('monk')], [1, ['focus', 'bard'], ['bless', 'own']])
+  ruled.run(dm, { type: 'redo' })
+  assert.deepEqual([goblin(ruled.room, 'wiz').hp, ruled.effects('monk')], [0, ['own']])
+})
