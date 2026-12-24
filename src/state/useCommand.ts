@@ -5,7 +5,8 @@ import { placingCommands, useBoardLayer } from './boardLayer.ts'
 import { hpHolds, rebaseCommand, writtenOn } from './pacing.ts'
 import type { Snapshot } from '../../shared/model.ts'
 import type { Written } from './pacing.ts'
-import { mayResend, pressKeys, resendable } from './resend.ts'
+import { castOf, mayResend, pressKeys, resendable, slotOf, slotsLeft } from './resend.ts'
+import type { Slot } from './resend.ts'
 
 export type Command = Record<string, unknown>
 export type Send = (command: Command) => Promise<boolean>
@@ -34,18 +35,55 @@ const privateRollTypes = new Set(['roll', 'sheetRoll', 'attackObject'])
 const unanswered = new Map<string, string[]>()
 const doubtsOf = (keys: string[]) => keys.flatMap(key => unanswered.get(key) ?? [])
 const forget = (ids: string[]) => {
+  for (const id of ids) lostSlots.delete(id)
   for (const [key, all] of [...unanswered]) {
     const left = all.filter(id => !ids.includes(id))
     if (left.length) unanswered.set(key, left)
     else unanswered.delete(key)
   }
 }
-type Press = { keys: string[]; doubts: string[] }
+type Press = { keys: string[]; doubts: string[]; spends?: ReturnType<typeof slotOf> }
+type Spent = NonNullable<Press['spends']> & { left: number }
+/** The slots of casts that got no answer, by command id, and of those still on their way; `left` as they went out. */
+const lostSlots = new Map<string, Spent>()
+const slotsOut = new Set<Spent>()
+/**
+ * The slot of the latest cast of this spell whose fate is not known, where one like it is gone since. A panel opened now
+ * starts on it, not on the next level up: that would be a second cast (loop r6). With none gone the cast has not landed,
+ * and the panel starts as ever: a high slot picked once must not be offered for the casts after it.
+ */
+export function unsureSlot(actorId: string, spellId: string): Slot | undefined {
+  const { room } = useRoomStore.getState()
+  if (!room) return undefined
+  const cast = castOf(actorId, spellId, room)
+  return [...lostSlots.values(), ...slotsOut].filter(item => item.cast === cast && slotsLeft(actorId, item.slot, room) < item.left).at(-1)?.slot
+}
+let settling = false
+/**
+ * After a command that went through, the server's word on the lost casts is final: their revision has passed. Those it
+ * did are told; either way their slots are not remembered past this. `unanswered` keeps the rest, which costs nothing.
+ */
+async function settleSlots(roomId: string) {
+  const ids = [...lostSlots.keys()].slice(-20)
+  if (settling || !ids.length) return
+  settling = true
+  try {
+    const made = (await receiptsOf(roomId, ids)).map(item => item.id)
+    if (useRoomStore.getState().room?.id !== roomId) return
+    // Told or pressed again meanwhile: that one has told it.
+    const news = made.filter(id => lostSlots.has(id))
+    forget(news)
+    for (const id of ids) lostSlots.delete(id)
+    if (news.length) useRoomStore.getState().setNotice(doneNotice(news.length))
+  } catch { /* Not known yet: the next command asks again. */ } finally { settling = false }
+}
 /** Pressed on the sheet, with a key or by a drop: no result card tells what became of these. */
 const cardless = new Set(['sheetRoll', 'cast'])
+const receiptsOf = (roomId: string, ids: string[]) => api<{ id: string; result: Record<string, unknown> }[]>(roomPath(roomId) + '/drops?ids=' + ids.join(','))
+const doneNotice = (times: number) => 'ที่กดไปและยังไม่ได้รับคำตอบ ทำไปแล้ว ' + times + ' ครั้ง · ดูผลในบันทึก'
 /** The receipt of the one of these presses the server did, if any. The first id is the press being asked about. */
 async function doneOf(roomId: string, ids: string[]) {
-  const found = await api<{ id: string; result: Record<string, unknown> }[]>(roomPath(roomId) + '/drops?ids=' + ids.join(','))
+  const found = await receiptsOf(roomId, ids)
   const own = found.find(item => item.id === ids[0])
   return own ? own.result : found[0] && { ...found[0].result, already: true }
 }
@@ -72,7 +110,7 @@ async function askAbout(key: string, roomId: string, message: string) {
       forget(ids)
       const store = useRoomStore.getState()
       if (store.error === message) store.setError('')
-      store.setNotice('ที่กดไปและยังไม่ได้รับคำตอบ ทำไปแล้ว 1 ครั้ง · ดูผลในบันทึก')
+      store.setNotice(doneNotice(1))
       continue
     }
     await new Promise(resolve => setTimeout(resolve, checkMs))
@@ -84,6 +122,12 @@ async function askAbout(key: string, roomId: string, message: string) {
 export const queueLimit = 20
 let tail: Promise<unknown> = Promise.resolve()
 let queued = 0
+
+/** Said of a press the server answered with an earlier one. `notSentTimes` tells one showing of it from the next. */
+const notSent = 'ครั้งก่อนทำไปแล้ว ครั้งนี้ยังไม่ได้ส่ง · ถ้าตั้งใจทำเพิ่ม กดอีกครั้ง'
+let notSentTimes = 0
+/** What a player presses to act or roll: after one of these, "this time" in the notice above would mean the wrong press. */
+const acts = new Set([...resendable, 'cast', 'castSave', 'spellSave', 'attackObject', 'classFeature', 'turnAction', 'rider'])
 
 /**
  * Send one command to the server, then refresh the snapshot.
@@ -114,14 +158,23 @@ export function sendCommand(command: Command, created?: (sceneId: string) => voi
   const { command: bare, written } = writtenOn(command, room)
   // What had no answer when this was pressed: it counts even if the answer is found before this goes out.
   const keys = room ? pressKeys(bare, room) : []
-  const press = keys.length ? { keys, doubts: doubtsOf(keys) } : undefined
-  return enqueue(() => deliver(bare, written, press, created, answered, refused))
+  const spends = room ? slotOf(bare, room) : undefined
+  const press = keys.length ? { keys, doubts: doubtsOf(keys), spends } : undefined
+  const out = room && spends && { ...spends, left: slotsLeft(bare.actorId, spends.slot, room) }
+  if (out) slotsOut.add(out)
+  return enqueue(bare, () => deliver(bare, written, press, created, answered, refused).finally(() => { if (out) slotsOut.delete(out) }))
 }
 
-function enqueue(work: () => Promise<boolean>): Promise<boolean> {
+function enqueue(command: Command, work: () => Promise<boolean>): Promise<boolean> {
+  // Pressed with "not sent" on screen: once this goes out, what the player reads must be about this press (loop r6).
+  const read = acts.has(String(command.type)) && useRoomStore.getState().notice === notSent ? notSentTimes : undefined
   queued++
   useRoomStore.setState(state => ({ pending: state.pending + 1 }))
-  const run = tail.then(work).finally(() => {
+  const run = tail.then(() => {
+    const store = useRoomStore.getState()
+    if (read === notSentTimes && store.notice === notSent) store.setNotice('')
+    return work()
+  }).finally(() => {
     queued--
     useRoomStore.setState(state => ({ pending: Math.max(0, state.pending - 1) }))
   })
@@ -179,7 +232,8 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
     // Some commands answer with a short message for this seat only (undo says what it took back).
     if (receipt.notice) useRoomStore.getState().setNotice(receipt.notice)
     // An action's card tells this itself; a sheet, a key or a drop has none.
-    if (receipt.already && cardless.has(String(command.type))) useRoomStore.getState().setNotice('ครั้งก่อนทำไปแล้ว ครั้งนี้ยังไม่ได้ส่ง · ถ้าตั้งใจทำเพิ่ม กดอีกครั้ง')
+    if (receipt.already && cardless.has(String(command.type))) { notSentTimes++; useRoomStore.getState().setNotice(notSent) }
+    if (!receipt.already && !receipt.notice) void settleSlots(room.id)
     return true
   } catch (error) {
     const { message } = error as Error
@@ -189,8 +243,9 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
     const unsure = payload && (status === noAnswer || status >= 500) ? { payload, key: sentId, room } : undefined
     if (press && unsure) for (const key of press.keys) unanswered.set(key, [...new Set([...(unanswered.get(key) ?? []), sentId])])
     else if (press) forget([sentId])
+    if (press?.spends && unsure) lostSlots.set(sentId, { ...press.spends, left: slotsLeft(command.actorId, press.spends.slot, room) })
     refused?.({ message, status, ...(unsure ? {
-      again: () => enqueue(() => deliver(command, written, press, created, answered, refused, unsure)),
+      again: () => enqueue(command, () => deliver(command, written, press, created, answered, refused, unsure)),
       made: async () => {
         // Both answers may have been lost: the server then did the first press, and has no receipt for this one.
         const ids = [unsure.key, ...earlier]

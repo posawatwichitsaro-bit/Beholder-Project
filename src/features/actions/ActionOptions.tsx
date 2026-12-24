@@ -6,6 +6,7 @@ import type { ActionDef, ActionStep, SlotChoice, UseActionOptions } from '../../
 import { beamsAt, defaultSlot, spellAction } from '../../../shared/spellActions.ts'
 import type { SpellLookup } from '../../../shared/spellActions.ts'
 import { scalesCleanly } from '../../../shared/spells.ts'
+import { unsureSlot } from '../../state/useCommand.ts'
 import { costMarks } from './costMarks.ts'
 
 const slotKey = (slot: Pick<SlotChoice, 'level' | 'pact'>) => (slot.pact ? 'p' : '') + slot.level
@@ -43,7 +44,11 @@ export function ActionOptions({ def, actor, fighting, spells, initial, confirm, 
     def.options?.find((option): option is Extract<NonNullable<ActionDef['options']>[number], { key: K }> => option.key === key)
   const slotOption = find('slot'), amountOption = find('amount'), modeOption = find('mode'), skillOption = find('skill'), shoveOption = find('shove')
   const spellLevel = def.spell?.level ?? 1
-  const [slot, setSlot] = useState(() => slotOption ? slotKey(defaultSlot(slotOption.choices, spellLevel)) : '')
+  const [slot, setSlot] = useState(() => {
+    if (!slotOption) return ''
+    const unsure = def.spell && unsureSlot(actor.id, def.spell.id)
+    return slotKey(slotOption.choices.find(choice => unsure && slotKey(choice) === slotKey(unsure)) ?? defaultSlot(slotOption.choices, spellLevel))
+  })
   const [ritual, setRitual] = useState(false)
   const [mode, setMode] = useState(modeOption?.choices[0]?.id ?? '')
   const [amount, setAmount] = useState(() => amountOption ? Math.min(amountOption.max, Math.max(amountOption.min, 5)) : 0)

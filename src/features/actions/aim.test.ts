@@ -71,6 +71,9 @@ test('the slot panel is skipped only when one kind of slot is left and nothing e
   assert.deepEqual(onlySlot(spell([slot(3, 2, true)])), { slotLevel: 3, pact: true })
   for (const ask of [spell([slot(1, 2), slot(2, 1)]), spell([slot(1, 0), slot(2, 1)]), spell([slot(1, 0)])]) assert.equal(asksOptions(ask, true), true)
   assert.equal(asksOptions(spell([slot(1, 2)]), true), false)
+  // Loop r6: a cast whose slot may be spent already never moves on to another slot by itself.
+  assert.equal(asksOptions(spell([slot(1, 0), slot(1, 2, true)]), true, { level: 1, pact: false }), true)
+  assert.equal(asksOptions(spell([slot(1, 2)]), true, { level: 1, pact: false }), false)
   const ritual = spell([slot(1, 2)], { spell: { ...info, ritual: true } })
   assert.equal(asksOptions(ritual, false), true, 'Ritual is a choice outside a fight')
   assert.equal(asksOptions(ritual, true), false)

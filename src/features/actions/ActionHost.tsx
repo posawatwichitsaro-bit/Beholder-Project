@@ -13,7 +13,7 @@ import { asksOptions, onlySlot } from './slotChoice.ts'
 import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
-import { checkMs, sendCommand } from '../../state/useCommand.ts'
+import { checkMs, sendCommand, unsureSlot } from '../../state/useCommand.ts'
 import { sameAction } from '../../state/resend.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
@@ -178,8 +178,9 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   }
 
   fireRef.current = next => {
-    if (asksOptions(next.def, inFight(scene, next.actorId)) && !next.asked) { setAsking(next); return }
-    proceed({ ...next, options: { ...onlySlot(next.def), ...next.options } }, true)
+    const unsure = next.def.spell && unsureSlot(next.actorId, next.def.spell.id)
+    if (asksOptions(next.def, inFight(scene, next.actorId), unsure) && !next.asked) { setAsking(next); return }
+    proceed({ ...next, options: { ...onlySlot(next.def, unsure), ...next.options } }, true)
   }
   const answer = (options: UseActionOptions) => {
     if (!asking) return

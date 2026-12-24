@@ -10,6 +10,7 @@ import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { BarAction } from './types.ts'
 import { ActionOptions } from './ActionOptions.tsx'
 import { asksOptions, onlySlot } from './slotChoice.ts'
+import { unsureSlot } from '../../state/useCommand.ts'
 import { isSideways, readPref, writePref } from './prefs.ts'
 import { ActionIcon } from '../../ui/ActionIcon.tsx'
 import { costMarks } from './costMarks.ts'
@@ -63,8 +64,9 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
 
   function press(def: BarAction, mode?: RollMode) {
     // 0.32: anything with a choice (slot, Ritual, points, mode, skill, Shove) asks it in the one option panel first.
-    if (asksOptions(def, header.inCombat)) { setPicking({ def, mode }); return }
-    go(def, { ...onlySlot(def), ...(mode ? { rollMode: mode } : {}) })
+    const unsure = def.spell && unsureSlot(actor.id, def.spell.id)
+    if (asksOptions(def, header.inCombat, unsure)) { setPicking({ def, mode }); return }
+    go(def, { ...onlySlot(def, unsure), ...(mode ? { rollMode: mode } : {}) })
   }
   function go(def: BarAction, options: UseActionOptions) {
     setPicking(undefined)

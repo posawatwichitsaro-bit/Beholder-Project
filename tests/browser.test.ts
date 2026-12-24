@@ -6305,3 +6305,161 @@ test('loop r5: a spell cast from the sheet again after a lost answer is cast onc
   await cast('Cure Wounds')
   await reached('L1 4/9, L2 2/3', 4)
 })
+
+/** A duel seen from Galen's sheet, with A1 and A2 two squares apart for a Fireball, and what the server has done so far (loop r6). */
+async function lostTable(browser: Browser, name: string, tab: string) {
+  const table = await duelTable(browser, name, false), { dm, mira, state, url, path, command, galen, sceneId } = table
+  const spell = (slug: string) => ({ id: 'srd-5.2.1:spell:' + slug, prepared: true })
+  await command(dm, { type: 'sheet', actorId: galen.id, kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Wizard 9', hp: 40, maxHp: 44, ac: 17, spellAttack: 15, spellDC: 15,
+    damage: '1d8+50', slots: 'L1 1/9, L2 3/3, L3 9/9', spellbook: [spell('guiding-bolt'), spell('fireball')] } })
+  for (const [who, x] of [['A1', 13], ['A2', 15]] as const)
+    await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: who, hp: 900, maxHp: 900, ac: 10 }, x, y: 3 })
+  await mira.setViewportSize({ width: 1600, height: 1000 })
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.locator('.actor-item').getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('tab', exact(tab)).click()
+  const panel = (spell: string) => sheet.getByRole('group', exact('ร่าย ' + spell)), open = (spell: string) => sheet.getByRole('button', exact('ร่าย ' + spell)).click()
+  /** Slots left, Damage rolls, and creatures asked for a save. */
+  const done = async () => { const now = await state(); return [now.actors.find(actor => actor.id === galen.id)!.slots, now.rolls.filter(roll => roll.label.startsWith('Damage · ')).length, now.rolls.filter(roll => roll.cast).length] }
+  return { mira, path, sheet, panel, open,
+    notSent: mira.locator('.toast').getByText('ครั้งนี้ยังไม่ได้ส่ง'),
+    shot: async (file: string) => { if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + file + '.png' }) },
+    reached: async (...want: unknown[]) => {
+      for (let i = 0; i < 60 && JSON.stringify((await done()).slice(0, want.length)) !== JSON.stringify(want); i++) await mira.waitForTimeout(100)
+      await mira.waitForTimeout(400)
+      assert.deepEqual((await done()).slice(0, want.length), want)
+    },
+    /** Do this and lose its answer; commands get through again after it, the page's questions only after `mend`. */
+    lose: async (act: () => Promise<void>) => {
+      const mend = await cutAnswers(mira, path)
+      await act()
+      await mira.locator('.toast[role=alert]').waitFor()
+      await mira.unroute(path + '/commands')
+      return mend
+    },
+    tick: async (spell: string, ...targets: string[]) => {
+      if (!await panel(spell).count()) await open(spell)
+      for (const box of await panel(spell).getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck()
+      for (const target of targets) await panel(spell).getByRole('checkbox', { name: target }).check()
+    },
+    cast: (spell: string) => panel(spell).getByRole('button', { name: 'ร่าย ' + spell + ' · ช่องระดับ' }).click(),
+    draw: async () => {
+      if (!await panel('Fireball').count()) await open('Fireball')
+      await panel('Fireball').getByRole('button', exact('วางพื้นที่บนกระดาน')).click()
+      await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
+      const from = await squareAt(mira, 14, 3), to = await squareAt(mira, 15, 3)
+      await mira.mouse.move(from.x, from.y)
+      await mira.mouse.down()
+      await mira.mouse.move(to.x, to.y, { steps: 5 })
+      await mira.mouse.up()
+    } }
+}
+
+test('loop r6: "not sent" after a lost Damage on the sheet goes when the wanted roll goes out', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { sheet, lose, reached, notSent, shot } = await lostTable(browser, 'Lost damage', 'Actions')
+  const damage = sheet.getByRole('button', exact('Damage การโจมตีหลัก')), slots = 'L1 1/9, L2 3/3, L3 9/9'
+  await lose(() => damage.click())
+  await damage.click()
+  await notSent.waitFor()
+  await reached(slots, 1, 0)
+  await damage.click()
+  await reached(slots, 2, 0)
+  await shot('damage-went-out')
+  assert.equal(await notSent.count(), 0)
+})
+
+test('loop r6: Fireball drawn and lost, then the same creatures ticked by hand, is one cast; one of them alone is another', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { lose, reached, notSent, shot, draw, tick, cast } = await lostTable(browser, 'Lost area', 'Spells')
+  let mend = await lose(draw)
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  await tick('Fireball', 'A1', 'A2')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  await notSent.waitFor()
+  await shot('area-then-ticked')
+  // Wanted once more: it goes out, and the notice with it.
+  await tick('Fireball', 'A1', 'A2')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 7/9', 0, 4)
+  assert.equal(await notSent.count(), 0)
+  await mend()
+  mend = await lose(draw)
+  await reached('L1 1/9, L2 3/3, L3 6/9', 0, 6)
+  await tick('Fireball', 'A1')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 5/9', 0, 7)
+  await mend()
+})
+
+test('loop r6: the last slot of a level lost: a panel opened anew stays on it, on the sheet and the Action Bar; a higher one is there to pick', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, panel, open, lose, reached, notSent, shot, tick, cast } = await lostTable(browser, 'Lost last slot', 'Spells')
+  const level = panel('Guiding Bolt').getByLabel('ช่องเวทสำหรับ Guiding Bolt')
+  const reopen = async () => { await open('Guiding Bolt'); await panel('Guiding Bolt').waitFor({ state: 'detached' }); await tick('Guiding Bolt', 'A1') }
+  await tick('Guiding Bolt', 'A1')
+  const mend = await lose(() => cast('Guiding Bolt'))
+  await reached('L1 0/9, L2 3/3, L3 9/9')
+  await reopen()
+  assert.equal(await level.inputValue(), '1')
+  await shot('slot-reopened')
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+  await bar.getByRole('group', exact('เวท')).getByRole('button', { name: /Guiding Bolt/ }).click()
+  assert.match((await bar.getByRole('radiogroup', exact('ช่องเวท')).getByRole('radio', { checked: true }).textContent())!, /L1 · เหลือ 0\/9/)
+  await shot('slot-on-the-bar')
+  await mira.keyboard.press('Escape')
+  await cast('Guiding Bolt')
+  await notSent.waitFor()
+  await reached('L1 0/9, L2 3/3, L3 9/9')
+  // Its fate is known now: the next slot up, as before.
+  await tick('Guiding Bolt', 'A1')
+  assert.equal(await level.inputValue(), '2')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 2/3, L3 9/9')
+  await mend()
+  // Lost again, then a higher slot picked on purpose: a cast of its own.
+  await tick('Guiding Bolt', 'A1')
+  await lose(() => cast('Guiding Bolt'))
+  await reached('L1 0/9, L2 1/3, L3 9/9')
+  await reopen()
+  assert.equal(await level.inputValue(), '2')
+  await level.selectOption('3')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 1/3, L3 8/9')
+})
+
+test('loop r6: a level 3 slot picked for a cast that never reached the server is not offered for the casts after it', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, path, panel, open, reached, shot, tick, cast } = await lostTable(browser, 'Never arrived', 'Spells')
+  const level = panel('Guiding Bolt').getByLabel('ช่องเวทสำหรับ Guiding Bolt')
+  await tick('Guiding Bolt', 'A1')
+  await level.selectOption('3')
+  for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort())
+  await cast('Guiding Bolt')
+  await mira.locator('.toast[role=alert]').waitFor()
+  await reached('L1 1/9, L2 3/3, L3 9/9')
+  assert.equal(await level.inputValue(), '3', 'the open panel stays as the player set it')
+  for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url)
+  await open('Guiding Bolt')
+  await panel('Guiding Bolt').waitFor({ state: 'detached' })
+  await tick('Guiding Bolt', 'A2')
+  await shot('never-arrived-next-target')
+  assert.equal(await level.inputValue(), '1')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 3/3, L3 9/9')
+  await tick('Guiding Bolt', 'A2')
+  assert.equal(await level.inputValue(), '2', 'the lowest left, as ever')
+  await level.selectOption('3')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 3/3, L3 8/9')
+  await tick('Guiding Bolt', 'A2')
+  assert.equal(await level.inputValue(), '2')
+})
