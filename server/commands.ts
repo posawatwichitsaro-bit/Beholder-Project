@@ -212,7 +212,8 @@ export function applyCommand(room: Room, member: Member, command: Command, clipb
   // A healing spell's player may take back the HP it gave, not only their own creature's slot (Q5).
   // 0.31: a command that ran an action (useAction or one of its wrappers) answers with its actionId.
   const acted = typeof (output as { actionId?: unknown }).actionId === 'string'
-  if (before) afterCommand(room, member, type, before, output.healed, typeof command.rollId === 'string' ? command.rollId : undefined, acted)
+  if (before) afterCommand(room, member, type, before, output.healed, typeof command.rollId === 'string' ? command.rollId : undefined, acted,
+    type === 'effectSave' ? String(command.actorId) : undefined)
   delete output.healed
   rememberSeen(room)
   return output
