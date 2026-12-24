@@ -200,5 +200,19 @@ test('loop r3: an action pressed again names the press that got no answer: done 
     await Promise.all(i % 2 ? [send(old), send(next)] : [send(next), send(old)])
     assert.equal(await attacks(), before + 1)
   }
+  // Loop r4: the same from the sheet, and between the sheet and the bar.
+  const fromSheet = async (extra: object = {}) => ({ type: 'sheetRoll', rollType: 'attack', sceneId, actorId: hero, targetId: ghoul, commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  for (const [press, repeat] of [[fromSheet, fromSheet], [attack, fromSheet], [fromSheet, attack]]) {
+    const before = await attacks(), lost = await press()
+    const done = await (await send(lost)).json() as { rollIds: string[] }
+    assert.deepEqual(await (await send(await repeat({ replaces: [lost.commandId] }))).json(), { ...done, already: true })
+    assert.equal(await attacks(), before + 1)
+    assert.equal((await send(await repeat())).status, 200)
+    assert.equal(await attacks(), before + 2, 'the extra attack that was wanted')
+    const never = await press()
+    assert.equal((await send(await repeat({ replaces: [never.commandId] }))).status, 200)
+    assert.equal((await send(never)).status, 409)
+    assert.equal(await attacks(), before + 3)
+  }
   for (const replaces of ['x', [1], ['x'], Array.from({ length: 21 }, () => randomUUID())]) assert.equal((await send(await attack({ replaces }))).status, 400)
 })

@@ -172,3 +172,132 @@ test('loop r3: asking whether it was done sends nothing; once its result was sho
   await press(attack)
   assert.ok(!sent[0].replaces!.includes(id))
 })
+
+/** The server's `/drops`: which presses it did, by the place they were sent in. */
+function answerDrops(done: () => Record<string, unknown>[]) {
+  const asked: string[][] = [], reply = globalThis.fetch
+  globalThis.fetch = (async (url: string, options?: RequestInit) => {
+    if (!String(url).includes('/drops')) return reply(url, options)
+    const ids = new URL(String(url), 'http://x').searchParams.get('ids')!.split(',')
+    asked.push(ids)
+    return new Response(JSON.stringify(done().filter(item => ids.includes(String(item.id)))))
+  }) as typeof fetch
+  return asked
+}
+
+test('loop r4: two answers lost in a row: asking about the second press finds the first, and says it was that one', async () => {
+  serve(room(5), 'ok')
+  await press(attack) // nothing left over from the tests before
+  serve(room(5), 'gateway')
+  await press(attack)
+  const first = sent[0].commandId
+  serve(room(5), 'gateway')
+  const { refusal } = await press(attack)
+  const second = sent[0].commandId
+  assert.deepEqual(sent[0].replaces, [first])
+  let made: Record<string, unknown>[] = []
+  const asked = answerDrops(() => made)
+  assert.equal(await refusal!.made!(), undefined, 'neither, as far as the server knows')
+  assert.deepEqual(asked, [[second, first]])
+  made = [{ id: first, revision: 6, result: { revision: 6, rollIds: ['r1'] } }]
+  const done = await refusal!.made!()
+  assert.deepEqual(done!.receipt, { revision: 6, rollIds: ['r1'], already: true })
+  done!.seen()
+  // The first never arrived and the second was done: that is this press's own result.
+  made = [{ id: second, revision: 6, result: { revision: 6, rollIds: ['r2'] } }]
+  assert.deepEqual((await refusal!.made!())!.receipt, { revision: 6, rollIds: ['r2'] })
+  serve(room(5), 'ok')
+  await press(attack)
+  assert.deepEqual([sent.length, sent[0].replaces], [1, undefined], 'shown: the next press is a new attack')
+})
+
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)) }
+const sheet = { type: 'sheetRoll', rollType: 'attack', sceneId: 's', actorId: 'hero', targetId: 'goblin', weaponIndex: 0 }
+
+test('loop r4: an attack from the sheet is the same Attack as the bar\'s; other sheet rolls name nothing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  serve(room(5), 'gateway')
+  await press(sheet)
+  const first = sent[0].commandId
+  answerDrops(() => [])
+  for (const [command, named] of [
+    [{ ...sheet, rollType: 'damage' }, false], [{ ...sheet, rollType: 'spellAttack' }, false], [{ ...sheet, offHand: true }, false],
+    [{ ...sheet, rollType: 'check' }, false], [{ ...sheet, actorId: 'goblin' }, false], [{ ...sheet, weaponIndex: undefined }, true]
+  ] as const) {
+    sent = []
+    serve(room(5), 'ok')
+    await press(command)
+    assert.deepEqual(sent[0].replaces, named ? [first] : undefined, JSON.stringify(command))
+  }
+  // Lost on the sheet, pressed on the bar; then a turn later nothing is named.
+  serve(room(5), 'gateway')
+  await press(sheet)
+  const id = sent[0].commandId
+  serve(room(5), 'ok')
+  await press(attack)
+  assert.deepEqual(sent[0].replaces, [id])
+  for (const rollType of ['damage', 'spellAttack', 'check']) {
+    serve(room(5), 'gateway')
+    await press({ ...sheet, rollType })
+    const lost = sent[0].commandId
+    serve(room(5), 'ok')
+    await press({ ...sheet, rollType })
+    assert.deepEqual(sent[0].replaces, rollType === 'check' ? undefined : [lost], rollType)
+  }
+  t.mock.timers.runAll()
+  await settle()
+})
+
+test('loop r4: the page asks about a lost sheet attack by itself, tells it once, and the next press is a new attack', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const store = useRoomStore.getState
+  let made: Record<string, unknown>[] = []
+  serve(room(5), 'gateway')
+  const asked = answerDrops(() => made)
+  await press(sheet)
+  await press(sheet)
+  const [first, second] = sent.map(item => item.commandId)
+  await settle()
+  assert.ok(store().error)
+  assert.equal(store().notice, '', 'nothing known, nothing claimed')
+  const before = asked.length
+  t.mock.timers.tick(4000)
+  await settle()
+  assert.equal(asked.length, before + 1, 'one question at a time, however many were lost')
+  made = [{ id: first, revision: 5, result: { rollIds: ['r1'] } }]
+  t.mock.timers.tick(4000)
+  await settle()
+  assert.deepEqual(asked.at(-1), [first, second])
+  assert.equal(sent.length, 2, 'asking sends no attack')
+  assert.equal(store().error, '')
+  assert.match(store().notice, /ทำไปแล้ว 1 ครั้ง/)
+  t.mock.timers.tick(60000)
+  await settle()
+  assert.equal(asked.length, before + 2, 'known: no more questions')
+  serve(room(5), 'ok')
+  await press(sheet)
+  assert.equal(sent[0].replaces, undefined)
+})
+
+test('loop r4: a sheet attack answered with the earlier one says this press was not sent; asking stops with it, or with the room', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  serve(room(5), 'gateway')
+  const asked = answerDrops(() => [])
+  await press(sheet)
+  globalThis.fetch = (async (url: string) => new Response(JSON.stringify(String(url).endsWith('/commands') ? { rollIds: ['r1'], already: true } : room(5)))) as typeof fetch
+  await press(sheet)
+  assert.match(useRoomStore.getState().notice, /ครั้งนี้ยังไม่ได้ส่ง/)
+  const before = asked.length
+  t.mock.timers.tick(60000)
+  await settle()
+  assert.equal(asked.length, before)
+  serve(room(5), 'gateway')
+  const later = answerDrops(() => [])
+  await press(sheet)
+  await settle()
+  useRoomStore.getState().enterRoom({ ...room(1), id: 'room-2' } as Snapshot)
+  const left = later.length
+  t.mock.timers.tick(60000)
+  await settle()
+  assert.equal(later.length, left)
+})

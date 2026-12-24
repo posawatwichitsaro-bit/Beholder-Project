@@ -18,7 +18,8 @@ import { tiedTo } from '../shared/effects.ts'
  * rolled dice a player gets back only changes to their own creatures (a spent
  * slot, an Action), not the damage the roll did, even when it hit their own
  * creature (a failed save with auto damage), and not a spell on another of
- * their creatures that ended with it. The DM may undo their own
+ * their creatures that ended with it. A save against an effect (Concentration,
+ * a repeat save) stands the same way: undo never asks for it again. The DM may undo their own
  * rolls: the roll stays in the log marked undone, and the HP it took comes back.
  *
  * Redo (0.13, Ctrl+Y / Ctrl+Shift+Z) puts back what this member last undid,
@@ -136,7 +137,8 @@ export function beforeCommand(room: Room): Before {
 }
 
 /**
- * A creature hurt by a player's own roll (a failed save with auto damage): the damage and what follows from it stay.
+ * A creature hurt by a player's own roll (a failed save with auto damage), or that rolled its own save against an effect:
+ * the damage, the save's answer and what follows from them stay.
  * Only what the player spent on the way goes back: slots, class resources, a Bardic Inspiration die.
  */
 function onlySpent(before: Actor, now: Actor): Actor {
@@ -151,8 +153,8 @@ function onlySpent(before: Actor, now: Actor): Actor {
 }
 
 /**
- * Another creature of the player's, which the same roll touched only because `casters` lost Concentration (a failed save
- * dropped one to 0 HP): the spells that ended with it stay ended, like the damage. Everything else on it goes back.
+ * Another creature of the player's, which the same roll touched only because `casters` lost Concentration (a failed CON
+ * save, or a failed save that dropped one to 0 HP): the spells that ended with it stay ended, like the damage. Everything else on it goes back.
  */
 function withoutLostSpells(before: Actor, now: Actor, casters: string[]): Actor {
   const gone = before.effects?.filter(effect => casters.some(id => tiedTo(id, effect)) && !now.effects?.some(item => item.id === effect.id)) ?? []
@@ -162,8 +164,9 @@ function withoutLostSpells(before: Actor, now: Actor, casters: string[]): Actor 
 /**
  * After a command: keep what it changed as this member's newest undo step.
  * Moving the table to another scene or starting a new round of a fight clears everyone's steps.
+ * `saverId`: the creature whose save against an effect this command rolled.
  */
-export function afterCommand(room: Room, member: Member, type: string, before: Before, alsoOwn: string[] = [], rollId?: string, acted = false) {
+export function afterCommand(room: Room, member: Member, type: string, before: Before, alsoOwn: string[] = [], rollId?: string, acted = false, saverId?: string) {
   const roundUp = room.scenes.some(scene => scene.combat && (before.rounds.get(scene.id) ?? scene.combat.round) < scene.combat.round)
   if (room.activeSceneId !== before.active || roundUp) {
     delete room.undoSteps
@@ -196,7 +199,9 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
     const whole = acted || type === 'rider' || type === 'weaponMastery'
     if (!whole) changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')))
     const hurt = whole ? new Set<string>() : new Set(room.rolls.slice(before.rolls).filter(roll => roll.applied && roll.targetId).map(roll => 'actor:' + roll.targetId))
-    // Whoever the damage made lose Concentration, whoever runs them.
+    // Loop r4: its own save stands like damage does; undone, the same save would wait to be rolled again.
+    if (saverId) hurt.add('actor:' + saverId)
+    // Whoever the roll made lose Concentration, whoever runs them.
     const focused = (actor: Actor | undefined) => Boolean(actor?.effects?.some(effect => effect.condition === 'Concentration'))
     const casters = [...hurt].filter(key => focused(JSON.parse(before.texts.get(key) ?? '{}')) && !focused(now.get(key) as Actor | undefined)).map(key => key.slice('actor:'.length))
     changed = changed.flatMap(unit => {

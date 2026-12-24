@@ -504,3 +504,57 @@ test('loop r3: a player\'s undo does not bring back a spell on another creature 
   ruled.run(dm, { type: 'redo' })
   assert.deepEqual([goblin(ruled.room, 'wiz').hp, ruled.effects('monk')], [0, ['own']])
 })
+
+test('loop r4: a player\'s undo does not take back their own CON save; what they spent on it does, and the DM\'s undo takes it all', () => {
+  const setup = (dc: number) => {
+    const t = table()
+    const [wizard, monk, rogue] = ['wiz', 'monk', 'rog'].map(key => goblin(t.room, key))
+    Object.assign(wizard, { slots: 'L1 2/4', effects: [{ id: 'focus', condition: 'Concentration', sourceId: 'wiz', sourceLabel: 'Bless', pending: { ability: 'CON', dc, reason: 'concentration' } }, { id: 'bard', condition: 'Inspired' }] })
+    monk.effects = [{ id: 'bless', condition: 'Blessed', sourceId: 'wiz', sourceLabel: 'Bless', concentration: true }, { id: 'own', condition: 'Dodging' }]
+    rogue.effects = [{ id: 'other', condition: 'Blessed', sourceId: 'g1', sourceLabel: 'Bless', concentration: true }]
+    const save = (who: Member, extra: object = {}) => t.run(who, { type: 'effectSave', actorId: 'wiz', effectId: 'focus', ...extra })
+    const effects = (key: string) => goblin(t.room, key).effects!.map(effect => effect.id)
+    const waiting = () => Boolean(goblin(t.room, 'wiz').effects!.some(effect => effect.pending))
+    return { ...t, save, effects, waiting }
+  }
+  // Failed: Concentration and its Bless stay gone, and the save cannot be rolled again.
+  const failed = setup(99)
+  failed.save(mira)
+  assert.deepEqual([failed.effects('wiz'), failed.effects('monk'), failed.effects('rog')], [['bard'], ['own'], ['other']])
+  const lost = structuredClone(failed.room.actors)
+  assert.throws(() => failed.run(mira, { type: 'undo' }), /ไม่มีอะไรให้ย้อน/)
+  assert.deepEqual(failed.room.actors, lost)
+  assert.throws(() => failed.save(mira))
+  assert.equal(failed.room.rolls.length, 1)
+
+  // Made: it stands too, and is not asked again.
+  const made = setup(-20)
+  made.save(mira)
+  assert.throws(() => made.run(mira, { type: 'undo' }), /ไม่มีอะไรให้ย้อน/)
+  assert.deepEqual([made.effects('wiz'), made.effects('monk'), made.waiting()], [['focus', 'bard'], ['bless', 'own'], false])
+
+  // A Bardic Inspiration die spent on it still goes back, and only that; redo spends it again.
+  const spent = setup(99)
+  spent.save(mira, { inspiration: true })
+  const after = structuredClone(spent.room.actors)
+  assert.deepEqual(spent.effects('wiz'), [])
+  spent.run(mira, { type: 'undo' })
+  assert.deepEqual([spent.effects('wiz'), spent.effects('monk'), spent.waiting()], [['bard'], ['own'], false])
+  spent.run(mira, { type: 'redo' })
+  assert.deepEqual(spent.room.actors, after)
+
+  // An earlier step is not a way round it: a slot used before the save is not given back over it.
+  const earlier = setup(99)
+  earlier.run(mira, { type: 'slots', actorId: 'wiz', slots: 'L1 1/4' })
+  earlier.save(mira)
+  assert.match(String(earlier.run(mira, { type: 'undo' }).notice), /ย้อน/)
+  assert.deepEqual([earlier.effects('wiz'), earlier.waiting(), goblin(earlier.room, 'wiz').slots], [['bard'], false, 'L1 1/4'])
+
+  // The DM takes the whole save back, the Bless too, and can redo it.
+  const ruled = setup(99)
+  ruled.save(dm)
+  ruled.run(dm, { type: 'undo' })
+  assert.deepEqual([ruled.effects('wiz'), ruled.effects('monk'), ruled.waiting(), ruled.room.rolls[0].undone], [['focus', 'bard'], ['bless', 'own'], true, true])
+  ruled.run(dm, { type: 'redo' })
+  assert.deepEqual([ruled.effects('wiz'), ruled.effects('monk')], [['bard'], ['own']])
+})
