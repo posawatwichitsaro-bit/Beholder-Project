@@ -13,7 +13,7 @@ import { asksOptions, onlySlot } from './slotChoice.ts'
 import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
-import { sendCommand } from '../../state/useCommand.ts'
+import { checkMs, sendCommand } from '../../state/useCommand.ts'
 import { sameAction } from '../../state/resend.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
@@ -42,8 +42,6 @@ type Result = { actorId: string; name: string; at: number; rollIds: string[]; wa
 type Lost = { at: number; actorId: string; actionId: string; name: string; message: string; unsure: boolean; retry?: () => void
   /** Asks whether it was done after all, and turns this into its result if so. */
   check?: () => Promise<void> }
-/** How often the page asks about a press that got no answer. */
-const checkMs = 4000
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 

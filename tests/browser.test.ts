@@ -6125,3 +6125,106 @@ test('loop r3: HP the DM takes from the queue drops at once where the dice are d
     assert.ok(after > 2200 && after < 2900, name + ': by hand at the paced moment: ' + after)
   }
 })
+
+/** Commands reach the server and are done, but no answer comes back; `mend` brings the line back. */
+async function cutAnswers(page: Page, path: string) {
+  await page.route(path + '/commands', async route => { await route.fetch(); await route.abort() })
+  await page.route(path + '/drops?*', route => route.abort())
+  return async () => { await page.unroute(path + '/commands'); await page.unroute(path + '/drops?*') }
+}
+
+test('loop r4: two answers lost in a row: once the line is back the card shows the attack that was made, and one press makes the extra one', { timeout: 90000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, state, url, path } = await duelTable(browser, 'Lost twice', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const card = mira.locator('.action-result'), again = card.getByRole('button', exact('ใช้อีกครั้ง'))
+  const attacks = async () => (await state()).rolls.filter(roll => roll.outcome)
+  const attack = async () => {
+    await mira.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(mira, 7, 7)
+    await mira.mouse.click(at.x, at.y)
+  }
+  const mend = await cutAnswers(mira, path)
+  await attack()
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  const refused = mira.waitForEvent('requestfailed', request => request.url().endsWith('/commands') && Boolean(request.postDataJSON().replaces))
+  await attack()
+  await refused
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  assert.equal(await again.count(), 0, 'nothing is known yet, and nothing is claimed')
+  await mend()
+  await card.locator('.action-lost').waitFor({ state: 'detached', timeout: 10000 })
+  await again.waitFor()
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const made = await attacks()
+  assert.equal(made.length, 1, 'pressed twice, made once')
+  assert.equal(await card.locator('.action-result-total').first().textContent(), String(made[0].total))
+  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost-twice.png' })
+  await again.click()
+  await again.waitFor({ state: 'detached' })
+  for (let i = 0; i < 40 && (await attacks()).length < 2; i++) await mira.waitForTimeout(100)
+  await mira.waitForTimeout(500)
+  assert.equal((await attacks()).length, 2)
+})
+
+test('loop r4: an attack by key and damage from the sheet are not made twice after a lost answer; an extra one is one more press', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, state, url, path } = await duelTable(browser, 'Lost on the sheet', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const count = async (what: 'attack' | 'damage') => (await state()).rolls.filter(roll => what === 'attack' ? roll.outcome : roll.label.startsWith('Damage · Galen')).length
+  const reached = async (what: 'attack' | 'damage', wanted: number) => {
+    for (let i = 0; i < 60 && await count(what) < wanted; i++) await mira.waitForTimeout(100)
+    await mira.waitForTimeout(400)
+    assert.equal(await count(what), wanted)
+  }
+  const toast = mira.locator('.toast'), warned = () => mira.locator('.toast[role=alert]').waitFor()
+  const calm = () => mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const key = async (name: string) => { await mira.locator(boardCanvas).focus(); await mira.keyboard.press(name) }
+  await key('Tab')
+  await mira.getByText('เป้าหมาย: Ghoul').first().waitFor()
+  // 1. Pressed again before the page has found out: told, and not attacked again. Then the extra one goes out.
+  let mend = await cutAnswers(mira, path)
+  await key('1')
+  await warned()
+  await reached('attack', 1)
+  await mira.unroute(path + '/commands')
+  await key('1')
+  await toast.getByText('ครั้งนี้ยังไม่ได้ส่ง').waitFor()
+  await reached('attack', 1)
+  await mend()
+  await key('1')
+  await reached('attack', 2)
+  await calm()
+  // 2. With nothing lost, two presses are two attacks.
+  await key('1')
+  await key('1')
+  await reached('attack', 4)
+  await calm()
+  // 3. Damage from the open sheet. The page finds out by itself: the warning goes, and the next press is a new roll at once.
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.locator('.actor-item').getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('tab', exact('Actions')).click()
+  const damage = sheet.getByRole('button', exact('Damage การโจมตีหลัก'))
+  for (const [index, [width, height]] of [[1280, 800], [390, 844]].entries()) {
+    await mira.setViewportSize({ width, height })
+    const before = index * 2
+    mend = await cutAnswers(mira, path)
+    await damage.click()
+    await warned()
+    await reached('damage', before + 1)
+    await mend()
+    await toast.getByText('ทำไปแล้ว 1 ครั้ง').waitFor({ timeout: 10000 })
+    assert.equal(await mira.locator('.toast[role=alert]').count(), 0)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/sheet-' + width + '.png' })
+    assert.ok(await toast.evaluate(onTop), 'the notice is not under the sheet at ' + width)
+    await calm()
+    await damage.click()
+    await reached('damage', before + 2)
+    await calm()
+  }
+})
