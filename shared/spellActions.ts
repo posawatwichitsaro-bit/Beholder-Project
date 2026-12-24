@@ -39,6 +39,10 @@ const oneTarget = new Set(['Animal Friendship', 'Animal Messenger', 'Banishment'
   'Hold Monster', 'Hold Person', 'Inflict Wounds', 'Irresistible Dance', 'Mind Spike', 'Phantasmal Killer', 'Polymorph', 'Power Word Stun',
   'Ray of Enfeeblement', 'Sacred Flame', 'Suggestion', 'Vicious Mockery'])
 
+/** A spell without an attack, save or healing that the SRD words for several creatures (Bless, Aid): more than one pick, then a confirm. */
+const severalTargets = (spell: Pick<Spell, 'description' | 'higherLevels'>) =>
+  /(up to|any number of) (\w+ )?((other|willing|falling|unconscious) )*creatures/i.test(spell.description) || addsTargets(spell)
+
 /** How many creatures a one-creature spell takes at a slot level (Hold Person: one more per slot above); undefined when it isn't one. */
 export function spellTargetCount(spell: Pick<Spell, 'name' | 'level' | 'attack' | 'higherLevels'>, slotLevel: number) {
   if (!spell.attack && !oneTarget.has(spell.name)) return undefined
@@ -100,7 +104,7 @@ export function spellAction(actor: Pick<Actor, 'classLevel' | 'spellAttack' | 's
     source: 'spell', cost: [spellCost(spell.castingTime)],
     consumes: spell.level > 0 ? [{ kind: 'slot', level: slotLevel }] : [],
     ...(spellRange(spell.range) ? { range: spellRange(spell.range) } : {}),
-    target, ...(beams ? { maxTargets: beams, repeatTargets: true } : spell.healing || spell.save || spell.attack ? { maxTargets: count ?? 12 } : {}),
+    target, ...(beams ? { maxTargets: beams, repeatTargets: true } : spell.healing || spell.save || spell.attack || (target === 'creature' && severalTargets(spell)) ? { maxTargets: count ?? 12 } : {}),
     steps,
     ...(choices.length ? { options: [{ key: 'slot' as const, choices }] } : {}),
     spell: {

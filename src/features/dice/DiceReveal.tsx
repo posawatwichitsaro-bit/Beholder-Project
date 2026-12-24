@@ -6,7 +6,7 @@ import type { DiceOutcome } from './diceOutcome.ts'
 import { playDiceSound } from './sound.ts'
 import { currentPace } from '../../state/pacing.ts'
 import './dice3d/reveal.css'
-import { diceFor } from './dice3d/plan.ts'
+import { diceFor, diceForAll } from './dice3d/plan.ts'
 import { fadeTime, flatLanding, hold, inAttack, landsWithHp, readingTime, release, throwsOf, useWaiting } from './dice3d/waiting.ts'
 
 async function readyTray() {
@@ -15,7 +15,7 @@ async function readyTray() {
   return tray
 }
 
-type Reveal = { roll: Roll; mates: string[]; outcome: DiceOutcome; key: number }
+type Reveal = { roll: Roll; mates: Roll[]; outcome: DiceOutcome; key: number }
 const shapes: Record<number, string> = {
   4: '50,6 94,88 6,88',
   6: '14,14 86,14 86,86 14,86',
@@ -62,7 +62,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   const pacing = useRef(new Set<string>())
   const landed = useRef(new Set<string>())
   const land = ({ roll, mates }: Pick<Reveal, 'roll' | 'mates'>) => {
-    const ids = [roll.id, ...mates]
+    const ids = [roll, ...mates].map(item => item.id)
     for (const id of ids) landed.current.add(id)
     release(ids.filter(id => !pacing.current.has(id)))
   }
@@ -74,7 +74,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     const fresh = rolls.filter(roll => !seen.current!.has(roll.id))
     if (!fresh.length) return
     for (const roll of fresh) seen.current.add(roll.id)
-    const waiting = throwsOf(fresh).map(({ roll, mates }) => ({ roll, mates, outcome: diceOutcome(roll), key: ++counter.current }))
+    const waiting = throwsOf(fresh).map(({ roll, mates }) => ({ roll, mates, outcome: mates.length ? 'normal' as const : diceOutcome(roll), key: ++counter.current }))
     queue.current.push(...waiting)
     // 0.32.1: every roll whose dice move on this screen waits for them, 3D or flat (Codex QA: results showed mid-roll).
     if (animate) hold(fresh.map(roll => roll.id))
@@ -97,7 +97,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   }, [rolls])
   useEffect(() => () => release([...seen.current ?? []]), [])
 
-  const list = current && current.key !== failed && dice3d ? diceFor(current.roll) : undefined
+  const list = current && current.key !== failed && dice3d ? diceForAll([current.roll, ...current.mates]) : undefined
   const attack = Boolean(current && inAttack(current.roll))
   const rolling = Boolean(list) && settled !== current?.key
   // The result is out with the total: when the 3D dice rest, or when the flat die has landed.
@@ -167,12 +167,14 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
   if (!current) return null
   const { roll, mates, outcome } = current
   const sides = dieOf(roll)
+  // Asks (`cast`) all show the same DC; a long row of totals is read in the queue and the history instead.
+  const totals = roll.cast || !mates.length ? String(roll.total) : mates.length < 5 ? [roll, ...mates].map(item => item.total).join(' · ') : mates.length + 1 + ' ผล'
   const banner = outcome === 'critical' ? 'CRITICAL!' : outcome === 'fumble' ? 'พลาดเต็ม ๆ' : ''
   return <div key={current.key} className="dice-reveal" data-still={!animate || undefined} data-outcome={rolling ? 'normal' : outcome} data-3d={list ? 'true' : undefined}
     data-stage={fixed ? undefined : leaving === current.key ? 'leaving' : 'staying'} aria-hidden="true">
     <div className="dice-reveal-text" data-settled={settled === current.key || undefined}>
       {banner && <span className="dice-reveal-banner" data-text={banner} />}
-      <span className="dice-reveal-total" data-text={String(roll.total)}>{list && <i />}</span>
+      <span className="dice-reveal-total" data-text={totals}>{list && <i />}</span>
       <span className="dice-reveal-who" data-text={roll.name + ' · ' + roll.label + (mates.length ? ' และอีก ' + mates.length + ' ตัว' : '')} />
     </div>
     {list ? <div className="dice-reveal-3d" ref={tray} data-dice={list.length} />

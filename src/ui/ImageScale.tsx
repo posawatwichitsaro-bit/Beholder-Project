@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { imageScales, sizeText } from '../../shared/storage.ts'
+import { Dialog } from './Dialog.tsx'
 
 /**
  * Before a picture upload (0.20): pick 100 % (the default), 75, 50 or 25 % of its width and height.
  * Sizes are measured by encoding the first pictures as WebP in the browser, the way the server stores them.
+ * It is the shared Dialog: often asked from another dialog (a Cutscene), it opens over that one and Escape closes only this.
  */
 type Ask = { files: File[]; done: (scale: number | undefined) => void }
 let show: ((ask: Ask | undefined) => void) | undefined
@@ -51,9 +53,10 @@ export function ImageScaleHost() {
   if (!ask) return null
   const finish = (value: number | undefined) => { ask.done(value); setAsk(undefined) }
   const original = ask.files.reduce((sum, file) => sum + file.size, 0)
-  return <div className="scrim" onKeyDown={event => { if (event.key === 'Escape') finish(undefined) }}>
-    <form className="dialog compact image-scale" role="dialog" aria-label="เลือกความละเอียดภาพ" onSubmit={event => { event.preventDefault(); finish(scale) }}>
-      <header><h2>ความละเอียดภาพ</h2><button type="button" onClick={() => finish(undefined)} aria-label="ปิด">×</button></header>
+  return <Dialog title="เลือกความละเอียดภาพ" onClose={() => finish(undefined)} footer={<>
+    <button type="button" onClick={() => finish(undefined)}>ยกเลิก</button><button form="image-scale" className="primary">อัปโหลด</button>
+  </>}>
+    <form id="image-scale" className="image-scale" onSubmit={event => { event.preventDefault(); finish(scale) }}>
       <p className="muted">{ask.files.length > 1 ? ask.files.length + ' ภาพ · ' : ''}ไฟล์เดิม {sizeText(original)} · เก็บเป็น WebP และนับในพื้นที่ของคุณ</p>
       <fieldset>
         {imageScales.map((value, index) => <label key={value} className="image-scale-option">
@@ -62,7 +65,6 @@ export function ImageScaleHost() {
           <span>{sizes ? sizes.length ? '≈ ' + sizeText(sizes[index]) : '' : 'กำลังคำนวณ…'}</span>
         </label>)}
       </fieldset>
-      <div className="inline"><button className="primary" autoFocus>อัปโหลด</button><button type="button" onClick={() => finish(undefined)}>ยกเลิก</button></div>
     </form>
-  </div>
+  </Dialog>
 }

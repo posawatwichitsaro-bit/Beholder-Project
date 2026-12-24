@@ -41,6 +41,17 @@ export function diceFor(roll: Pick<Roll, 'formula' | 'faces'>): Die[] | undefine
   return dice.length <= maxDice ? dice : undefined
 }
 
+/** The dice of several rolls thrown together: each roll keeps its own. Undefined when one of them has no 3D dice. */
+export function diceForAll(rolls: Pick<Roll, 'formula' | 'faces'>[]): Die[] | undefined {
+  const dice: Die[] = []
+  for (const roll of rolls) {
+    const own = diceFor(roll)
+    if (!own) return undefined
+    dice.push(...own)
+  }
+  return dice.length <= maxDice ? dice : undefined
+}
+
 /** The text on face `n` (1-based) of a die: plain numbers, d10 shows 0 for 10, percentile tens show 00–90. */
 export function faceLabel(sides: number, n: number, percentile?: 'tens' | 'units') {
   if (percentile === 'tens') return n === 10 ? '00' : String(n * 10)

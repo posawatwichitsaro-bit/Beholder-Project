@@ -89,5 +89,5 @@ test('rolls made together share one throw per sort; anything else keeps its own'
   const save = { outcome: 'พลาด' }, hit = { applied: false }
   const throws = throwsOf([roll('s1', { batch: 'b', ...save }), roll('d1', { batch: 'b', ...hit }), roll('s2', { batch: 'b', ...save }), roll('d2', { batch: 'b', ...hit }),
     roll('alone'), roll('alone2'), roll('other', { batch: 'c', ...save })])
-  assert.deepEqual(throws.map(item => [item.roll.id, item.mates]), [['s1', ['s2']], ['d1', ['d2']], ['alone', []], ['alone2', []], ['other', []]])
+  assert.deepEqual(throws.map(item => [item.roll.id, item.mates.map(mate => mate.id)]), [['s1', ['s2']], ['d1', ['d2']], ['alone', []], ['alone2', []], ['other', []]])
 })

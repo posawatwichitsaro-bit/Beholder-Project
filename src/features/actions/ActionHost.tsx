@@ -120,6 +120,9 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       return
     }
     if (needsTarget(def) && !fromMenu) { setAim({ ...next, def, picked: [] }); return }
+    // From the token menu too, a target that brings a warning (out of range) waits in the HUD for a confirm.
+    const attacker = room.actors.find(item => item.id === next.actorId)
+    if (needsTarget(def) && attacker && pickWarnings({ ...next, def }, { actor: attacker, scene, encumbrance, actors: room.publicActors }).length) { setAim({ ...next, def }); return }
     // From the token menu: every dart or strike at that creature (unpick in the HUD is for the bar's flow).
     const picked = fromMenu && def.repeatTargets && next.picked.length === 1 ? Array.from({ length: maxTargets(def) }, () => next.picked[0]) : next.picked
     send(next.actorId, def, next.options, def.target === 'self' && !picked.length ? [next.actorId] : picked)

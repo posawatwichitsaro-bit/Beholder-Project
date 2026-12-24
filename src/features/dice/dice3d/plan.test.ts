@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { diceFor, faceLabel } from './plan.ts'
+import { diceFor, diceForAll, faceLabel } from './plan.ts'
 
 test('a roll becomes the dice it was rolled with, in formula order', () => {
   assert.deepEqual(diceFor({ formula: '2d6+1d4+3', faces: [3, 5, 2] }), [{ sides: 6, value: 3 }, { sides: 6, value: 5 }, { sides: 4, value: 2 }])
@@ -8,6 +8,12 @@ test('a roll becomes the dice it was rolled with, in formula order', () => {
   assert.deepEqual(diceFor({ formula: '1d100', faces: [47] }), [
     { sides: 10, value: 4, label: '40', percentile: 'tens' }, { sides: 10, value: 7, label: '7', percentile: 'units' }])
   assert.deepEqual(diceFor({ formula: '1d100', faces: [100] })?.map(die => die.label), ['00', '0'])
+})
+
+test('rolls made together are thrown together, each with its own dice', () => {
+  const d20 = (face: number) => ({ formula: '1d20+2', faces: [face] })
+  assert.deepEqual(diceForAll([d20(4), d20(17)])?.map(die => die.value), [4, 17])
+  assert.equal(diceForAll([d20(4), { formula: '', faces: [] }]), undefined)
 })
 
 test('large pools and critical damage are supported while no faces or an unknown die shows no 3D dice', () => {

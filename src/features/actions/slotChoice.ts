@@ -6,10 +6,12 @@ export const asksOptions = (def: ActionDef, fighting: boolean) => Boolean(def.sp
 /**
  * The options of a spell with nothing to choose: its slot is the only choice and one kind of slot is left — its own
  * level, or Pact Magic. A higher slot is never spent without asking, and neither is one that isn't there.
+ * A spell with no target or area to pick next keeps its panel: one press on the bar must not spend the slot by itself.
  */
 export function onlySlot(def: ActionDef): UseActionOptions | undefined {
   const [option, ...others] = def.options ?? []
   if (!def.spell || option?.key !== 'slot' || others.length) return undefined
+  if (!def.spell.area && (def.target === 'self' || def.target === 'none')) return undefined
   const left = option.choices.filter(choice => choice.left > 0)
   if (left.length !== 1 || !(left[0].pact || left[0].level === def.spell.level)) return undefined
   return { slotLevel: left[0].level, ...(left[0].pact ? { pact: true } : {}) }

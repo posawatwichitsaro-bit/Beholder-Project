@@ -74,6 +74,10 @@ test('the slot panel is skipped only when one kind of slot is left and nothing e
   const ritual = spell([slot(1, 2)], { spell: { ...info, ritual: true } })
   assert.equal(asksOptions(ritual, false), true, 'Ritual is a choice outside a fight')
   assert.equal(asksOptions(ritual, true), false)
+  // Nothing to pick after it (Mage Armor on yourself, Shield): the panel stays, so one press never spends the slot. An area is still placed first.
+  assert.equal(asksOptions(spell([slot(1, 2)], { target: 'self' }), true), true)
+  assert.equal(asksOptions(spell([slot(1, 2)], { target: 'none' }), true), true)
+  assert.equal(asksOptions(spell([slot(1, 2)], { target: 'none', spell: { ...info, area: { kind: 'circle', squares: 4, label: 'x' } } }), true), false)
   // Hold Person one slot up takes a second creature, so it goes back to picking and confirming.
   const hold = def({ maxTargets: 1, spell: { ...info, level: 2, targetPerSlot: true } })
   assert.equal(maxTargets(withOptions(hold, { slotLevel: 2 })), 1)

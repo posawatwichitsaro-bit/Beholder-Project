@@ -5,7 +5,7 @@ import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Roll } from '../shared/model.ts'
 import { applyCommand, snapshot } from './commands.ts'
 import { actionBar, actionsFor, actionWarnings, findAction, knownCreatures } from '../shared/actions.ts'
-import { beamsAt, slotChoices, spellTargetCount } from '../shared/spellActions.ts'
+import { beamsAt, slotChoices, spellAction, spellTargetCount } from '../shared/spellActions.ts'
 import { monsterActions, statBlockEntries } from '../shared/monsterActions.ts'
 import { serverSpell } from './spellCatalog.ts'
 import { parseSlots } from '../shared/conditions.ts'
@@ -401,6 +401,10 @@ test('one-creature spells take one target; an upcast Hold Person takes more; the
   assert.equal(count('hold-person', 2), 1)
   assert.equal(count('hold-person', 4), 3)
   for (const slug of ['bane', 'mass-healing-word', 'beacon-of-hope']) assert.equal(count(slug, 3), undefined)
+  // No attack, save or healing: one creature unless the SRD says several, so a first click never casts Bless on one ally only.
+  const most = (slug: string) => { const item = serverSpell(spell(slug))!; return spellAction(blankSheet(), item, item.level).maxTargets ?? 1 }
+  for (const slug of ['bless', 'aid', 'feather-fall', 'water-breathing', 'fly', 'invisibility']) assert.ok(most(slug) > 1, slug)
+  for (const slug of ['mage-armor', 'shield-of-faith', 'guidance', 'lesser-restoration']) assert.equal(most(slug), 1, slug)
   // Every name on the list is a real catalog spell, and none says it reaches several creatures at its own level.
   const { spells } = JSON.parse(readFileSync(new URL('../public/data/srd-spells.json', import.meta.url), 'utf8')) as { spells: { name: string; level: number; attack?: 'melee'; area?: unknown; description: string; higherLevels?: string }[] }
   const single = spells.filter(item => !item.attack && spellTargetCount(item, item.level) === 1)
