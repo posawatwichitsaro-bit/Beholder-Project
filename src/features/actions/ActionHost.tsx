@@ -8,7 +8,8 @@ import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { Area } from '../../../shared/area.ts'
 import type { DrawArea } from '../spells/Spellbook.tsx'
 import { useSpellLookup } from '../spells/catalog.ts'
-import { ActionOptions, asksOptions } from './ActionOptions.tsx'
+import { ActionOptions } from './ActionOptions.tsx'
+import { asksOptions, onlySlot } from './slotChoice.ts'
 import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
@@ -20,7 +21,7 @@ import { isSideways } from './prefs.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
-import { aimPick, maxTargets, needsTarget, withOptions } from './aim.ts'
+import { aimPick, maxTargets, needsTarget, pickWarnings, sendsOnPick, withOptions } from './aim.ts'
 import type { Aim } from './aim.ts'
 
 export { aimPick, maxTargets, withOptions }
@@ -38,7 +39,7 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
  * The 0.31 Action flow around the board: the Action Bar for the creature you run, the targeting
  * HUD while you pick, and one result card afterwards. Everything goes out as one `useAction`.
  */
-export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, aim, setAim, openSpells, fireRef, drawArea }: {
+export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, aim, setAim, openSpells, fireRef, pickRef, drawArea }: {
   room: Snapshot; scene?: Scene; selectedId?: string; clearSelected: () => void
   /** The creature the sheet's button brought here; it goes before the token picked on the board, until the next pick. */
   barPick?: string
@@ -47,6 +48,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   aim?: Aim; setAim: (aim: Aim | undefined) => void
   /** Filled in here: the token menu fires an action at a token through it. */
   fireRef: { current?: (aim: Aim) => void }
+  /** Filled in here: a click on a token while an action waits for its targets. */
+  pickRef: { current?: (actorId: string) => void }
   /** basic:magic: open the acting creature's spells. */
   openSpells: (actorId: string) => void
   /** 0.32 area spells: the board's template placement (the sheet's Fireball flow); the cast goes out once placed. */
@@ -117,6 +120,9 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       return
     }
     if (needsTarget(def) && !fromMenu) { setAim({ ...next, def, picked: [] }); return }
+    // From the token menu too, a target that brings a warning (out of range) waits in the HUD for a confirm.
+    const attacker = room.actors.find(item => item.id === next.actorId)
+    if (needsTarget(def) && attacker && pickWarnings({ ...next, def }, { actor: attacker, scene, encumbrance, actors: room.publicActors }).length) { setAim({ ...next, def }); return }
     // From the token menu: every dart or strike at that creature (unpick in the HUD is for the bar's flow).
     const picked = fromMenu && def.repeatTargets && next.picked.length === 1 ? Array.from({ length: maxTargets(def) }, () => next.picked[0]) : next.picked
     send(next.actorId, def, next.options, def.target === 'self' && !picked.length ? [next.actorId] : picked)
@@ -128,12 +134,23 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
 
   fireRef.current = next => {
     if (asksOptions(next.def, inFight(scene, next.actorId)) && !next.asked) { setAsking(next); return }
-    proceed(next, true)
+    proceed({ ...next, options: { ...onlySlot(next.def), ...next.options } }, true)
   }
   const answer = (options: UseActionOptions) => {
     if (!asking) return
     setAsking(undefined)
     proceed({ ...asking, options: { ...asking.options, ...options }, asked: true }, true)
+  }
+  /** The aim a click already sent: a second click of a double-click must not send it again. */
+  const sent = useRef<{ aim?: Aim; at: number }>({ at: 0 })
+  pickRef.current = actorId => {
+    if (!aim || sent.current.aim === aim) return
+    const next = aimPick(aim, actorId)
+    const attacker = room.actors.find(item => item.id === aim.actorId)
+    if (!attacker || !sendsOnPick(next, { actor: attacker, scene, encumbrance, actors: room.publicActors })) { setAim(next); return }
+    sent.current = { aim, at: Date.now() }
+    setAim(undefined)
+    send(next.actorId, next.def, next.options, next.picked)
   }
   const endConcentration = model?.groups.flatMap(group => group.actions).find(def => def.id === 'situational:endConcentration')
   // Targeting keys: one listener, reading the latest state through a ref (AGENTS rule for window keys).
@@ -145,6 +162,10 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   }
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      // The click already sent the action: an Enter pressed from habit to confirm it must not end the turn.
+      if (!latest.current.aim && event.key === 'Enter' && Date.now() - sent.current.at < 1500 && !(event.target as HTMLElement | null)?.closest?.('input,select,textarea,button,a')) {
+        event.preventDefault(); event.stopImmediatePropagation(); return
+      }
       if (!latest.current.aim || event.defaultPrevented || document.querySelector('.scrim')) return
       const field = (event.target as HTMLElement | null)?.closest?.('input,select,textarea')
       if (field) return
@@ -208,7 +229,8 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
 }) {
   const max = maxTargets(aim.def)
   const actor = room.actors.find(item => item.id === aim.actorId)
-  const warnings = actor ? actionWarnings(aim.def, { actor, scene, encumbrance, actors: room.publicActors }, aim.picked) : []
+  const state = actor && { actor, scene, encumbrance, actors: room.publicActors }
+  const warnings = state ? [...new Set([...actionWarnings(aim.def, state, aim.picked).map(item => item.text), ...pickWarnings(aim, state)])] : []
   const name = (id: string) => room.publicActors.find(item => item.id === id)?.name ?? '?'
   // 0.32: darts and strikes are counted per creature ("Goblin ×2"); the X takes one away.
   const repeat = Boolean(aim.def.repeatTargets)
@@ -219,13 +241,14 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
       <span className="aim-count" aria-live="polite">{repeat ? unit + ' ' : 'เป้า '}{aim.picked.length}/{max}</span></p>
     <p className="aim-hud-help">{repeat
       ? 'คลิก Token เพื่อส่ง 1 ' + unit + ' · คลิกตัวเดิมซ้ำเพื่อเพิ่ม' + unit + 'ที่ตัวนั้น · Enter ยืนยัน · Esc ยกเลิก'
-      : 'คลิก Token บนกระดานเพื่อเลือกเป้า · Enter ยืนยัน · Esc ยกเลิก'}</p>
+      : max > 1 ? 'คลิก Token บนกระดานเพื่อเลือกเป้า · Enter ยืนยัน · Esc ยกเลิก'
+      : aim.picked.length ? 'ดูคำเตือนก่อน · Enter ยืนยัน · Esc ยกเลิก' : 'คลิก Token เป้าหมายเพื่อใช้ทันที · Esc ยกเลิก'}</p>
     {chips.length > 0 && <ul className="aim-picked">{chips.map(({ id, count }) => <li key={id}>
       <span>{name(id)}{count > 1 && <b className="aim-times"> ×{count}</b>}{dm && aimNote(room, scene, aim, id)?.includes('%') ? ' · ' + aimNote(room, scene, aim, id)!.split(' · ')[0] : ''}</span>
       <button type="button" aria-label={(count > 1 ? 'เอา 1 ' + unit + 'ออกจาก ' : 'เอา ') + name(id) + (count > 1 ? '' : ' ออก')} onClick={() => unpick(id)}><X size={12} aria-hidden="true" /></button></li>)}</ul>}
-    {warnings.length > 0 && <p className="aim-warn" role="status">{warnings.map(item => item.text).join(' · ')}</p>}
+    {warnings.length > 0 && <p className="aim-warn" role="status">{warnings.join(' · ')}</p>}
     <div className="aim-actions">
-      <button type="button" className={'primary' + (warnings.length ? ' bh-warn' : '')} onClick={confirm} disabled={!aim.picked.length}><Check size={14} aria-hidden="true" /> ยืนยัน</button>
+      {(max > 1 || aim.picked.length > 0) && <button type="button" className={'primary' + (warnings.length ? ' bh-warn' : '')} onClick={confirm} disabled={!aim.picked.length}><Check size={14} aria-hidden="true" /> ยืนยัน</button>}
       <button type="button" onClick={noTarget} title="ทอยโดยไม่มีเป้า ให้ DM ตัดสินผลเอง">ใช้โดยไม่เลือกเป้า</button>
       <button type="button" onClick={cancel}>ยกเลิก</button>
     </div>

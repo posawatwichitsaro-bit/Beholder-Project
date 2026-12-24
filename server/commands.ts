@@ -32,7 +32,7 @@ import { Forbidden, Conflict, id, text, number, record, get, requireDM, parseIte
 import type { Command } from './commandKit.ts'
 import { visionCommand, cellKey } from './commands/vision.ts'
 import { shopCommand, parseShopItem, parseMarkup, parseCoins } from './commands/shop.ts'
-import { spellCommand, spendSlot, parseSpellbook } from './commands/spells.ts'
+import { spellCommand, resolveSave, spendSlot, parseSpellbook } from './commands/spells.ts'
 import { encounterCommand, monsterName, startCombat } from './commands/encounters.ts'
 import { worldCommand } from './commands/world.ts'
 import { musicCommand } from './commands/music.ts'
@@ -1455,6 +1455,46 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         const lost = applyDamage(target, creature, number(command.amount, 0, 9999), kind, roll.critical, room)
         roll.applied = true
         if (lost > 0) addLog(room, { kind: 'hp', text: damageText(creature, lost, kind), sceneId: target.id })
+      }
+      return {}
+    }
+    case 'settleQueue': {
+      // The DM settles what waits on the queue in one step (and one undo): the monsters' saves, or Pending Damage.
+      // Each entry is one the DM saw, with their own edits; one already settled meanwhile is skipped, never taken twice.
+      requireDM(member)
+      const target = active()
+      const entries = (value: unknown) => {
+        if (value === undefined) return []
+        if (!Array.isArray(value) || value.length > 100) throw new Invalid('รายการที่รอไม่ถูกต้อง')
+        return value.map(record)
+      }
+      const here = (roll: Roll | undefined, actorId: string | undefined): roll is Roll => Boolean(roll && !roll.undone && (!roll.sceneId || roll.sceneId === target.id)
+        && target.tokens.some(token => token.actorId === actorId))
+      let settled = 0
+      const first = room.rolls.length
+      for (const entry of entries(command.saves)) {
+        const roll = room.rolls.find(item => item.id === entry.rollId)
+        const victim = room.actors.find(item => item.id === roll?.cast?.targetId)
+        // A character's save stays with its player (or the DM's own button for it).
+        if (!here(roll, victim?.id) || !roll.cast || roll.cast.resolved || victim?.kind !== 'monster') continue
+        resolveSave(ctx, target, roll, entry.proficient === true)
+        settled++
+      }
+      for (const entry of entries(command.damage)) {
+        const amount = number(entry.amount, 0, 9999)
+        const kind = damageKind(entry.damageKind)
+        const roll = room.rolls.find(item => item.id === entry.rollId)
+        const creature = room.actors.find(item => item.id === roll?.targetId)
+        if (!here(roll, creature?.id) || !creature || roll.applied !== false) continue
+        const lost = applyDamage(target, creature, amount, kind, roll.critical, room)
+        roll.applied = true
+        if (lost > 0) addLog(room, { kind: 'hp', text: damageText(creature, lost, kind), sceneId: target.id })
+        settled++
+      }
+      if (!settled) throw new Conflict('ผลเหล่านี้ถูกจัดการไปแล้ว')
+      if (settled > 1) {
+        const batch = id()
+        for (const roll of room.rolls.slice(first)) roll.batch = batch
       }
       return {}
     }

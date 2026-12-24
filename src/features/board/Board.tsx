@@ -95,6 +95,8 @@ type Mode = 'pan' | 'measure' | 'select' | 'move' | 'area' | 'object' | 'calibra
 type Gesture = {
   from: Point; camera: Point; mode: Mode; tokens: Token[]; delta?: Point
   moved: boolean; token?: Token; object?: SceneObject
+  /** The creature pressed while an action waits for its targets: picked when the pointer lifts in place, not on the press. */
+  aim?: string
   /** Editing walls (0.14): what was grabbed, and where the pointer went down in cells. */
   wall?: WallGrab; spot?: Point
 }
@@ -584,7 +586,8 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     if (pan) event.preventDefault()
     if (targeting && !pan && !place) {
       const token = tokenAt(point)
-      if (token) { targeting.pick(token.actorId); return }
+      // The pick may send the action, so a press alone is not enough: a drag pans and a second finger zooms, and neither picks.
+      if (token) { gesture.current = { from: point, camera, mode: 'pan', tokens: [], moved: false, token, aim: token.actorId }; return }
     }
     if (areaKind && !pan && !place) {
       gesture.current = { from: point, camera, mode: 'area', tokens: [], moved: false }
@@ -758,6 +761,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       return
     }
     const action = gesture.current
+    if (action?.aim && !action.moved) targeting?.pick(action.aim)
     if (action?.mode === 'wall') {
       if (wallDraft?.length && command) void command({ type: 'walls', move: wallDraft })
       setWallDraft(undefined)

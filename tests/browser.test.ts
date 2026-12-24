@@ -1828,6 +1828,12 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
     { name: '02.png', mimeType: 'image/png', buffer: await slidePng('#3a6a9a') }, { name: '01.png', mimeType: 'image/png', buffer: await slidePng('#9a3a3a') }])
   await form.getByText('จะเพิ่ม 2 หน้า', { exact: false }).waitFor()
   await form.getByRole('button', exact('สร้าง Cutscene')).click()
+  // The size question opens over the form: Escape closes the question only, and the form keeps what was typed.
+  await dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' }).waitFor()
+  await dm.keyboard.press('Escape')
+  await dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' }).waitFor({ state: 'detached' })
+  assert.equal(await form.getByLabel('หัวข้อ').inputValue(), 'จดหมายจากท่านเคานต์')
+  await form.getByRole('button', exact('สร้าง Cutscene')).click()
   await confirmImageScale(dm)
   await form.waitFor({ state: 'detached' })
   await waitInPage(dm, async url => (await (await fetch(url)).json()).handouts?.[0]?.slides?.length === 2, path)
@@ -2329,9 +2335,8 @@ test('0.32: a wizard casts from the Action Bar: upcast Magic Missile with darts 
   assert.deepEqual([...missileBody.targetIds].sort(), [goblinA.id, goblinA.id, goblinA.id, goblinB.id, goblinB.id].sort())
   await waitInPage(mira, async arg => /L3 1\/2/.test((await (await fetch(arg.path)).json()).actors.find((actor: { id: string }) => actor.id === arg.id).slots), { path, id: lyra.id })
 
-  // Fireball: the slot panel, then its 20-ft sphere is dragged onto the board; the area goes out instead of targets.
+  // Fireball: level 3 is its only slot, so no slot panel; its 20-ft sphere is dragged onto the board and goes out instead of targets.
   await spells.getByRole('button', exact('Fireball')).click()
-  await bar.getByRole('group', exact('ตัวเลือก Fireball')).getByRole('button', exact('วางพื้นที่')).click()
   await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
   const fireball = useActionSent(mira)
   await mira.mouse.move(bAt.x, bAt.y)
@@ -2346,9 +2351,9 @@ test('0.32: a wizard casts from the Action Bar: upcast Magic Missile with darts 
 
   // Hold Person keeps Concentration; the ◎ chip's X ends it through the Action system.
   await spells.getByRole('button', exact('Hold Person')).click()
-  await bar.getByRole('group', exact('ตัวเลือก Hold Person')).getByRole('button', exact('เลือกเป้า')).click()
+  // Level 2 is the only slot left for it: one creature, so the click on it casts.
+  await mira.getByRole('region', exact('เลือกเป้า · Hold Person')).waitFor()
   await mira.mouse.click(aAt.x, aAt.y)
-  await mira.getByRole('region', exact('เลือกเป้า · Hold Person')).getByRole('button', exact('ยืนยัน')).click()
   const end = bar.getByRole('button', exact('จบสมาธิ Hold Person'))
   await end.waitFor()
   const ended = useActionSent(mira)
@@ -2550,10 +2555,6 @@ async function barAttack(page: Page, state: () => Promise<Snapshot>) {
     await page.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(page, 7, 7)
     await page.mouse.click(at.x, at.y)
-    await page.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click({ timeout: 5000 }).catch(async error => {
-      await page.screenshot({ path: process.env.BEHOLDER_SHOTS ? process.env.BEHOLDER_SHOTS + '/bar-attack-failed.png' : 'bar-attack-failed.png' })
-      throw error
-    })
     let fresh: Snapshot['rolls'] = []
     for (let wait = 0; wait < 50 && !fresh.length; wait++) { await page.waitForTimeout(100); fresh = (await state()).rolls.slice(before) }
     if (fresh[0] && fresh[0].outcome !== 'พลาด') return { attack: fresh[0].total, damage: fresh[1].total }
@@ -4137,6 +4138,10 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
     const rolled = dm.waitForResponse(response => response.url().endsWith('/commands') && response.request().postDataJSON()?.type === 'useAction')
     await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 }, button: 'right' })
     await dm.locator('.context-popover').getByRole('button', { name: / · ● Attack/ }).first().click()
+    // The two stand apart, so the attack says it is out of reach and waits for a confirm.
+    const ask = dm.getByRole('region', { name: /^เลือกเป้า · / })
+    await ask.getByText(/อยู่นอกระยะ/).waitFor()
+    await ask.getByRole('button', exact('ยืนยัน')).click()
     const response = await rolled
     assert.equal(response.status(), 200)
     if ((await response.json()).rollId) break
@@ -4460,7 +4465,6 @@ test('0.32.2: the DM Action Bar keeps its size beside the combat panel and the q
     await bar.getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(dm, 6, 7)
     await dm.mouse.click(at.x, at.y)
-    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
     await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
   }
   await queue.first().waitFor()
@@ -4511,7 +4515,6 @@ test('0.32.2: at 1024 px and on small phones the DM Action Bar, the queue and th
     await bar.getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(dm, 6, 7)
     await dm.mouse.click(at.x, at.y)
-    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
     await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
   }
   await queue.first().waitFor()
@@ -5049,7 +5052,7 @@ test('D&D Beyond: a ticked field the DM changes is unticked with a notice, and a
   const id = await actorId('Galen')
   const galen = async () => (await state()).actors.find(actor => actor.id === id)!
   await command(mira, { type: 'sheet', actorId: id, sheet: { ...clericSheet, hp: 38, calculations: { hp: { classes: [{ die: 8, levels: 5 }], bonus: 0 } } } })
-  await mira.getByRole('article', { name: 'ชีต Owl' }).getByRole('button', exact('อัปเดตจาก PDF')).click()
+  await sheet.getByRole('button', exact('อัปเดตจาก PDF')).click()
   const dialog = mira.getByRole('dialog', { name: 'อัปเดตจาก PDF · Galen' })
   const row = (name: string) => dialog.getByRole('checkbox', { name: new RegExp('^' + name) })
   const confirm = dialog.getByRole('button', { name: /^อัปเดต \d+ ช่อง$/ })
@@ -5394,6 +5397,12 @@ test('small gaps: a phone held sideways plays a turn by taps: dice menu, history
     const at = await squareAt(mira, 7, 3)
     await mira.touchscreen.tap(at.x, at.y)
     await ring.waitFor()
+    // The token and round labels stand under the board tools, not on them, and every tool is on the screen.
+    for (const name of ['ซูมออก', 'พอดีกระดาน', 'ซูมเข้า', 'คำสั่งกระดาน'])
+      assert.ok(await mira.getByRole('button', exact(name)).evaluate(onTop), name + ' can be tapped at ' + width)
+    assert.ok(await mira.locator('.main-token-control').evaluate(onTop), 'and so can the token label')
+    await mira.getByRole('button', exact('ซูมออก')).tap()
+    await mira.getByRole('button', exact('ซูมเข้า')).tap()
     const dice = mira.locator('.dice-bar'), menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
     const history = async () => {
       await dice.getByRole('button', exact('เปิดเมนูลูกเต๋า')).tap()
@@ -5652,4 +5661,150 @@ test('floating panels: the rail brings a covered window to the front, and closes
   assert.equal(await log.count(), 0, 'the second closes it')
   await rail.click()
   assert.ok(await log.evaluate(onTop), 'opened again, it is on top')
+})
+
+test('an attack is two clicks, a habitual Enter keeps the turn, and the DM settles a Fireball on five goblins in two', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, sceneId, galen, ghoul } = await duelTable(browser, 'Fewer clicks', false)
+  const spell = (slug: string) => 'srd-5.2.1:spell:' + slug
+  await command(mira, { type: 'sheet', actorId: galen.id, sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Wizard 5', hp: 40, maxHp: 44, ac: 17, attack: 60, damage: '1d8+50',
+    spellDC: 40, spellAttack: 60, slots: 'L3 2/2', spellbook: [{ id: spell('fireball'), prepared: true }] } })
+  for (const [x, y] of [[13, 6], [14, 6], [13, 7], [14, 7], [13, 8]])
+    await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Goblin ' + x + y, hp: 300, maxHp: 300 }, x, y })
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  const turn = async () => { const fight = (await state()).scenes[0].combat!; return fight.round + ':' + fight.turn }
+  const before = await turn()
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+
+  // Fireball: its only slot needs no panel. Then two clicks settle five saves and five hits.
+  await bar.getByRole('button', exact('Fireball')).click()
+  await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
+  const from = await squareAt(mira, 13, 7)
+  await mira.mouse.move(from.x, from.y)
+  await mira.mouse.down()
+  await mira.mouse.move(from.x + 48, from.y, { steps: 5 })
+  await mira.mouse.up()
+  const queue = dm.getByRole('region', { name: 'ผลรอจัดการ' })
+  const shot = async (page: Page, name: string) => { if (process.env.BEHOLDER_SHOTS) await page.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + name + '.png' }) }
+  const goblins = async () => (await state()).actors.filter(actor => actor.name.startsWith('Goblin'))
+  await queue.getByRole('button', { name: /^ทอยเซฟมอนสเตอร์ทั้งหมด/ }).waitFor()
+  const asked = (await state()).combatQueue!.length
+  assert.equal(asked, 5, 'every goblin is asked')
+  await shot(dm, 'dm-saves')
+  await queue.getByRole('button', exact('ทอยเซฟมอนสเตอร์ทั้งหมด (' + asked + ')')).click()
+  const all = queue.getByRole('button', exact('หัก HP ทั้งหมด (' + asked + ')'))
+  // Five saves and five hits share two throws: the DM waits seconds, not one throw per goblin.
+  await all.waitFor({ timeout: 10000 })
+  assert.ok((await goblins()).every(actor => actor.hp === 300), 'nothing is taken before the DM says so')
+  await shot(dm, 'dm-damage')
+  await dm.setViewportSize({ width: 390, height: 844 })
+  await dm.waitForTimeout(400)
+  await shot(dm, 'dm-damage-phone')
+  await dm.setViewportSize({ width: 1280, height: 800 })
+  await all.click()
+  await queue.waitFor({ state: 'detached', timeout: 15000 })
+  assert.ok((await goblins()).every(actor => actor.hp < 300))
+
+  // The attack: the button, then the Ghoul. Enter right after, as when it had to be confirmed, does not end the turn.
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  await bar.getByRole('button', { name: /Attack/ }).first().click()
+  await mira.getByRole('region', exact('เลือกเป้า · Attack')).waitFor()
+  await shot(mira, 'player-aim')
+  // Pressing on the Ghoul and dragging moves the map: only a click in place attacks.
+  const camera = () => mira.locator(boardCanvas).getAttribute('data-camera')
+  const start = await camera(), rolled = (await state()).rolls.length
+  let at = await squareAt(mira, 7, 7)
+  await mira.mouse.move(at.x, at.y)
+  await mira.mouse.down()
+  await mira.mouse.move(at.x - 60, at.y - 30, { steps: 5 })
+  await mira.mouse.up()
+  await mira.waitForTimeout(500)
+  assert.notEqual(await camera(), start, 'the drag panned')
+  assert.equal((await state()).rolls.length, rolled, 'and attacked nobody')
+  await mira.getByRole('region', exact('เลือกเป้า · Attack')).waitFor()
+  await mira.keyboard.press('Escape')
+  await mira.getByRole('button', exact('พอดีกระดาน')).click()
+  await bar.getByRole('button', { name: /Attack/ }).first().click()
+  const sent = useActionSent(mira)
+  at = await squareAt(mira, 7, 7)
+  await mira.mouse.click(at.x, at.y)
+  await mira.keyboard.press('Enter')
+  const body = (await sent).postDataJSON()
+  assert.equal(body.actionId, 'weapon:main')
+  assert.deepEqual(body.targetIds, [ghoul.id])
+  assert.equal(await mira.getByRole('region', exact('เลือกเป้า · Attack')).count(), 0)
+  await mira.waitForTimeout(500)
+  assert.equal(await turn(), before, 'still the same turn')
+
+  // From the token menu, a creature out of reach is asked about first.
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const count = (await state()).rolls.length
+  at = await squareAt(mira, 13, 8)
+  await mira.mouse.click(at.x, at.y, { button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', { name: /Attack/ }).first().click()
+  const ask = mira.getByRole('region', exact('เลือกเป้า · Attack'))
+  await ask.getByText(/อยู่นอกระยะ/).waitFor()
+  await mira.waitForTimeout(300)
+  assert.equal((await state()).rolls.length, count, 'nothing sent yet')
+  await ask.getByRole('button', exact('ยืนยัน')).click()
+  await ask.waitFor({ state: 'detached' })
+})
+
+test('the picture size question is readable on every screen: Cancel, the picked size and one-line sizes', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Picture size', member: 'DM' } })).json()
+  await dm.goto(base + '/room/' + room.id)
+  await openPanel(dm, 'นำเสนอ')
+  await dm.getByRole('button', exact('+ Cutscene')).click()
+  const form = dm.getByRole('dialog', { name: 'Cutscene ใหม่' })
+  await form.getByLabel('หัวข้อ').fill('ภาพ')
+  const picture = await (await import('sharp')).default({ create: { width: 1600, height: 900, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 }, background: '#888' } }).png().toBuffer()
+  await form.getByLabel('เพิ่มภาพสไลด์').setInputFiles([{ name: '1.png', mimeType: 'image/png', buffer: picture }])
+  await form.getByRole('button', exact('สร้าง Cutscene')).click()
+  const dialog = dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })
+  await dialog.getByText(/≈/).first().waitFor()
+  const cancel = dialog.getByRole('button', exact('ยกเลิก')), upload = dialog.getByRole('button', exact('อัปโหลด'))
+  // Contrast of the text with the nearest painted colour behind it (gradients: their first colour).
+  const contrast = (element: Element) => {
+    const parse = (text: string) => (text.match(/rgba?\([^)]+\)/)?.[0].match(/[\d.]+/g) ?? []).map(Number)
+    let behind: number[] = []
+    for (let at: Element | null = element; at && !behind.length; at = at.parentElement) {
+      const style = getComputedStyle(at)
+      for (const found of [parse(style.backgroundImage), parse(style.backgroundColor)]) if (!behind.length && found.length && (found[3] ?? 1) > .6) behind = found
+    }
+    const light = (color: number[]) => { const [r, g, b] = color.map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b }
+    const pair = [light(parse(getComputedStyle(element).color)), light(behind)].sort((a, b) => b - a)
+    return (pair[0] + .05) / (pair[1] + .05)
+  }
+  for (const [width, height] of [[1280, 800], [844, 390], [390, 844]]) {
+    await dm.setViewportSize({ width, height })
+    const at = ' at ' + width
+    await dm.mouse.move(1, 1)
+    await dialog.getByRole('radio').first().check()
+    await dm.waitForTimeout(300)
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/size-' + width + '.png' })
+    assert.ok(await cancel.evaluate(contrast) >= 4.5, 'Cancel reads' + at)
+    assert.ok(await upload.evaluate(contrast) >= 4.5, 'Upload reads' + at)
+    await cancel.scrollIntoViewIfNeeded()
+    await cancel.hover()
+    await dm.waitForTimeout(200)
+    assert.ok(await cancel.evaluate(contrast) >= 4.5, 'and under the pointer' + at)
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/size-hover-' + width + '.png' })
+    const rows = await dialog.locator('.image-scale-option').evaluateAll(list => list.map(row => {
+      const size = row.querySelector('span')!, style = getComputedStyle(row)
+      const range = document.createRange(); range.selectNodeContents(size)
+      return { lines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size, mark: style.boxShadow + style.backgroundColor, checked: row.querySelector('input')!.checked, radio: row.querySelector('input')!.getBoundingClientRect().width }
+    }))
+    assert.deepEqual(rows.map(row => row.lines), [1, 1, 1, 1], 'sizes on one line' + at)
+    assert.ok(rows[0].checked && rows[0].radio >= 10 && rows.slice(1).every(row => !row.checked && row.mark !== rows[0].mark), 'the picked size stands out' + at)
+  }
+  await cancel.click()
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await form.isVisible(), true)
 })

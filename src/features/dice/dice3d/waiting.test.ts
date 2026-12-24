@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Roll } from '../../../../shared/model.ts'
 import { paceTimes } from '../../../state/pacing.ts'
-import { fadeTime, flatLanding, hold, inAttack, landsWithHp, logWaits, readingTime, readyLabels, release, useWaiting, waitingSince } from './waiting.ts'
+import { fadeTime, flatLanding, hold, inAttack, landsWithHp, logWaits, readingTime, readyLabels, release, throwsOf, useWaiting, waitingSince } from './waiting.ts'
 
 const roll = (id: string, extra: Partial<Roll> = {}): Roll =>
   ({ id, name: 'DM', label: 'ทอยเต๋า', formula: '1d20', faces: [7], total: 7, modifier: 0, ...extra })
@@ -83,4 +83,11 @@ test('0.32.1: what a roll did in the log ("Ghoul เสีย 27 HP") waits for 
 
 test('0.32.1: the flat die holds its result only until it lands, well inside the reveal', () => {
   assert.ok(flatLanding >= 600 && flatLanding <= 900)
+})
+
+test('rolls made together share one throw per sort; anything else keeps its own', () => {
+  const save = { outcome: 'พลาด' }, hit = { applied: false }
+  const throws = throwsOf([roll('s1', { batch: 'b', ...save }), roll('d1', { batch: 'b', ...hit }), roll('s2', { batch: 'b', ...save }), roll('d2', { batch: 'b', ...hit }),
+    roll('alone'), roll('alone2'), roll('other', { batch: 'c', ...save })])
+  assert.deepEqual(throws.map(item => [item.roll.id, item.mates.map(mate => mate.id)]), [['s1', ['s2']], ['d1', ['d2']], ['alone', []], ['alone2', []], ['other', []]])
 })

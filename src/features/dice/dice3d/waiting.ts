@@ -21,6 +21,24 @@ export function release(ids: string[]) {
   }
 }
 
+/**
+ * New rolls as the throws to play: rolls made together (`batch`) of one sort — the asks, the saves, the damage — are
+ * thrown in one go, each with its own dice, and come out when they all rest. Five goblins must not queue up five times.
+ */
+export function throwsOf(rolls: Roll[]) {
+  const throws: { roll: Roll; mates: Roll[] }[] = []
+  const shared = new Map<string, { roll: Roll; mates: Roll[] }>()
+  for (const roll of rolls) {
+    const key = roll.batch && roll.batch + (roll.cast ? ':ask' : roll.applied === undefined ? ':save' : ':damage')
+    const lead = key ? shared.get(key) : undefined
+    if (lead) { lead.mates.push(roll); continue }
+    const entry = { roll, mates: [] as Roll[] }
+    throws.push(entry)
+    if (key) shared.set(key, entry)
+  }
+  return throws
+}
+
 /** Which labels may appear now. `pending` keeps the rest, in the order they arrived. */
 export function readyLabels(pending: Map<string, Roll>, rolls: Roll[], waiting: ReadonlySet<string>) {
   const ready: Roll[] = []

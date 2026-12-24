@@ -5,7 +5,7 @@ import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Roll } from '../shared/model.ts'
 import { applyCommand, snapshot } from './commands.ts'
 import { actionBar, actionsFor, actionWarnings, findAction, knownCreatures } from '../shared/actions.ts'
-import { beamsAt, slotChoices } from '../shared/spellActions.ts'
+import { beamsAt, slotChoices, spellAction, spellTargetCount } from '../shared/spellActions.ts'
 import { monsterActions, statBlockEntries } from '../shared/monsterActions.ts'
 import { serverSpell } from './spellCatalog.ts'
 import { parseSlots } from '../shared/conditions.ts'
@@ -331,4 +331,130 @@ test('QA 0.32: healing with no target from the bar is rolled for the DM; picking
   const self = (run(mira, { type: 'customAction', actorId: 'monk', action: { name: 'Breathe', cost: 'bonus', heal: '5', target: 'self' } }) as { actionId: string }).actionId
   use('monk', { actionId: self })
   assert.equal(paladin.hp, 15, 'a self heal lands')
+})
+
+/** Fireball over both goblins, and Hold Person on the monk: two monster saves and a player's own. */
+function savesWaiting() {
+  const t = table()
+  t.fight('wiz')
+  t.use('wiz', { actionId: 'spell:' + spell('fireball'), area: { kind: 'circle', from: { x: 1.5, y: 2 }, to: { x: 1.5, y: 3 } } })
+  const extra = t.use('wiz', { actionId: 'spell:' + spell('hold-person'), targetIds: ['monk'] })
+  const waiting = t.room.rolls.filter(roll => roll.cast && !roll.cast.resolved)
+  const goblins = waiting.filter(roll => ['g1', 'g2'].includes(roll.cast!.targetId))
+  assert.equal(goblins.length, 2)
+  return { ...t, goblins, own: rollOf(t.room, extra.rollIds.at(-1)!) }
+}
+const pendingOf = (room: Room) => room.rolls.filter(roll => roll.applied === false && !roll.undone)
+const goblin = (room: Room, key: string) => room.actors.find(actor => actor.id === key)!
+
+test('the DM settles the whole queue at once: monster saves, then their damage, each as one undo', () => {
+  const { room, run, goblins, own } = savesWaiting()
+  const saves = [...goblins, own].map(roll => ({ rollId: roll.id }))
+  assert.throws(() => run(mira, { type: 'settleQueue', saves }), 'players cannot')
+  run(dm, { type: 'settleQueue', saves })
+  assert.ok(goblins.every(roll => rollOf(room, roll.id).cast!.resolved))
+  assert.ok(!rollOf(room, own.id).cast!.resolved, 'a character rolls its own save')
+  const hits = pendingOf(room)
+  assert.equal(hits.length, 2)
+  assert.ok(hits[0].batch && hits[0].batch === hits[1].batch, 'thrown together on screen')
+  assert.throws(() => run(dm, { type: 'settleQueue', saves }), /ถูกจัดการไปแล้ว/)
+  assert.equal(pendingOf(room).length, 2, 'no second roll')
+
+  // The DM's own number for one of them counts, and a repeat takes nothing more.
+  const damage = hits.map((roll, index) => ({ rollId: roll.id, amount: index ? roll.total : 7, damageKind: 'fire' }))
+  const lost = Object.fromEntries(hits.map((roll, index) => [roll.targetId!, index ? roll.total : 7]))
+  assert.throws(() => run(mira, { type: 'settleQueue', damage }))
+  run(dm, { type: 'settleQueue', damage })
+  const after = () => ['g1', 'g2'].map(key => 200 - goblin(room, key).hp)
+  assert.deepEqual(after(), [lost.g1, lost.g2])
+  assert.throws(() => run(dm, { type: 'settleQueue', damage }), /ถูกจัดการไปแล้ว/)
+  assert.deepEqual(after(), [lost.g1, lost.g2])
+
+  run(dm, { type: 'undo' })
+  assert.deepEqual(after(), [0, 0])
+  assert.equal(pendingOf(room).length, 2)
+  run(dm, { type: 'redo' })
+  assert.deepEqual(after(), [lost.g1, lost.g2])
+  assert.equal(pendingOf(room).length, 0)
+})
+
+test('one undo takes back the saves rolled together', () => {
+  const { room, run, goblins } = savesWaiting()
+  run(dm, { type: 'settleQueue', saves: goblins.map(roll => ({ rollId: roll.id })) })
+  run(dm, { type: 'undo' })
+  assert.ok(goblins.every(roll => !rollOf(room, roll.id).cast!.resolved))
+  assert.equal(pendingOf(room).length, 0)
+})
+
+test('the autoDamage rule covers damage after a save too', () => {
+  const { room, run, goblins } = savesWaiting()
+  run(dm, { type: 'settings', settings: { autoDamage: true } })
+  run(dm, { type: 'settleQueue', saves: goblins.map(roll => ({ rollId: roll.id })) })
+  assert.equal(pendingOf(room).length, 0)
+  assert.ok(goblin(room, 'g1').hp < 200 && goblin(room, 'g2').hp < 200)
+})
+
+test('a player cannot undo the auto damage of their own failed save; the DM can undo and redo one they rolled', () => {
+  const setup = () => {
+    const t = table()
+    const monk = goblin(t.room, 'monk')
+    Object.assign(monk, { hp: 90, maxHp: 90, resources: [{ id: 'focus', name: 'Focus Points', max: 5, used: 1, resets: 'short' }],
+      effects: [{ id: 'bard', condition: 'Inspired' }, { id: 'focus', condition: 'Concentration', concentration: true }] })
+    goblin(t.room, 'wiz').spellDC = 60
+    t.run(dm, { type: 'settings', settings: { autoDamage: true } })
+    t.use('wiz', { actionId: 'spell:' + spell('fireball'), area: { kind: 'circle', from: { x: 1.5, y: 2 }, to: { x: 1.5, y: 3 } } })
+    // The same ask, for the monk.
+    const ask = t.room.rolls.find(roll => roll.cast && !roll.cast.resolved)!
+    ask.targetId = ask.cast!.targetId = 'monk'
+    t.room.undoSteps = undefined
+    return { ...t, monk, ask, now: () => goblin(t.room, 'monk') }
+  }
+  const { room, run, ask, now } = setup()
+  run(mira, { type: 'spellSave', rollId: ask.id })
+  const hurt = structuredClone(now())
+  assert.ok(hurt.hp < 90 && hurt.effects!.some(effect => effect.pending), 'damage, and the Concentration save it asks for')
+  assert.throws(() => run(mira, { type: 'undo' }), /ไม่มีอะไรให้ย้อน/)
+  assert.deepEqual(now(), hurt)
+  assert.ok(rollOf(room, ask.id).cast!.resolved)
+  assert.equal(pendingOf(room).length, 0)
+
+  const other = setup()
+  other.run(dm, { type: 'spellSave', rollId: other.ask.id })
+  const low = other.now().hp
+  assert.ok(low < 90)
+  other.run(dm, { type: 'undo' })
+  assert.equal(other.now().hp, 90)
+  assert.ok(!rollOf(other.room, other.ask.id).cast!.resolved)
+  other.run(dm, { type: 'redo' })
+  assert.equal(other.now().hp, low)
+  assert.ok(rollOf(other.room, other.ask.id).cast!.resolved)
+
+  // What the player spent on that save still goes back, and only that; earlier steps are not a way round it.
+  const spent = setup()
+  spent.run(mira, { type: 'spellSave', rollId: spent.ask.id, inspiration: true })
+  const after = structuredClone(spent.now())
+  assert.ok(after.hp < 90 && !after.effects!.some(effect => effect.condition === 'Inspired'))
+  spent.run(mira, { type: 'undo' })
+  assert.ok(spent.now().effects!.some(effect => effect.condition === 'Inspired'))
+  assert.deepEqual([spent.now().hp, spent.now().effects!.some(effect => effect.pending)], [after.hp, true])
+  spent.run(mira, { type: 'redo' })
+  assert.deepEqual(spent.now(), after)
+})
+
+test('one-creature spells take one target; an upcast Hold Person takes more; the rest keep several', () => {
+  const count = (slug: string, level: number) => spellTargetCount(serverSpell(spell(slug))!, level)
+  assert.equal(count('fire-bolt', 0), 1)
+  assert.equal(count('cure-wounds', 3), 1)
+  assert.equal(count('hold-person', 2), 1)
+  assert.equal(count('hold-person', 4), 3)
+  for (const slug of ['bane', 'mass-healing-word', 'beacon-of-hope']) assert.equal(count(slug, 3), undefined)
+  // No attack, save or healing: one creature unless the SRD says several, so a first click never casts Bless on one ally only.
+  const most = (slug: string) => { const item = serverSpell(spell(slug))!; return spellAction(blankSheet(), item, item.level).maxTargets ?? 1 }
+  for (const slug of ['bless', 'aid', 'feather-fall', 'water-breathing', 'fly', 'invisibility']) assert.ok(most(slug) > 1, slug)
+  for (const slug of ['mage-armor', 'shield-of-faith', 'guidance', 'lesser-restoration']) assert.equal(most(slug), 1, slug)
+  // Every name on the list is a real catalog spell, and none says it reaches several creatures at its own level.
+  const { spells } = JSON.parse(readFileSync(new URL('../public/data/srd-spells.json', import.meta.url), 'utf8')) as { spells: { name: string; level: number; attack?: 'melee'; area?: unknown; description: string; higherLevels?: string }[] }
+  const single = spells.filter(item => !item.attack && spellTargetCount(item, item.level) === 1)
+  assert.equal(single.length, 37)
+  for (const item of single) assert.ok(!item.area && !/^[^.]*(up to \w+ creatures|each creature|any number)/i.test(item.description), item.name)
 })

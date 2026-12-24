@@ -15,7 +15,8 @@ import { controlsActor } from '../shared/model.ts'
  *
  * Dice: a player's own rolls stand (no re-rolling by undo), so for a step that
  * rolled dice a player gets back only changes to their own creatures (a spent
- * slot, an Action), not the damage the roll did. The DM may undo their own
+ * slot, an Action), not the damage the roll did, even when it hit their own
+ * creature (a failed save with auto damage). The DM may undo their own
  * rolls: the roll stays in the log marked undone, and the HP it took comes back.
  *
  * Redo (0.13, Ctrl+Y / Ctrl+Shift+Z) puts back what this member last undid,
@@ -31,7 +32,7 @@ const skip = new Set(['undo', 'redo', 'chat'])
 export const undoLabels: Record<string, string> = {
   move: 'การเดิน', moveTokens: 'การเดิน', stepCharacter: 'การเดิน', standUp: 'การลุกขึ้น',
   damage: 'การหัก HP', areaDamage: 'ความเสียหายแบบพื้นที่', heal: 'การรักษา', adjustHp: 'การปรับ HP',
-  sheetRoll: 'การทอยจากชีต', roll: 'การทอย', castSave: 'การร่ายเวท', cast: 'การร่ายเวท', classFeature: 'การใช้ความสามารถของคลาส', dmNotes: 'การแก้โน้ตของ DM', music: 'การเปลี่ยนเพลง', groupHp: 'การปรับ HP หลายตัว', layers: 'การตั้งค่าชั้น', setLayer: 'การย้ายชั้น', transform: 'การปรับขนาดหรือหมุน', savedRolls: 'การแก้สูตรลูกเต๋า', spellbook: 'การแก้รายการเวท', spellSave: 'การทอยเซฟ', effectSave: 'การทอยเซฟ',
+  sheetRoll: 'การทอยจากชีต', roll: 'การทอย', castSave: 'การร่ายเวท', cast: 'การร่ายเวท', classFeature: 'การใช้ความสามารถของคลาส', dmNotes: 'การแก้โน้ตของ DM', music: 'การเปลี่ยนเพลง', groupHp: 'การปรับ HP หลายตัว', layers: 'การตั้งค่าชั้น', setLayer: 'การย้ายชั้น', transform: 'การปรับขนาดหรือหมุน', savedRolls: 'การแก้สูตรลูกเต๋า', spellbook: 'การแก้รายการเวท', spellSave: 'การทอยเซฟ', settleQueue: 'การจัดการผลที่รอทั้งชุด', effectSave: 'การทอยเซฟ',
   conditions: 'การเปลี่ยน Condition', addEffect: 'การเพิ่ม effect', removeEffect: 'การลบ effect',
   slots: 'การใช้ช่องเวท', useResource: 'การใช้ทรัพยากร', spendHitDie: 'การใช้ Hit Die', beyondUpdate: 'การอัปเดตจาก PDF', beyondLink: 'การแก้ลิงก์ D&D Beyond', rest: 'การพัก', magicalCunning: 'Magical Cunning',
   turnAction: 'การใช้ Action', sheet: 'การแก้ชีต', inventoryAdd: 'การเพิ่มไอเทม', inventoryRemove: 'การนำไอเทมออก', inventoryBonus: 'การตั้งโบนัสเวท',
@@ -133,6 +134,21 @@ export function beforeCommand(room: Room): Before {
 }
 
 /**
+ * A creature hurt by a player's own roll (a failed save with auto damage): the damage and what follows from it stay.
+ * Only what the player spent on the way goes back: slots, class resources, a Bardic Inspiration die.
+ */
+function onlySpent(before: Actor, now: Actor): Actor {
+  const value = structuredClone(now)
+  for (const field of ['slots', 'pactSlots', 'resources'] as const) {
+    if (before[field] === undefined) delete value[field]
+    else Object.assign(value, { [field]: before[field] })
+  }
+  const die = before.effects?.filter(effect => effect.condition === 'Inspired' && !now.effects?.some(item => item.id === effect.id)) ?? []
+  if (die.length) value.effects = [...(value.effects ?? []), ...die]
+  return value
+}
+
+/**
  * After a command: keep what it changed as this member's newest undo step.
  * Moving the table to another scene or starting a new round of a fight clears everyone's steps.
  */
@@ -168,6 +184,13 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
     // QA round 2: …and so is everything it did to other creatures (healing a DM ally, Help, a condition), whoever runs them.
     const whole = acted || type === 'rider' || type === 'weaponMastery'
     if (!whole) changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')))
+    const hurt = whole ? new Set<string>() : new Set(room.rolls.slice(before.rolls).filter(roll => roll.applied && roll.targetId).map(roll => 'actor:' + roll.targetId))
+    changed = changed.flatMap(unit => {
+      const current = now.get(unit.key) as Actor | undefined
+      if (!hurt.has(unit.key) || !unit.before || !current) return [unit]
+      const back = onlySpent(unit.before as Actor, current)
+      return fingerprint(back) === unit.after ? [] : [{ ...unit, before: back }]
+    })
   }
   if (!changed.length && !(member.role === 'dm' && rollIds.length)) return
   // 0.27: a turn change remembers whose turn it ended; replaying it (either way) is about that creature only.
