@@ -249,6 +249,8 @@ export type Scene = {
   /** Sent to a player only: what their tokens see on this scene right now, as "x,y" cells. */
   view?: { visible: string[]; dimmed: string[]; darkvision: string[]; explored: string[] }
 }
+/** The label of a Death Save, by which a screen knows whose fate waits for these dice (state/pacing.ts). */
+export const deathSaveLabel = (name: string) => 'Death save · ' + name
 export type Roll = {
   id: string; name: string; label: string; formula: string; faces: number[]
   total: number; modifier: number; outcome?: string; targetId?: string; applied?: boolean

@@ -1,6 +1,6 @@
 import { isLayer, isLocked, sceneForPlayer } from '../shared/layers.ts'
 import type { Layer, LayerSettings } from '../shared/layers.ts'
-import { abilities, blankSheet, damageKinds, nextLivingTurn, noteLimit, objectOwner, sizes, controlsActor } from '../shared/model.ts'
+import { abilities, blankSheet, damageKinds, nextLivingTurn, noteLimit, objectOwner, sizes, controlsActor, deathSaveLabel } from '../shared/model.ts'
 import type { Actor, DamageKind, Member, Roll, Room, Scene, SceneObject, Sheet, Token, TokenRole } from '../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../shared/area.ts'
 import type { Area } from '../shared/area.ts'
@@ -1006,7 +1006,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         const face = die(20)
         deathSave(creature, face)
         encounter.deathSaveAt = key
-        return saveRoll('Death save · ' + creature.name, { formula: '1d20', faces: [face], total: face, modifier: 0 }, { outcome: face === 20 ? 'Natural 20' : face >= 10 ? 'สำเร็จ' : 'ล้มเหลว' })
+        return saveRoll(deathSaveLabel(creature.name), { formula: '1d20', faces: [face], total: face, modifier: 0 }, { outcome: face === 20 ? 'Natural 20' : face >= 10 ? 'สำเร็จ' : 'ล้มเหลว' })
       }
       if (rollType === 'attack' || rollType === 'spellAttack') {
         const target = active()

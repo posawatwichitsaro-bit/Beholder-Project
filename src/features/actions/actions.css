@@ -125,6 +125,8 @@
 .action-result-total { font: 800 1.6rem/1 var(--bh-font-display); }
 .action-result-label, .action-result-wait, .action-result-note { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
 .table .action-result-more { justify-self: start; display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--bh-ink); font-size: var(--bh-text-sm); text-decoration: underline; }
+.action-lost + .action-lost { margin-top: 4px; }
+.table .action-lost button { justify-self: start; min-height: 36px; margin-top: 4px; padding: 4px 14px; border: 1px solid var(--hud-edge); border-radius: 999px; background: var(--hud-brass); color: var(--bh-ink-strong); font-weight: 700; }
 .action-result-breakdown { margin: 0; display: grid; gap: 2px; font-size: var(--bh-text-xs); }
 .action-result-breakdown dt { font-weight: 700; }
 .action-result-breakdown dd { margin: 0; }
