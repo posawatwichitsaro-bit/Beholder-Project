@@ -148,3 +148,57 @@ test('a drop counts feet from where the token stands now, and a group is all or 
   applyCommand(room, dm, { type: 'moveObject', sceneId: 's', objectId: 'o1', x: 1.2 + 1, y: 3 })
   assert.equal(room.scenes[0].objects![0].x, 2.2)
 })
+
+test('loop r3: an action pressed again names the press that got no answer: done once if it was, never late if it was not', { timeout: 30000 }, async t => {
+  const base = await server(t)
+  const opened = await fetch(base + '/api/rooms', post({ member: 'DM', name: 'Lost' }))
+  const dm = opened.headers.get('set-cookie')!.split(';')[0]
+  const room: Snapshot = await opened.json()
+  const path = base + '/api/rooms/' + room.id
+  const mira = (await fetch(base + '/api/join', post({ invite: room.invite, name: 'Mira', role: 'player' }))).headers.get('set-cookie')!.split(';')[0]
+  const state = async () => (await fetch(path, { headers: { Cookie: dm } })).json() as Promise<Snapshot>
+  const send = (body: object, cookie = mira) => fetch(path + '/commands', post(body, cookie))
+  const run = async (body: object, cookie = dm) => { const reply = await send({ commandId: randomUUID(), ...body, revision: (await state()).revision }, cookie); assert.equal(reply.status, 200, await reply.text()) }
+  await run({ type: 'scene', name: 'Field', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await run({ type: 'activate', sceneId })
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Hero', attack: 5, damage: '1d6' } }, mira)
+  const hero = (await state()).actors[0].id
+  await run({ type: 'place', sceneId, actorId: hero, role: 'character', x: 1, y: 1 }, mira)
+  await run({ type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 99, maxHp: 99 }, x: 2, y: 1 })
+  const ghoul = (await state()).actors.find(actor => actor.name === 'Ghoul')!.id
+  const attack = async (extra: object = {}) => ({ type: 'useAction', sceneId, actorId: hero, actionId: 'weapon:main', targetIds: [ghoul], commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  const attacks = async () => (await state()).rolls.filter(roll => roll.outcome).length
+
+  // Done, but the answer was lost. Pressed again, at any revision: that attack's receipt, and no other attack.
+  const first = await attack()
+  const made = await (await send(first)).json() as { rollIds: string[] }
+  assert.equal(await attacks(), 1)
+  for (const revision of [first.revision, (await state()).revision]) {
+    const again = await send(await attack({ replaces: [randomUUID(), first.commandId], revision }))
+    assert.deepEqual(await again.json(), { ...made, already: true })
+  }
+  assert.equal(await attacks(), 1)
+  // The page can ask for that receipt; nobody else can, nor press on it.
+  const ask = async (cookie: string) => (await (await fetch(path + '/drops?ids=' + first.commandId, { headers: { Cookie: cookie } })).json()) as { result: object }[]
+  assert.deepEqual((await ask(mira)).map(item => item.result), [made])
+  assert.deepEqual(await ask(dm), [])
+  assert.equal((await (await send(await attack({ replaces: [first.commandId] }), dm)).json() as { already?: boolean }).already, undefined)
+  assert.equal(await attacks(), 2)
+  // The extra attack that was wanted names nothing.
+  assert.equal((await send(await attack())).status, 200)
+  assert.equal(await attacks(), 3)
+
+  // It had not arrived: the new press goes through, and the old one coming in late does nothing.
+  const late = await attack()
+  assert.equal((await send(await attack({ replaces: [late.commandId] }))).status, 200)
+  assert.equal((await send(late)).status, 409)
+  assert.equal(await attacks(), 4)
+  // Both at once, in whichever order they get there: one attack.
+  for (let i = 0; i < 6; i++) {
+    const before = await attacks(), old = await attack(), next = await attack({ replaces: [old.commandId] })
+    await Promise.all(i % 2 ? [send(old), send(next)] : [send(next), send(old)])
+    assert.equal(await attacks(), before + 1)
+  }
+  for (const replaces of ['x', [1], ['x'], Array.from({ length: 21 }, () => randomUUID())]) assert.equal((await send(await attack({ replaces }))).status, 400)
+})

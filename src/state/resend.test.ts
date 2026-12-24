@@ -15,7 +15,7 @@ const room = (revision: number, { turn = 0, goblin = {}, attacks = [{ name: 'Mac
 }) as unknown as Snapshot
 const attack = { type: 'useAction', sceneId: 's', actorId: 'hero', actionId: 'weapon:0', targetIds: ['goblin'] }
 
-type Sent = { revision: number; commandId: string }
+type Sent = { revision: number; commandId: string; replaces?: string[]; actionId?: string }
 let sent: Sent[] = []
 /** The server: `latest` is its room; each command meets the next of `answers` (the last one again after that). */
 function serve(latest: Snapshot, ...answers: ('ok' | 'crossed' | 'lost' | 'rules' | 'gateway')[]) {
@@ -109,4 +109,66 @@ test('what the rules refuse is said once, with nothing to send again', async () 
   serve(room(5), 'rules')
   const { ok, refusal } = await press(attack)
   assert.deepEqual([ok, sent.length, refusal], [false, 1, { message: 'ไม่มีช่องเวท', status: 400 }])
+})
+
+test('loop r3: the same action pressed again names the press that got no answer, until its fate is known', async () => {
+  const main = { ...attack, actionId: 'weapon:main' }
+  serve(room(5), 'lost')
+  await press(attack)
+  const first = sent[0].commandId
+  // Another target is still a second try; the sheet's main attack is the same Attack. Lost too, both are named.
+  serve(room(5), 'lost')
+  await press({ ...main, targetIds: ['hero'] })
+  assert.deepEqual(sent.map(item => item.replaces), [[first], [first]], 'the retry of one request is that request')
+  const second = sent[0].commandId
+  serve(room(5), 'ok')
+  await press({ ...attack, actionId: 'basic:dodge' })
+  assert.equal(sent[0].replaces, undefined, 'another action is another action')
+  await press({ ...attack, actorId: 'goblin' })
+  assert.equal(sent.at(-1)!.replaces, undefined, 'and so is another creature\'s')
+  await press(attack)
+  assert.deepEqual(sent.at(-1)!.replaces, [first, second])
+  await press(attack)
+  assert.equal(sent.at(-1)!.replaces, undefined, 'answered: from here on every press is a new attack')
+})
+
+test('loop r3: a press waiting behind the lost one names it too, and a new turn starts clean', async () => {
+  serve(room(5), 'lost', 'lost', 'ok')
+  const [, behind] = [press(attack), press(attack)]
+  assert.equal((await behind).ok, true)
+  assert.deepEqual(sent[2].replaces, [sent[0].commandId])
+  serve(room(5), 'gateway')
+  await press(attack)
+  useRoomStore.getState().enterRoom(room(6, { turn: 1 }))
+  serve(room(6, { turn: 1 }), 'ok')
+  await press(attack)
+  assert.equal(sent[0].replaces, undefined)
+})
+
+test('loop r3: asking whether it was done sends nothing; once its result was shown, the next press is a new one', async () => {
+  serve(room(5), 'ok')
+  await press(attack) // nothing left over from the tests before
+  serve(room(5), 'gateway')
+  const { refusal } = await press(attack)
+  const id = sent[0].commandId
+  let made: object[] = []
+  const reply = globalThis.fetch
+  globalThis.fetch = (async (url: string, options?: RequestInit) => {
+    if (!String(url).includes('/drops')) return reply(url, options)
+    assert.ok(String(url).endsWith('/drops?ids=' + id))
+    return new Response(JSON.stringify(made))
+  }) as typeof fetch
+  assert.equal(await refusal!.made!(), undefined, 'not done, as far as the server knows')
+  made = [{ id, revision: 6, result: { revision: 6, rollIds: ['r1'] } }]
+  const done = await refusal!.made!()
+  assert.deepEqual(done!.receipt.rollIds, ['r1'])
+  assert.equal(sent.length, 1)
+  // Known but not shown yet: a press still names it.
+  serve(room(5), 'gateway')
+  await press(attack)
+  assert.deepEqual(sent[0].replaces, [id])
+  done!.seen()
+  serve(room(5), 'ok')
+  await press(attack)
+  assert.ok(!sent[0].replaces!.includes(id))
 })

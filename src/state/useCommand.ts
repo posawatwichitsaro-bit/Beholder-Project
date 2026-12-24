@@ -5,7 +5,7 @@ import { placingCommands, useBoardLayer } from './boardLayer.ts'
 import { hpHolds, rebaseCommand, writtenOn } from './pacing.ts'
 import type { Snapshot } from '../../shared/model.ts'
 import type { Written } from './pacing.ts'
-import { mayResend, resendable } from './resend.ts'
+import { mayResend, pressKey, resendable } from './resend.ts'
 
 export type Command = Record<string, unknown>
 export type Send = (command: Command) => Promise<boolean>
@@ -13,13 +13,31 @@ export type Send = (command: Command) => Promise<boolean>
  * Why a command did not go through. With `again` nobody knows whether it was done (no answer came): it sends the very
  * same request, which the server answers from its receipt if it was. Without it, nothing was done.
  */
-export type Refusal = { message: string; status: number; again?: () => Promise<boolean> }
+export type Refusal = { message: string; status: number; again?: () => Promise<boolean>
+  /**
+   * Beside `again`: asks whether it was done, without sending anything. Its receipt if so; `seen` when the player has
+   * been shown it, from then on the same action pressed again is a new one.
+   */
+  made?: () => Promise<{ receipt: Record<string, unknown>; seen: () => void } | undefined> }
 type Answered = (receipt: Record<string, unknown>) => void
 type Refused = (refusal: Refusal) => void
 
 /** The status of a request that got no HTTP answer at all. */
 const noAnswer = 0
 const privateRollTypes = new Set(['roll', 'sheetRoll', 'attackObject'])
+/**
+ * Actions that got no answer, by what was pressed (`pressKey`): their command ids. The same action pressed again names
+ * them, so the server answers with the one it did instead of doing it twice (receipt `already`). An id is forgotten once
+ * its fate is known.
+ */
+const unanswered = new Map<string, string[]>()
+const forget = (key: string, ids: string[]) => {
+  const left = (unanswered.get(key) ?? []).filter(id => !ids.includes(id))
+  if (left.length) unanswered.set(key, left)
+  else unanswered.delete(key)
+}
+type Press = { key: string; doubts: string[] }
+
 /** How many commands may wait behind the one in flight before new ones are refused. */
 export const queueLimit = 20
 let tail: Promise<unknown> = Promise.resolve()
@@ -38,6 +56,8 @@ let queued = 0
  *
  * An action or a roll that met a newer room goes out once more by itself (state/resend.ts).
  *
+ * An action pressed while an earlier press of it has no answer is not done twice: see `unanswered`.
+ *
  * `refused` runs the moment the server says no (or cannot be reached), before the refresh that follows.
  */
 export function sendCommand(command: Command, created?: (sceneId: string) => void, answered?: Answered, refused?: Refused): Promise<boolean> {
@@ -48,8 +68,12 @@ export function sendCommand(command: Command, created?: (sceneId: string) => voi
     return Promise.resolve(false)
   }
   // 0.32.1 r5: what a write of vitals was made on, as the sender saw it; it goes out made on the latest server state.
-  const { command: bare, written } = writtenOn(command, useRoomStore.getState().room)
-  return enqueue(() => deliver(bare, written, created, answered, refused))
+  const { room } = useRoomStore.getState()
+  const { command: bare, written } = writtenOn(command, room)
+  // What had no answer when this was pressed: it counts even if the answer is found before this goes out.
+  const key = room && pressKey(bare, room)
+  const press = key ? { key, doubts: unanswered.get(key) ?? [] } : undefined
+  return enqueue(() => deliver(bare, written, press, created, answered, refused))
 }
 
 function enqueue(work: () => Promise<boolean>): Promise<boolean> {
@@ -63,13 +87,16 @@ function enqueue(work: () => Promise<boolean>): Promise<boolean> {
   return run
 }
 
-/** `unanswered`: the request an earlier try got no answer to, and the room it was pressed on. */
-async function deliver(command: Command, written: Written | undefined, created?: (sceneId: string) => void, answered?: Answered, refused?: Refused, unanswered?: { payload: RequestInit; room: Snapshot }): Promise<boolean> {
+/** `lost`: the request an earlier try got no answer to, its command id, and the room it was pressed on. */
+async function deliver(command: Command, written: Written | undefined, press: Press | undefined, created?: (sceneId: string) => void, answered?: Answered, refused?: Refused, lost?: { payload: RequestInit; key: string; room: Snapshot }): Promise<boolean> {
   const store = useRoomStore.getState()
-  const room = unanswered?.room ?? store.room
+  const room = lost?.room ?? store.room
   if (!room || store.room?.id !== room.id) return false
   store.setError('')
   let payload: RequestInit | undefined
+  let sentId = ''
+  // Those pressed before this one, never this one itself (sent again, it is the same request).
+  const earlier = press ? [...new Set([...press.doubts, ...(unanswered.get(press.key) ?? [])])].filter(id => id !== lost?.key).slice(-20) : []
   try {
     const silent = room.me.role === 'dm' && store.privateRoll && privateRollTypes.has(String(command.type))
     // 0.21: the DM's new pieces go to "Layers ที่เลือกอยู่".
@@ -80,13 +107,14 @@ async function deliver(command: Command, written: Written | undefined, created?:
     // so the same line always goes out as the same payload.
     const own = typeof command.commandId === 'string' ? command.commandId : undefined
     const free = revisionFree.has(String(command.type))
-    let receipt: { sceneId?: string; notice?: string } | undefined
+    let receipt: { sceneId?: string; notice?: string; already?: boolean } | undefined
     for (let attempt = 0; !receipt; attempt++) {
       const latest = attempt ? useRoomStore.getState().room : room
       if (!latest || latest.id !== room.id) return false
       // 0.32.1 r5: held vitals are for the eye only; a sheet or condition list goes out made on the server's latest.
-      payload = !attempt && unanswered ? unanswered.payload : json({ ...rebaseCommand(command, written, latest), ...layered, privateRoll: silent,
-        commandId: own && !attempt ? own : commandId(), ...(free ? {} : { revision: latest.revision }) })
+      sentId = !attempt && lost ? lost.key : own && !attempt ? own : commandId()
+      payload = !attempt && lost ? lost.payload : json({ ...rebaseCommand(command, written, latest), ...layered, privateRoll: silent,
+        commandId: sentId, ...(earlier.length ? { replaces: earlier } : {}), ...(free ? {} : { revision: latest.revision }) })
       try { receipt = await post(roomPath(room.id) + '/commands', payload) }
       catch (error) {
         // 0.32.2: a sheet or condition list that met a newer room (someone else saved meanwhile) is made again on it
@@ -99,6 +127,8 @@ async function deliver(command: Command, written: Written | undefined, created?:
         if (now?.id !== room.id || now.revision === room.revision || !mayResend(command, room, now)) throw error
       }
     }
+    // Whichever of them was done, the others never will be.
+    if (press) forget(press.key, [...earlier, sentId, ...(lost ? [lost.key] : [])])
     // Accepted: the sender's own change shows at once, even on a creature whose hit is still held.
     if (written) hpHolds.accept(command, written)
     await refreshRoom(room.id).catch(() => {})
@@ -112,8 +142,18 @@ async function deliver(command: Command, written: Written | undefined, created?:
     const status = error instanceof ApiError ? error.status : 0
     useRoomStore.getState().setError(message)
     // No answer, or one from in between (a proxy's 502): it may have been done.
-    const lost = payload && (status === noAnswer || status >= 500) ? { payload, room } : undefined
-    refused?.({ message, status, ...(lost ? { again: () => enqueue(() => deliver(command, written, created, answered, refused, lost)) } : {}) })
+    const unsure = payload && (status === noAnswer || status >= 500) ? { payload, key: sentId, room } : undefined
+    if (press && unsure) unanswered.set(press.key, [...new Set([...(unanswered.get(press.key) ?? []), sentId])])
+    else if (press) forget(press.key, [sentId])
+    refused?.({ message, status, ...(unsure ? {
+      again: () => enqueue(() => deliver(command, written, press, created, answered, refused, unsure)),
+      made: async () => {
+        const [found] = await api<{ result: Record<string, unknown> }[]>(roomPath(room.id) + '/drops?ids=' + unsure.key)
+        if (!found) return undefined
+        await refreshRoom(room.id)
+        return { receipt: found.result, seen: () => { if (press) forget(press.key, [unsure.key]) } }
+      }
+    } : {}) })
     await refreshRoom(room.id).catch(() => {})
     return false
   }
@@ -127,7 +167,7 @@ async function deliver(command: Command, written: Written | undefined, created?:
 const revisionFree = new Set(['chat', 'beyondUpdate', 'moveTokens', 'moveObject'])
 
 /** POST a command; when the browser gets no HTTP response at all, the same payload goes once more. */
-async function post(url: string, payload: RequestInit): Promise<{ sceneId?: string; notice?: string }> {
+async function post(url: string, payload: RequestInit): Promise<{ sceneId?: string; notice?: string; already?: boolean }> {
   try { return await api(url, payload) }
   catch (error) {
     if (!(error instanceof TypeError)) throw error
