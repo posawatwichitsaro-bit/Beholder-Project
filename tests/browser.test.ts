@@ -6983,13 +6983,63 @@ test('loop r10: on a phone, a turn that comes while a target is picked does not 
   await fold.waitFor()
 })
 
+type HeldRoom = { on: boolean; events: { socket: WebSocket; data: string }[] }
+/** Loop r11: from its next load, this page keeps what its room socket brings while `heldRoom.on`. */
+const holdRoom = (page: Page) => page.addInitScript(() => {
+  const held: HeldRoom = { on: false, events: [] }
+  Object.assign(window, { heldRoom: held })
+  window.WebSocket = class extends WebSocket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols)
+      // Added first, so it runs before the page's own handler. What the test hands on itself is not trusted.
+      this.addEventListener('message', event => {
+        if (!held.on || !event.isTrusted) return
+        event.stopImmediatePropagation()
+        held.events.push({ socket: this, data: event.data })
+      })
+    }
+  }
+})
+/**
+ * A creature's turn comes and goes with nothing between: the page is given the turn, and as soon as the bar is in the
+ * document for it, before that bar can do anything, whatever came after. False if the page had moved on by itself (its poll).
+ */
+async function passTurn(table: Awaited<ReturnType<typeof sheetTable>>, name: string) {
+  const { dm, mira, command, sceneId } = table, turn = { actorId: await table.actorId(name), sceneId, bar: 'Action Bar ของ ' + name }
+  assert.equal(await mira.getByRole('region', exact(turn.bar)).count(), 0, 'no bar before the turn')
+  await mira.evaluate(() => { Object.assign((window as unknown as { heldRoom: HeldRoom }).heldRoom, { on: true, events: [] }) })
+  await turnTo(table, name)
+  await command(dm, { type: 'next', sceneId })
+  const { revision } = await table.state()
+  await mira.waitForFunction(last => (window as unknown as { heldRoom: HeldRoom }).heldRoom.events.some(event => JSON.parse(event.data).revision >= last), revision)
+  return mira.evaluate(({ actorId, sceneId, bar }) => new Promise<boolean>(resolve => {
+    const held = (window as unknown as { heldRoom: HeldRoom }).heldRoom, events = held.events.splice(0)
+    const give = (list: typeof events) => { for (const { socket, data } of list) socket.dispatchEvent(new MessageEvent('message', { data })) }
+    const starts = events.findIndex(event => {
+      const fight = (JSON.parse(event.data) as Snapshot).scenes.find(scene => scene.id === sceneId)!.combat!
+      return fight.order[fight.turn].actorId === actorId
+    })
+    const done = (seen: boolean) => { clearTimeout(limit); watch.disconnect(); held.on = false; give(events.splice(starts + 1)); resolve(seen) }
+    const watch = new MutationObserver(() => { if (document.querySelector('.action-bar')?.getAttribute('aria-label') === bar) done(true) })
+    const limit = setTimeout(() => done(false), 2000)
+    watch.observe(document.body, { childList: true, subtree: true })
+    give(events.slice(0, starts + 1))
+  }), turn)
+}
+
 test('loop r10: on a phone, turns passed over quickly leave nothing that opens the sheet over a later result', { timeout: 60000 }, async t => {
   const browser = await edge()
   t.after(() => browser.close())
-  const table = await smallPhoneFight(browser, 'Quick turns'), { dm, mira, command, sceneId, fold, aim, tapFoe, resultInView } = table
-  for (let i = 0; i < 24; i++) await command(dm, { type: 'next', sceneId })
-  await turnTo(table, 'Ghoul')
-  await mira.waitForTimeout(500)
+  const table = await smallPhoneFight(browser, 'Quick turns'), { mira, fold, open, aim, tapFoe, resultInView } = table
+  await holdRoom(mira)
+  await mira.reload()
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await mira.locator('.initiative-bar').waitFor()
+  let passed = false
+  for (let tries = 0; tries < 4 && !passed; tries++) passed = await passTurn(table, 'Galen')
+  assert.equal(passed, true, 'the page saw a turn that was over at once')
+  await mira.waitForTimeout(300)
+  assert.deepEqual([await fold.count(), await open.count()], [0, 0], 'and shows no bar after it')
   await turnTo(table, 'Galen')
   await fold.waitFor()
   await mira.waitForTimeout(700)
@@ -7027,4 +7077,101 @@ test('loop r10: on a phone, an action from a token\'s menu folds the open sheet 
   await grapple()
   await mira.locator('.aim-hud').getByRole('button', { name: 'ยืนยัน' }).tap()
   await resultInView('r10-menu-confirm')
+})
+
+test('loop r11: on a DM\'s phone with the combat panel open, the folded sheet can be opened and the queue settled, at every size', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await sheetTable(browser, 'DM tab', phoneSeat), { dm, command, state, sceneId, actorId, url } = table
+  const ghoul = await actorId('Ghoul'), galen = await actorId('Galen')
+  const put = async (id: string, x: number, y: number) => command(dm, { type: 'move', sceneId, tokenId: (await state()).scenes[0].tokens.find(token => token.actorId === id)!.id, x, y })
+  const waiting = async () => (await state()).combatQueue?.length ?? 0
+  await command(dm, { type: 'sheet', actorId: ghoul, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, attack: 60, damage: '1d4+2' } })
+  await put(ghoul, 6, 8)
+  await command(dm, { type: 'combat', sceneId, participants: [galen, ghoul] })
+  await turnTo(table, 'Galen')
+  const phone = await seat(browser, phoneSeat)
+  phone.setDefaultTimeout(10000)
+  await phone.context().addCookies(await dm.context().cookies())
+  await phone.goto(url)
+  await phone.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await phone.locator('.board-status button').last().tap()
+  await phone.locator('.combat-panel').waitFor()
+  const open = phone.getByRole('button', exact('เปิด Action Bar')), fold = phone.getByRole('button', exact('ย่อ Action Bar'))
+  /** A square with a point of the bare board on screen, well inside it, and that point from its centre. */
+  const freeSquare = async () => {
+    const origin = await squareAt(phone, 0, 0), size = (await squareAt(phone, 1, 0)).x - origin.x
+    return phone.evaluate(({ origin, size }) => {
+      for (let y = 1; y < 16; y++) for (let x = 2; x < 16; x++) for (const dy of [0, .25, -.25]) for (const dx of [0, .25, -.25]) {
+        const at = document.elementFromPoint(origin.x + (x + dx) * size, origin.y + (y + dy) * size)
+        if (at?.classList.contains('board-canvas')) return { x, y, dx: dx * size, dy: dy * size }
+      }
+    }, { origin, size })
+  }
+  const failures: string[] = []
+  /** The tab on top and clear of its neighbours, and the card's first total (the roll to hit) in view. */
+  const look = async (label: string, withCard = false) => {
+    for (const [width, height] of [[360, 640], [360, 740], [390, 667], [390, 844], [412, 915]]) {
+      await phone.setViewportSize({ width, height })
+      await phone.waitForTimeout(300)
+      const wrong = await phone.evaluate(withCard => {
+        const box = (selector: string) => [...document.querySelectorAll(selector)].map(element => element.getBoundingClientRect()).find(item => item.width && item.height)
+        const toggle = document.querySelector('.action-bar.collapsed .action-bar-toggle'), at = toggle?.getBoundingClientRect()
+        const tab = box('.action-bar.collapsed'), card = box('.action-result'), total = box('.action-result-total')
+        return [
+          !(at && toggle!.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2))) && 'the tab is covered',
+          ...['.damage-queue', '.action-result', '.initiative-bar', '.board-status button', '.combat-panel'].map(selector => {
+            const other = box(selector)
+            return tab && other && tab.left < other.right - 1 && other.left < tab.right - 1 && tab.top < other.bottom - 1 && other.top < tab.bottom - 1 && 'the tab meets ' + selector
+          }),
+          withCard && !(card && total) && 'no result card',
+          card && total && (total.bottom > card.bottom || total.top < card.top) && 'the total is cut off'
+        ].filter(Boolean)
+      }, withCard)
+      if (process.env.BEHOLDER_SHOTS) await phone.screenshot({ path: process.env.BEHOLDER_SHOTS + '/r11-' + label + '-' + width + 'x' + height + '.png' })
+      if (wrong.length) failures.push(label + ' ' + width + 'x' + height + ': ' + wrong.join(', '))
+    }
+    await phone.setViewportSize({ width: 390, height: 844 })
+  }
+  if (await fold.count()) await fold.tap()
+  await open.waitFor()
+  await look('idle')
+  // The monster's turn brings its token into view.
+  await turnTo(table, 'Ghoul')
+  await fold.waitFor()
+  await phone.waitForTimeout(900)
+  // A hit from the bar: its card and the queue show together. A natural 1 misses, so again until one lands.
+  for (let tries = 0; tries < 5 && !await waiting(); tries++) {
+    if (await open.count()) await open.tap()
+    await phone.locator('.action-bar').getByRole('button', exact('Attack')).tap()
+    await phone.locator('.aim-hud').waitFor()
+    await phone.waitForTimeout(300)
+    // Little of the board shows here while aiming: the target stands on a square in view, the monster beside it.
+    const spot = await freeSquare()
+    if (!spot) await shotOf(phone)('r11-no-square')
+    assert.ok(spot, 'a square of the board in view')
+    await put(ghoul, spot.x - 1, spot.y)
+    await put(galen, spot.x, spot.y)
+    await phone.waitForTimeout(500)
+    const corner = await squareAt(phone, spot.x, spot.y), target = { x: corner.x + spot.dx, y: corner.y + spot.dy }
+    await phone.touchscreen.tap(target.x, target.y)
+    await phone.locator('.action-result-total').first().waitFor()
+  }
+  const settle = phone.locator('.damage-queue-list .queue-item').first().getByRole('button', exact('หัก HP'))
+  await settle.waitFor()
+  await look('one', true)
+  // On the smallest one: the queue settles that hit, and the tab opens the sheet.
+  await phone.setViewportSize({ width: 360, height: 640 })
+  await phone.locator('.action-result').getByRole('button', exact('ปิดการ์ดผล')).tap()
+  for (let tries = 0; tries < 12 && await waiting() < 3; tries++) await command(dm, { type: 'useAction', sceneId, actorId: ghoul, actionId: 'weapon:main', targetIds: [galen] })
+  assert.equal(await waiting(), 3)
+  // The button counts a hit once its dice lie still.
+  try { await phone.getByRole('button', { name: 'หัก HP ทั้งหมด (3)' }).waitFor({ timeout: 30000 }) } catch (error) { await shotOf(phone)('r11-no-three'); throw error }
+  await look('three')
+  await phone.setViewportSize({ width: 360, height: 640 })
+  await settle.tap()
+  await waitInPage(phone, async url => ((await (await fetch(url)).json()).combatQueue?.length ?? 0) === 2, base + '/api/rooms/' + url.split('/').at(-1))
+  assert.deepEqual(failures, [])
+  await open.tap()
+  await fold.waitFor()
 })
