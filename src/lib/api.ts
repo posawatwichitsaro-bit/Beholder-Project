@@ -7,9 +7,9 @@ export class ApiError extends Error {
 }
 
 /** `api`, but an answer the server says is still `tag` comes back without its body. `reached` runs as the answer begins. */
-export async function apiSince<T>(url: string, tag: string | undefined, options?: RequestInit, reached?: () => void): Promise<{ value?: T; tag?: string }> {
+export async function apiSince<T>(url: string, tag: string | undefined, options?: RequestInit, reached?: (response: Response) => void): Promise<{ value?: T; tag?: string }> {
   const response = await fetch(url, { ...options, ...(tag ? { headers: { 'If-None-Match': tag } } : {}) })
-  reached?.()
+  reached?.(response)
   if (response.status === 304) return { tag }
   return { value: await answer<T>(response), tag: response.headers?.get('ETag') ?? undefined }
 }

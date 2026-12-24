@@ -16,6 +16,8 @@ export const pushMs = 15000
 const silentMostMs = 24000, pushMostMs = 60000
 /** …and polls less often, but at least this often: they bring what the socket brings, and hold up it and the commands. */
 const pollMostMs = 15000
+/** How many times smaller a poll's room is than a push of the same, where the answer does not say its own size. */
+const packedTimes = 8
 /** A socket still not open by then is given up for a new one. */
 const openTimeoutMs = 15000
 
@@ -37,6 +39,9 @@ function acceptPolled(roomId: string, next: Snapshot | undefined) {
   else if (useDrops.getState().drops.length) acceptFor(roomId, { ...room })
 }
 
+/** How many times longer a push of this room takes than a poll's answer of `length` bytes: only the answer is compressed. */
+const pushTimes = (room: Snapshot, length: number) => length ? new TextEncoder().encode(JSON.stringify(room)).length / length : packedTimes
+
 /** Fetch the latest snapshot of a room into the store. */
 export async function refreshRoom(roomId: string) {
   acceptFor(roomId, await api<Snapshot>(roomPath(roomId)))
@@ -53,6 +58,8 @@ export async function refreshRoom(roomId: string) {
  *
  * A slow line looks the same at first (loop r9). So the doubted socket is still listened to: whichever of the two brings the
  * room first is kept. And how long the line has taken for an answer sets how long it may be silent from then on.
+ * "Not changed" comes quickly on any line, so while the line is remembered as slow the polls ask for the whole room (loop r11):
+ * a slow line shows that it still is, however long nobody moves, and one that is quick again is soon known to be.
  * The table is offline from the doubt until anything is heard; a socket that is only behind the polls does not make it so.
  *
  * The poll is one request at a time: the next one starts 5 s after the last answer (or failure; on a slow line later),
@@ -75,7 +82,7 @@ export function connectRoom(roomId: string) {
   let silent: ReturnType<typeof setTimeout> | undefined
   /** When anything last came from the server, and when the latest poll was asked. */
   let heard = Date.now(), asked = 0
-  /** How long this line lately took to bring a whole room by a poll, or to break a silence. */
+  /** How long this line lately took to bring a whole room, or to break a silence. */
   let pace = 0
   const patience = (least: number, times: number, most: number) => Math.min(most, Math.max(least, pace * times))
   const quiet = () => patience(silentMs, 2, silentMostMs)
@@ -160,12 +167,17 @@ export function connectRoom(roomId: string) {
     const current = request = new AbortController()
     const limit = setTimeout(() => current.abort(), pollTimeoutMs)
     const began = asked = Date.now()
-    let answering = false
+    let answering = false, begun = 0, length = 0
+    /** How long the line was held up by this one, or by a push of what it brought. "Not changed" holds up nothing. */
+    let took = 0
+    const weigh = quiet() > silentMs
     // Doubted or not, the request itself is left to go on: on a slow line it may still answer.
     listen()
-    const reached = () => {
+    const reached = (response: Response) => {
       if (closed) return
       answering = true
+      begun = Date.now()
+      length = Number(response.headers?.get('Content-Length'))
       clearTimeout(silent)
       silent = undefined
       word(true)
@@ -176,11 +188,12 @@ export function connectRoom(roomId: string) {
       store.setOnline(true)
     }
     try {
-      const answer = await apiSince<Snapshot>(roomPath(roomId), tag, { signal: current.signal }, reached)
+      const answer = await apiSince<Snapshot>(roomPath(roomId), weigh ? undefined : tag, { signal: current.signal }, reached)
       if (!closed) {
         heard = Date.now()
-        // One quick answer does not make a slow line quick.
-        if (answer.value) pace = Math.max(heard - began, pace * .75)
+        if (answer.value) took = Math.max(heard - began, weigh ? (heard - begun) * pushTimes(answer.value, length) : 0)
+        // One quick answer does not make a slow line quick, but a few do.
+        pace = Math.max(heard - began, took, pace * .5)
         tag = answer.tag
         acceptPolled(roomId, answer.value)
         expectPush()
@@ -188,12 +201,13 @@ export function connectRoom(roomId: string) {
     } catch {
       // Offline, a server error or the time limit: the next poll tries again.
       if (answering && current.signal.aborted) pace = Math.max(pace, Date.now() - began)
+      took = pace
     } finally {
       clearTimeout(limit)
       clearTimeout(silent)
       silent = undefined
       if (request === current) request = undefined
-      if (!closed) poll = setTimeout(tick, patience(pollMs, 1, pollMostMs))
+      if (!closed) poll = setTimeout(tick, Math.min(pollMostMs, Math.max(pollMs, took)))
     }
   }
   poll = setTimeout(tick, pollMs)

@@ -10,7 +10,7 @@ import { useDrops } from './drops.ts'
  * longer than the 5 s poll: the old setInterval then stacked request on request (Dec 6: one GET took
  * 73 s, 60 s of it queued behind earlier ones). A poll must wait for its own answer before the next.
  */
-type Call = { url: string; signal?: AbortSignal; tag?: string; answer: (snapshot: Snapshot, tag?: string) => void; unchanged: () => void }
+type Call = { url: string; signal?: AbortSignal; tag?: string; answer: (snapshot: Snapshot, tag?: string) => void; unchanged: () => void; begin: (length: number) => (snapshot: Snapshot) => void }
 let calls: Call[] = []
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 const room = (id: string, revision: number) => ({ id, revision } as Snapshot)
@@ -27,7 +27,10 @@ beforeEach(() => {
       signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
       calls.push({ url, signal, tag: (options?.headers as Record<string, string> | undefined)?.['If-None-Match'],
         answer: (snapshot, tag) => resolve({ ok: true, status: 200, headers: new Headers(tag ? { ETag: tag } : {}), json: async () => snapshot }),
-        unchanged: () => resolve({ ok: false, status: 304, headers: new Headers() }) })
+        unchanged: () => resolve({ ok: false, status: 304, headers: new Headers() }),
+        // The answer's first bytes; the room is there when the function given back is called.
+        begin: length => { let whole!: (snapshot: Snapshot) => void; const body = new Promise<Snapshot>(done => { whole = done })
+          resolve({ ok: true, status: 200, headers: new Headers({ ETag: 'W/"x"', 'Content-Length': String(length) }), json: () => body }); return whole } })
     })
   })
   useRoomStore.getState().enterRoom(room('a', 1))
@@ -187,9 +190,9 @@ async function nextPoll() {
   for (let i = 0; i < 20 && calls.length === before; i++) { mock.timers.tick(1000); await flush() }
   assert.equal(calls.length, before + 1)
 }
-/** A poll that is answered at once, `times` in a row. */
+/** A poll that is answered at once, `times` in a row, where nobody moves: "not changed", or the whole room if that was asked for. */
 async function quickPolls(times: number) {
-  for (let i = 0; i < times; i++) { await nextPoll(); calls.at(-1)!.unchanged(); await flush() }
+  for (let i = 0; i < times; i++) { await nextPoll(); const call = calls.at(-1)!; if (call.tag) call.unchanged(); else call.answer(useRoomStore.getState().room!, 'W/"x"'); await flush() }
 }
 
 test('loop r9: a slow line that lives is doubted once: what it brings late counts, and it is given longer from then on', async () => {
@@ -224,9 +227,9 @@ test('loop r9: on a slow line a push may take three times as long as a poll does
   all[0].onopen!(); all[0].say(room('a', 1))
   mock.timers.tick(5000); mock.timers.tick(7000)
   calls[0].answer(room('a', 2)); await flush()
-  // Each comes 7 s after the last.
+  // The first comes 7 s after it, the second 5 s after that: it was quick.
   await quickPolls(2)
-  mock.timers.tick(6000)
+  mock.timers.tick(8000)
   assert.equal(all.length, 1, '20 s behind a poll that took 7')
   mock.timers.tick(1000)
   assert.deepEqual([online(), all.length], [true, 2])
@@ -302,5 +305,47 @@ test('loop r9: a silence while another socket is being opened says offline, and 
   assert.deepEqual([online(), all.length, all[1].closed], [false, 3, true])
   all[2].onopen!(); all[2].say(room('a', 3))
   assert.deepEqual([online(), all[0].closed], [true, true])
+  stop()
+})
+
+test('loop r11: a line that was slow and is quick again is found dead as soon as any other, also where nobody moves', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  await nextPoll()
+  mock.timers.tick(7000)
+  all[0].say(room('a', 2))
+  mock.timers.tick(5000)
+  calls[0].answer(room('a', 2), 'W/"x"'); await flush()
+  // Quick again, and nobody moves. Remembered as slow, the line is asked for the whole room; known to be quick, for changes only.
+  await quickPolls(3)
+  assert.deepEqual(calls.slice(1).map(call => call.tag), [undefined, undefined, 'W/"x"'])
+  await nextPoll()
+  mock.timers.tick(7999)
+  assert.deepEqual([online(), all.length], [true, 1])
+  mock.timers.tick(1)
+  assert.deepEqual([online(), all.length], [false, 2])
+  stop()
+})
+
+test('loop r11: a slow line where nobody moves for minutes is still known to be slow when someone does', async () => {
+  const all = sockets(), stop = connectRoom('a'), now = room('a', 2), size = JSON.stringify(now).length
+  all[0].onopen!(); all[0].say(room('a', 1))
+  await nextPoll()
+  mock.timers.tick(7000)
+  all[0].say(now)
+  mock.timers.tick(5000)
+  calls[0].answer(now, 'W/"x"'); await flush()
+  // The poll's room is a quarter of a push and takes 3 s: the push would take 12.
+  for (let i = 0; i < 12; i++) { await nextPoll(); const whole = calls.at(-1)!.begin(size / 4); await flush(); mock.timers.tick(3000); whole(now); await flush() }
+  // A move and a press: the push holds up everything else for 20 s. No second socket, which would only join the queue.
+  await nextPoll()
+  mock.timers.tick(20000)
+  assert.deepEqual([online(), all.length], [true, 1])
+  all[0].say(room('a', 3)); calls.at(-1)!.answer(room('a', 3)); await flush()
+  assert.deepEqual([online(), all.length], [true, 1])
+  // It is dead after all: noticed too, only later.
+  await nextPoll()
+  mock.timers.tick(24000)
+  assert.deepEqual([online(), all.length], [false, 2])
   stop()
 })
