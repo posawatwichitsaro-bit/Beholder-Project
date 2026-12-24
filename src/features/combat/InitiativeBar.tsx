@@ -4,9 +4,9 @@ import { feetMoved } from '../../../shared/movement.ts'
 import { speedAllowance } from '../../../shared/actions.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { ChevronLeft, ChevronRight, Star } from 'lucide-react'
+import { ChevronLeft, ChevronRight, HeartPulse, Star } from 'lucide-react'
 import { nextLivingTurn } from '../../../shared/model.ts'
-import type { Scene, Snapshot } from '../../../shared/model.ts'
+import type { Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { CrossedSwordsIcon, HpBar } from '../../ui/index.ts'
 import { tokenInitials } from '../board/tokenAppearance.ts'
 import { ConditionBadges } from './ConditionBadges.tsx'
@@ -128,6 +128,21 @@ export function InitiativeBar({ scene, room, focus, send }: {
   </>
 }
 
+const downText: Record<Actor['life'], string> = { active: 'ถึงเทิร์นของคุณ', dying: 'คุณล้มอยู่', stable: 'คุณหมดสติ อาการคงที่', dead: 'เสียชีวิตแล้ว' }
+
+/** In place of the Action chips while dying: the Death Save of this turn, and how many passed and failed so far. */
+function DeathSave({ actor, rolled, roll }: { actor: Actor; rolled: boolean; roll: () => Promise<boolean> }) {
+  const [sending, setSending] = useState(false)
+  const pips = (kind: 'pass' | 'fail', count: number) => <span className={'death-pips ' + kind}>{kind === 'pass' ? 'ผ่าน' : 'พลาด'}
+    {[1, 2, 3].map(index => <i key={index} data-on={index <= count || undefined} />)}</span>
+  return <span className="turn-banner-down">
+    <button type="button" className="turn-banner-save" disabled={rolled || sending}
+      onClick={() => { setSending(true); void roll().finally(() => setSending(false)) }}>{rolled ? 'ทอย Death Save แล้ว' : 'ทอย Death Save'}</button>
+    <span className="death-saves" role="img" aria-label={'Death Save · ผ่าน ' + actor.successes + '/3 · พลาด ' + actor.failures + '/3'}>
+      {pips('pass', actor.successes)}{pips('fail', actor.failures)}</span>
+  </span>
+}
+
 /** "ถึงเทิร์นของคุณ" for the player whose character is up, with their own End Turn button. */
 export function TurnBanner({ scene, room, send }: { scene: Scene; room: Snapshot; send: Send }) {
   const fight = scene.combat!
@@ -146,11 +161,15 @@ export function TurnBanner({ scene, room, send }: { scene: Scene; room: Snapshot
   }, [turnKey])
   const banner = useHudHeight<HTMLDivElement>('--banner-height', Boolean(mine))
   if (!mine) return null
+  // `room` is the held one: a Death Save's outcome shows here once its dice are done on this screen.
+  const Icon = mine.life === 'active' ? Star : HeartPulse
   return <div ref={banner} className="turn-banner" role="status" {...bannerMovable}>
     <MoveHandle id="turn-banner" label="ป้ายถึงเทิร์น" />
-    <Star className="turn-banner-star" size={16} aria-hidden="true" />
-    <span className="turn-banner-text">ถึงเทิร์นของคุณ, {mine.name}</span>
-    <TurnChips actor={mine} scene={scene} command={command => send({ ...command, sceneId: scene.id })} compact />
+    <Icon className="turn-banner-star" size={16} aria-hidden="true" />
+    <span className="turn-banner-text">{downText[mine.life]}, {mine.name}</span>
+    {mine.life === 'active' && <TurnChips actor={mine} scene={scene} command={command => send({ ...command, sceneId: scene.id })} compact />}
+    {mine.life === 'dying' && <DeathSave actor={mine} rolled={fight.deathSaveAt === fight.round + ':' + mine.id}
+      roll={() => send({ type: 'sheetRoll', rollType: 'death', sceneId: scene.id, actorId: mine.id })} />}
     <button type="button" className="turn-banner-end" onClick={() => void send({ type: 'endTurn', sceneId: scene.id, actorId: mine.id })}>จบเทิร์น</button>
   </div>
 }

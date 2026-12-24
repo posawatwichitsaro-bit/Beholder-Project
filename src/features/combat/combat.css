@@ -8,6 +8,15 @@
   background: #1f1612f2; border: 1px solid #8a5a2a; border-radius: 14px;
   box-shadow: 0 8px 24px #000a, inset 0 1px 0 #e0b87833;
 }
+/* A long turn order ran under the rail, and ไปเทิร์นถัดไป with it. It stays in the middle while it fits there, moves
+   left only as far as it must, and scrolls before it reaches the board tools. (In a transform, 100% is its own width.) */
+@media (min-width: 761px) {
+  .table:has(.hud-rail:not([hidden])) .initiative-bar { max-width: calc(100% - 76px - var(--hud-rail) - 2 * var(--hud-gap)); }
+  .table:has(.hud-rail:not([hidden])):not(:has(> .hud-dock:not([hidden]))) .initiative-bar {
+    --_board: 100vw; transform: translateX(min(-50%, var(--_board) / 2 - var(--hud-rail) - var(--hud-gap) - 100%));
+  }
+  .table.with-combat:has(.hud-rail:not([hidden])):not(:has(> .hud-dock:not([hidden]))) .initiative-bar { --_board: calc(100vw - var(--combat-width)); }
+}
 .table:has(> .hud-dock:not([hidden])) .initiative-bar {
   left: calc((100% - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2);
   max-width: calc(100% - var(--hud-rail) - var(--hud-dock-width) - 4 * var(--hud-gap));

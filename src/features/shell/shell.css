@@ -283,6 +283,9 @@
   }
   .table.table:has(> .hud-dock:not([hidden])) .turn-banner .turn-chips { display: none; }
   .table.table:has(> .hud-dock:not([hidden])) .turn-banner-text { flex: 0 1 auto; min-width: 0; max-width: none; }
+  /* Down, there is room for the two buttons only; the open sheet counts the saves. */
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner:has(.turn-banner-down) :is(.turn-banner-text, .death-saves) { display: none; }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner button.turn-banner-save { padding: 0 8px; }
   .table.table:has(> .hud-dock:not([hidden])) .action-bar.collapsed { left: 76px; right: auto; }
   .table.table > .sheet-tab.sheet-tab { z-index: 4; top: calc(var(--header-height) + 8px); bottom: auto; right: var(--_side); height: 36px; min-height: 0; max-width: 104px; padding: 0 10px; }
   .table.table.with-combat > .sheet-tab.sheet-tab { right: calc(var(--combat-width) + var(--_side)); }

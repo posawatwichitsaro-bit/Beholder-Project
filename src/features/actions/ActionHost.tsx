@@ -14,6 +14,7 @@ import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
 import { sendCommand } from '../../state/useCommand.ts'
+import { useRoomStore } from '../../state/roomStore.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
 import { CustomActionForm } from './CustomActionForm.tsx'
 import type { BarAction } from './types.ts'
@@ -31,7 +32,11 @@ const inFight = (scene: Scene | undefined, actorId: string) => Boolean(scene?.co
 
 /** Every action whose list needs the spell catalog: a creature with spells in its book. */
 export const hasSpells = (actor: Actor | undefined) => Boolean(actor?.spellbook?.length)
-type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean }
+type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean
+  /** The server has answered. Until then the card says it is on its way, not that it was sent. */
+  answered?: boolean }
+/** A press that did not go through: kept on the card until it is sent again or the card is closed. */
+type Lost = { at: number; actorId: string; actionId: string; name: string; message: string; unsure: boolean; retry?: () => void }
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
@@ -89,6 +94,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   const spells = useSpellLookup(hasSpells(actor))
   const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
+  const [lost, setLost] = useState<Lost[]>([])
   // An action fired from the token menu that has an option (Shove, Search's skill…): the same choice as the bar, asked first.
   const [asking, setAsking] = useState<Aim>()
 
@@ -96,13 +102,24 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const at = Date.now()
     // Used on no one although it takes a target: nothing lands by itself, the DM rules on what happens.
     const untargeted = !targetIds.length && needsTarget(def)
-    setResult({ actorId, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted })
+    const waiting: Result = { actorId, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted }
+    setResult(waiting)
+    // Pressed again: this press takes the place of the one that was lost.
+    setLost(list => list.filter(item => item.actorId !== actorId || item.actionId !== def.id))
     void sendCommand({ type: 'useAction', sceneId: scene?.id, actorId, actionId: def.id, ...(targetIds.length ? { targetIds } : {}),
       ...(area ? { area } : {}), ...(Object.keys(options).length ? { options } : {}) },
       undefined, receipt => {
-        setResult({ actorId, name: def.name, at, targetIds, untargeted, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
+        setResult({ ...waiting, answered: true, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
           warnings: (receipt.warnings as ActionWarning[] | undefined) ?? [], open: receipt.open as 'spells' | undefined })
         if (receipt.open === 'spells') openSpells(actorId)
+      }, ({ message, status, again }) => {
+        setResult(shown => shown?.at === at ? undefined : shown)
+        // The card tells it, with the button; the toast would say the same over the Action Bar.
+        useRoomStore.getState().setError('')
+        // Turned away by the rules (400, 403): the same press would be again, so the card only says why.
+        const retry = again ? () => { setResult(waiting); void again() } : status === 409 || status === 429 ? () => send(actorId, def, options, targetIds, area) : undefined
+        setLost(list => [...list.filter(item => item.at !== at), { at, actorId, actionId: def.id, name: def.name, message, unsure: Boolean(again),
+          retry: retry && (() => { setLost(rest => rest.filter(item => item.at !== at)); retry() }) }])
       })
   }
   /**
@@ -195,7 +212,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       return who && <ActionOptions key={asking.def.id} floating def={asking.def} actor={who} fighting={inFight(scene, who.id)} spells={spells}
         initial={asking.options} confirm={answer} cancel={() => setAsking(undefined)} />
     })()}
-    {result && !aim && <ResultCard room={room} result={result} dm={dm} close={() => setResult(undefined)} />}
+    {result && !aim && <ResultCard room={room} result={result} lost={lost} dm={dm} close={() => setResult(undefined)} />}
+    {!result && !aim && lost.length > 0 && <LostCard lost={lost} close={() => setLost([])} />}
   </>
 }
 
@@ -255,8 +273,27 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
   </section>
 }
 
+/** Presses that did not go through, each with what is known of it. */
+function LostPresses({ lost }: { lost: Lost[] }) {
+  return <div role="alert">{lost.map(item => <div key={item.at} className="action-result-warn action-lost">
+    <p><b>{item.name} {item.unsure ? 'ยังไม่ได้รับคำตอบ' : 'ยังไม่ได้ทำ'}</b></p>
+    <p className="action-result-label">{item.message}{item.unsure && ' · ส่งซ้ำได้ ไม่นับสองครั้ง'}</p>
+    {item.retry && <button type="button" onClick={item.retry}>ส่งอีกครั้ง</button>}
+  </div>)}</div>
+}
+
+/** In the result card's place when there is no result to show. Stays until dealt with. */
+function LostCard({ lost, close }: { lost: Lost[]; close: () => void }) {
+  const ref = useHudHeight<HTMLElement>('--result-height')
+  return <section ref={ref} className="action-result" role="region" aria-label="กดแล้วยังไม่ผ่าน">
+    <header><b>กดแล้วยังไม่ผ่าน</b>
+      <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
+    <LostPresses lost={lost} />
+  </section>
+}
+
 /** One card for any action's result: what happened, the dice behind it on one click, and warnings. */
-function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Result; dm: boolean; close: () => void }) {
+function ResultCard({ room, result, lost, dm, close }: { room: Snapshot; result: Result; lost: Lost[]; dm: boolean; close: () => void }) {
   const [open, setOpen] = useState(false)
   // 0.32.2: the DM queue (desktop, little room) and the phone sheet keep clear of the card by its height (actions.css).
   const ref = useHudHeight<HTMLElement>('--result-height')
@@ -275,7 +312,8 @@ function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Resul
   return <section ref={ref} className="action-result" role="region" aria-label={'ผล ' + result.name}>
     <header><b>{result.name}</b>
       <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
-    {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : 'ส่งแล้ว'}</p>}
+    {lost.length > 0 && <LostPresses lost={lost} />}
+    {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : result.answered ? 'ส่งแล้ว' : 'กำลังส่ง…'}</p>}
     {rolls.map(roll => <div key={roll.id} className="action-result-roll">
       <p><b className="action-result-total">{roll.total}</b>{roll.outcome && <span className="action-result-outcome"> · {roll.outcome}</span>}
         {roll.critical && <span> · คริติคัล</span>}{name(roll.targetId) && <span> → {name(roll.targetId)}</span>}</p>

@@ -206,6 +206,20 @@
   font: var(--hud-heading); color: var(--bh-ink-strong); border: 1px solid var(--hud-gold);
   background: var(--hud-brass); box-shadow: var(--hud-raise);
 }
+/* Down: the Death Save is the big button, and End Turn steps back until it is rolled. */
+.turn-banner-down { display: flex; align-items: center; gap: var(--hud-step); }
+.table .turn-banner button.turn-banner-save {
+  flex: none; height: 44px; padding: 0 18px; white-space: nowrap; border-radius: var(--hud-radius);
+  font: var(--hud-heading); color: var(--bh-ink-strong); border: 1px solid var(--hud-gold);
+  background: var(--hud-brass); box-shadow: var(--hud-raise);
+}
+.table .turn-banner button.turn-banner-save:disabled { opacity: .6; box-shadow: none; }
+.table .turn-banner:has(.turn-banner-save:enabled) button.turn-banner-end { background: var(--hud-well); color: var(--bh-crimson-ink); box-shadow: var(--hud-inset); }
+.death-saves { display: grid; gap: 4px; font: var(--hud-caption); }
+.death-pips { display: flex; align-items: center; justify-content: flex-end; gap: 5px; white-space: nowrap; }
+.death-pips i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--hud-gold); background: var(--hud-well); }
+.death-pips.pass i[data-on] { background: var(--bh-hp-ally); }
+.death-pips.fail i[data-on] { background: var(--bh-crimson-ink); }
 .table .turn-banner .turn-chip { font: var(--hud-caption); border-radius: var(--hud-radius); box-shadow: var(--hud-inset); }
 .table .turn-banner .used:not(.over) { text-decoration: line-through; color: var(--hud-secondary); }
 .table .turn-banner .over { background: var(--hud-well); color: var(--hud-copper); }
@@ -230,6 +244,12 @@
   .table .initiative-entry .initiative-portrait { margin-block: 2px; }
   .table .initiative-entry[aria-current=step] .initiative-portrait { margin-block: 4px 3px; }
 }
+@media (min-width: 761px) and (max-width: 1279px) and (min-height: 501px) {
+  /* Beside an open dock the Death Save takes a row of its own, as on a phone. */
+  .table:has(> .hud-dock:not([hidden])) .turn-banner:has(.turn-banner-down) { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .table:has(> .hud-dock:not([hidden])) .turn-banner:has(.turn-banner-down) .turn-banner-text { max-width: none; }
+  .table:has(> .hud-dock:not([hidden])) .turn-banner-down { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; }
+}
 @media (min-width: 761px) and (max-width: 1439px) {
   /* Two short rows of chips, as beside an open dock: one long row lay over the map and
      its drag handle covered tokens near the top, so they could not be picked up. */
@@ -253,6 +273,8 @@
   }
   .table .turn-banner .turn-chips { grid-column: 1 / -1; grid-row: 2; }
   .table .turn-banner button.turn-banner-end { grid-column: 4; grid-row: 1; }
+  .turn-banner-down { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; }
+  .table .turn-banner button.turn-banner-save { flex: 1 1 auto; }
   .table .turn-banner .turn-chip { padding-inline: 5px; }
   .table.in-combat .workspace .board-tools { top: calc(var(--initiative-height, 112px) + 8px); }
   .table.in-combat:has(.turn-banner) .workspace .board-tools { top: var(--hud-below-turn); }

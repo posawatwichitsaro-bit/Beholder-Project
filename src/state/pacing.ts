@@ -6,7 +6,7 @@ import type { ActiveCondition } from '../../shared/conditions.ts'
 import { landsWithHp, whenReleased } from '../features/dice/dice3d/waiting.ts'
 import { usePrefs } from './prefs.ts'
 import type { AttackPace } from './prefs.ts'
-import { controlsActor } from '../../shared/model.ts'
+import { controlsActor, deathSaveLabel } from '../../shared/model.ts'
 import { blindedOn } from '../../shared/vision.ts'
 
 /**
@@ -154,7 +154,9 @@ export function useHeldRoom(room: Snapshot): Snapshot {
     for (const roll of freshRolls) mind.rolls.add(roll.id)
     // Auto damage: new hits the server already took off (not ones waiting in the DM queue).
     const hits = freshRolls.filter(roll => landsWithHp(roll) && !mind.queued.has(roll.id))
-    if (hits.length || freshEvents.length) {
+    // A Death Save changes its creature in the same command too: a pass, a failure, 1 HP or death waits for the d20.
+    const deathSaves = freshRolls.filter(roll => roll.label.startsWith(deathSaveLabel('')))
+    if (hits.length || freshEvents.length || deathSaves.length) {
       const before = mind.shown ?? room
       const previous = mind.raw ?? room
       // Whoever's vitals changed in this snapshot goes with it: the target (HP, Temp HP, Death Saves even when no HP
@@ -169,6 +171,9 @@ export function useHeldRoom(room: Snapshot): Snapshot {
         if (reduced) { mind.landed.push(...mine.map(event => event.id)); continue }
         for (const id of new Set([roll.targetId!, ...changed])) mind.dice.push({ rollId: roll.id, done: hpHolds.holdForDice(id, viewedOf(before, id), true, true) })
         for (const event of mine) mind.dice.push({ rollId: roll.id, done: () => landNow(event.id) })
+      }
+      if (!reduced) for (const roll of deathSaves) for (const id of changed) {
+        if (room.publicActors.some(actor => actor.id === id && deathSaveLabel(actor.name) === roll.label)) mind.dice.push({ rollId: roll.id, done: hpHolds.holdForDice(id, viewedOf(before, id), true, true) })
       }
       // HP changed by hand, or applied from the queue: the paced moment, as before.
       const byHand = freshEvents.filter(event => !hits.some(roll => autoDamageFor([roll], event, mind.queued)))
