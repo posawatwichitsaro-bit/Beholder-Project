@@ -6916,3 +6916,115 @@ test('loop r9: a slow line that lives keeps its socket, and an action done on it
   await mira.locator('.action-result').getByText('ส่งแล้ว').waitFor({ timeout: 3000 })
   assert.equal((await state()).scenes[0].combat!.uses![hero.actorId].manualActions, 1)
 })
+
+/** Loop r10: a small phone in a fight, with Mira's Galen in view and it is the Ghoul's turn. */
+async function smallPhoneFight(browser: Browser, name: string) {
+  const table = await sheetTable(browser, name, { ...phoneSeat, viewport: { width: 360, height: 640 } }), { dm, mira, command, state, sceneId, actorId } = table
+  await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+  const fold = bar.getByRole('button', exact('ย่อ Action Bar')), open = bar.getByRole('button', exact('เปิด Action Bar'))
+  const go = async (who: string, x: number, y: number) => {
+    const id = await actorId(who), token = (await state()).scenes[0].tokens.find(item => item.actorId === id)!
+    if (token.x !== x || token.y !== y) await command(dm, { type: 'move', sceneId, tokenId: token.id, x, y })
+    await mira.waitForTimeout(350)
+  }
+  const free = async (x: number, y: number) => {
+    const at = await squareAt(mira, x, y)
+    return await mira.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('board-canvas') ?? false, [at.x, at.y]) ? at : undefined
+  }
+  const foeAt = async (squares: [number, number][]) => {
+    for (const [x, y] of squares) if (await free(x, y)) { await go('Ghoul', x, y); if (await free(x, y)) return [x, y] as const }
+    throw new Error('no free square for the Ghoul')
+  }
+  const around: [number, number][] = [[7, 9], [5, 9], [6, 10], [6, 8], [7, 10], [5, 10], [7, 8], [5, 8]]
+  /** Grapple from the open bar, up to the targeting HUD. */
+  const aim = async () => {
+    await bar.getByRole('button', exact('Grapple')).tap()
+    const pick = mira.locator('.ab-panel-actions .primary')
+    if (await pick.count()) await pick.tap()
+    await mira.locator('.aim-hud').waitFor()
+    await mira.waitForTimeout(300)
+  }
+  const tapFoe = async () => { const [x, y] = await foeAt(around), at = await squareAt(mira, x, y); await mira.touchscreen.tap(at.x, at.y) }
+  /** The result shows and the sheet is folded, and stays so; a tap still opens it. */
+  const resultInView = async (shot: string) => {
+    await mira.locator('.action-result').waitFor()
+    await mira.waitForTimeout(700)
+    await shotOf(mira)(shot)
+    assert.deepEqual([await fold.count(), await open.count()], [0, 1], 'the sheet is folded under the result')
+    await open.tap()
+    await fold.waitFor()
+    await mira.waitForTimeout(400)
+    assert.equal(await fold.count(), 1, 'opened by hand it stays open')
+  }
+  await go('Galen', 6, 9)
+  await go('Ghoul', 16, 1)
+  await command(dm, { type: 'combat', sceneId, participants: [await actorId('Galen'), await actorId('Ghoul')] })
+  await turnTo(table, 'Ghoul')
+  await mira.waitForTimeout(500)
+  return { ...table, fold, open, foeAt, aim, tapFoe, resultInView }
+}
+
+test('loop r10: on a phone, a turn that comes while a target is picked does not open the sheet over the result', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await smallPhoneFight(browser, 'Aim before turn'), { mira, open, fold, aim, tapFoe, resultInView } = table
+  if (!await open.count()) { const own = await squareAt(mira, 6, 9); await mira.touchscreen.tap(own.x, own.y) }
+  await open.tap()
+  await aim()
+  await turnTo(table, 'Galen')
+  await mira.locator('.turn-banner').waitFor()
+  await mira.waitForTimeout(700)
+  await tapFoe()
+  await resultInView('r10-aiming')
+  // Called off instead, the sheet is back to pick another action.
+  await aim()
+  await mira.locator('.aim-hud').getByRole('button', exact('ยกเลิก')).tap()
+  await fold.waitFor()
+})
+
+test('loop r10: on a phone, turns passed over quickly leave nothing that opens the sheet over a later result', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await smallPhoneFight(browser, 'Quick turns'), { dm, mira, command, sceneId, fold, aim, tapFoe, resultInView } = table
+  for (let i = 0; i < 24; i++) await command(dm, { type: 'next', sceneId })
+  await turnTo(table, 'Ghoul')
+  await mira.waitForTimeout(500)
+  await turnTo(table, 'Galen')
+  await fold.waitFor()
+  await mira.waitForTimeout(700)
+  await aim()
+  await tapFoe()
+  await resultInView('r10-quick')
+})
+
+test('loop r10: on a phone, an action from a token\'s menu folds the open sheet for its result', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await smallPhoneFight(browser, 'Menu over sheet'), { mira, command, actorId, fold, foeAt, resultInView } = table
+  await command(mira, { type: 'customAction', actorId: await actorId('Galen'), action: { name: 'Javelin', cost: 'action', attack: { bonus: 3 }, target: 'enemy' } })
+  await turnTo(table, 'Galen')
+  await fold.waitFor()
+  await mira.waitForTimeout(700)
+  // Only a strip of the board is left above the open sheet: two squares from Galen.
+  const [x, y] = await foeAt([[6, 7], [7, 7], [5, 7], [8, 7], [4, 7]])
+  // It goes out at once, with the sheet open all the while.
+  await longPress(mira, x, y)
+  await mira.locator('.context-popover').getByRole('button', { name: /Javelin/ }).tap()
+  await resultInView('r10-menu')
+  // From the ring now around the Ghoul. Too far for a Grapple: that waits for a confirm. The sheet was opened by hand, and called off it is back.
+  const grapple = async () => {
+    await mira.locator('.action-wheel').getByRole('button', { name: /Grapple/ }).tap()
+    const pick = mira.locator('.ab-panel-actions .primary')
+    await pick.or(mira.locator('.aim-hud')).first().waitFor()
+    if (await pick.count()) await pick.tap()
+    await mira.locator('.aim-hud').waitFor()
+  }
+  await mira.locator('.action-result').getByRole('button').first().tap()
+  await grapple()
+  await mira.locator('.aim-hud').getByRole('button', exact('ยกเลิก')).tap()
+  await fold.waitFor()
+  await grapple()
+  await mira.locator('.aim-hud').getByRole('button', { name: 'ยืนยัน' }).tap()
+  await resultInView('r10-menu-confirm')
+})
