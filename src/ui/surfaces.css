@@ -85,8 +85,8 @@
 .bh-dialog .bh-dialog-footer, .table .dialog footer, .hud-palette .hud-palette-foot {
   border-top: 3px double var(--guild-rule); color: var(--guild-ink);
 }
-.table .dialog :is(.pdf-import, .inventory-form, .calculation-block, .loot-result, .lock-state, .image-scale-option),
-.bh-dialog .pregen-detail {
+.table .dialog :is(.pdf-import, .inventory-form, .calculation-block, .loot-result, .lock-state),
+.bh-dialog :is(.pregen-detail, .image-scale-option) {
   background: var(--guild-card); border: 1px solid var(--guild-rule); box-shadow: var(--guild-edge);
 }
 .bh-dialog .wizard-alt [role=alert], .table .dialog [role=alert] {
@@ -243,7 +243,9 @@
   color: var(--bh-text-strong); background: var(--hud-key); border: 1px solid var(--hud-edge);
   border-radius: var(--bh-radius-sm); padding: 4px 8px; cursor: pointer;
 }
-.table .dialog .image-scale-option:has(:checked) { box-shadow: inset 4px 0 var(--guild-stamp); background: var(--guild-card); }
+.bh-dialog .image-scale-option:has(:checked) { border-color: var(--guild-stamp); box-shadow: inset 4px 0 var(--guild-stamp); background: var(--bh-parchment-3); }
+.bh-dialog .image-scale-option input { color-scheme: light; accent-color: var(--guild-stamp); }
+.bh-dialog .image-scale > p { margin: 0 0 var(--bh-space-2); }
 .manage .manage-sections { background: var(--hud-well); box-shadow: var(--hud-inset); }
 .manage .manage-sections button[aria-pressed=true] {
   color: var(--hud-gold); background: var(--hud-key); box-shadow: inset 4px 0 var(--hud-gold), var(--hud-raise);
@@ -349,12 +351,12 @@
 
 /* Forms on paper: ruled boxes, no nested frames */
 .table .dialog fieldset, .bh-dialog .level-up fieldset, .table .ac-control { border: 1px solid var(--guild-rule); border-radius: var(--bh-radius-md); }
-.table .dialog .image-scale fieldset { border: 0; }
 .bh-dialog .wizard-page .wizard-methods button[aria-checked=true] { background: var(--hud-wine); color: var(--bh-crimson-ink); }
 .bh-dialog .wizard-summary div { background: var(--guild-card); border: 1px solid var(--guild-rule); box-shadow: var(--guild-edge); }
 .bh-dialog .wizard-review > h3 { color: var(--guild-stamp); }
 :is(.bh-dialog, .table .dialog) .note-paper { box-shadow: var(--guild-edge); border: 1px solid var(--guild-rule); }
-.table .dialog .image-scale-option { grid-template-columns: auto minmax(0, 1fr) auto auto; color: var(--bh-ink); }
+.bh-dialog .image-scale-option { grid-template-columns: auto auto minmax(0, 1fr) auto; color: var(--bh-ink); }
+.bh-dialog .image-scale-option > span { grid-column: 4; opacity: 1; white-space: nowrap; }
 .table .dialog .condition-options button, .bh-dialog .condition-options button { display: grid; gap: 2px; justify-items: start; text-align: start; padding: 6px; font-size: var(--bh-text-sm); }
 .condition-options button:is(:hover, [aria-pressed=true]) small { color: inherit; opacity: 1; }
 .table .ac-control small { color: var(--guild-ink); }

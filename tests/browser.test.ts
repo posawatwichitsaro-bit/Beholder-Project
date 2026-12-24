@@ -5753,3 +5753,58 @@ test('an attack is two clicks, a habitual Enter keeps the turn, and the DM settl
   await ask.getByRole('button', exact('ยืนยัน')).click()
   await ask.waitFor({ state: 'detached' })
 })
+
+test('the picture size question is readable on every screen: Cancel, the picked size and one-line sizes', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Picture size', member: 'DM' } })).json()
+  await dm.goto(base + '/room/' + room.id)
+  await openPanel(dm, 'นำเสนอ')
+  await dm.getByRole('button', exact('+ Cutscene')).click()
+  const form = dm.getByRole('dialog', { name: 'Cutscene ใหม่' })
+  await form.getByLabel('หัวข้อ').fill('ภาพ')
+  const picture = await (await import('sharp')).default({ create: { width: 1600, height: 900, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 }, background: '#888' } }).png().toBuffer()
+  await form.getByLabel('เพิ่มภาพสไลด์').setInputFiles([{ name: '1.png', mimeType: 'image/png', buffer: picture }])
+  await form.getByRole('button', exact('สร้าง Cutscene')).click()
+  const dialog = dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })
+  await dialog.getByText(/≈/).first().waitFor()
+  const cancel = dialog.getByRole('button', exact('ยกเลิก')), upload = dialog.getByRole('button', exact('อัปโหลด'))
+  // Contrast of the text with the nearest painted colour behind it (gradients: their first colour).
+  const contrast = (element: Element) => {
+    const parse = (text: string) => (text.match(/rgba?\([^)]+\)/)?.[0].match(/[\d.]+/g) ?? []).map(Number)
+    let behind: number[] = []
+    for (let at: Element | null = element; at && !behind.length; at = at.parentElement) {
+      const style = getComputedStyle(at)
+      for (const found of [parse(style.backgroundImage), parse(style.backgroundColor)]) if (!behind.length && found.length && (found[3] ?? 1) > .6) behind = found
+    }
+    const light = (color: number[]) => { const [r, g, b] = color.map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b }
+    const pair = [light(parse(getComputedStyle(element).color)), light(behind)].sort((a, b) => b - a)
+    return (pair[0] + .05) / (pair[1] + .05)
+  }
+  for (const [width, height] of [[1280, 800], [844, 390], [390, 844]]) {
+    await dm.setViewportSize({ width, height })
+    const at = ' at ' + width
+    await dm.mouse.move(1, 1)
+    await dialog.getByRole('radio').first().check()
+    await dm.waitForTimeout(300)
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/size-' + width + '.png' })
+    assert.ok(await cancel.evaluate(contrast) >= 4.5, 'Cancel reads' + at)
+    assert.ok(await upload.evaluate(contrast) >= 4.5, 'Upload reads' + at)
+    await cancel.scrollIntoViewIfNeeded()
+    await cancel.hover()
+    await dm.waitForTimeout(200)
+    assert.ok(await cancel.evaluate(contrast) >= 4.5, 'and under the pointer' + at)
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/size-hover-' + width + '.png' })
+    const rows = await dialog.locator('.image-scale-option').evaluateAll(list => list.map(row => {
+      const size = row.querySelector('span')!, style = getComputedStyle(row)
+      const range = document.createRange(); range.selectNodeContents(size)
+      return { lines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size, mark: style.boxShadow + style.backgroundColor, checked: row.querySelector('input')!.checked, radio: row.querySelector('input')!.getBoundingClientRect().width }
+    }))
+    assert.deepEqual(rows.map(row => row.lines), [1, 1, 1, 1], 'sizes on one line' + at)
+    assert.ok(rows[0].checked && rows[0].radio >= 10 && rows.slice(1).every(row => !row.checked && row.mark !== rows[0].mark), 'the picked size stands out' + at)
+  }
+  await cancel.click()
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await form.isVisible(), true)
+})

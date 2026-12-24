@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { imageScales, sizeText } from '../../shared/storage.ts'
+import { Button } from './Button.tsx'
 import { Dialog } from './Dialog.tsx'
 
 /**
@@ -54,7 +55,7 @@ export function ImageScaleHost() {
   const finish = (value: number | undefined) => { ask.done(value); setAsk(undefined) }
   const original = ask.files.reduce((sum, file) => sum + file.size, 0)
   return <Dialog title="เลือกความละเอียดภาพ" onClose={() => finish(undefined)} footer={<>
-    <button type="button" onClick={() => finish(undefined)}>ยกเลิก</button><button form="image-scale" className="primary">อัปโหลด</button>
+    <Button onClick={() => finish(undefined)}>ยกเลิก</Button><Button type="submit" form="image-scale" variant="primary">อัปโหลด</Button>
   </>}>
     <form id="image-scale" className="image-scale" onSubmit={event => { event.preventDefault(); finish(scale) }}>
       <p className="muted">{ask.files.length > 1 ? ask.files.length + ' ภาพ · ' : ''}ไฟล์เดิม {sizeText(original)} · เก็บเป็น WebP และนับในพื้นที่ของคุณ</p>

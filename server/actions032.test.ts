@@ -394,6 +394,53 @@ test('the autoDamage rule covers damage after a save too', () => {
   assert.ok(goblin(room, 'g1').hp < 200 && goblin(room, 'g2').hp < 200)
 })
 
+test('a player cannot undo the auto damage of their own failed save; the DM can undo and redo one they rolled', () => {
+  const setup = () => {
+    const t = table()
+    const monk = goblin(t.room, 'monk')
+    Object.assign(monk, { hp: 90, maxHp: 90, resources: [{ id: 'focus', name: 'Focus Points', max: 5, used: 1, resets: 'short' }],
+      effects: [{ id: 'bard', condition: 'Inspired' }, { id: 'focus', condition: 'Concentration', concentration: true }] })
+    goblin(t.room, 'wiz').spellDC = 60
+    t.run(dm, { type: 'settings', settings: { autoDamage: true } })
+    t.use('wiz', { actionId: 'spell:' + spell('fireball'), area: { kind: 'circle', from: { x: 1.5, y: 2 }, to: { x: 1.5, y: 3 } } })
+    // The same ask, for the monk.
+    const ask = t.room.rolls.find(roll => roll.cast && !roll.cast.resolved)!
+    ask.targetId = ask.cast!.targetId = 'monk'
+    t.room.undoSteps = undefined
+    return { ...t, monk, ask, now: () => goblin(t.room, 'monk') }
+  }
+  const { room, run, ask, now } = setup()
+  run(mira, { type: 'spellSave', rollId: ask.id })
+  const hurt = structuredClone(now())
+  assert.ok(hurt.hp < 90 && hurt.effects!.some(effect => effect.pending), 'damage, and the Concentration save it asks for')
+  assert.throws(() => run(mira, { type: 'undo' }), /ไม่มีอะไรให้ย้อน/)
+  assert.deepEqual(now(), hurt)
+  assert.ok(rollOf(room, ask.id).cast!.resolved)
+  assert.equal(pendingOf(room).length, 0)
+
+  const other = setup()
+  other.run(dm, { type: 'spellSave', rollId: other.ask.id })
+  const low = other.now().hp
+  assert.ok(low < 90)
+  other.run(dm, { type: 'undo' })
+  assert.equal(other.now().hp, 90)
+  assert.ok(!rollOf(other.room, other.ask.id).cast!.resolved)
+  other.run(dm, { type: 'redo' })
+  assert.equal(other.now().hp, low)
+  assert.ok(rollOf(other.room, other.ask.id).cast!.resolved)
+
+  // What the player spent on that save still goes back, and only that; earlier steps are not a way round it.
+  const spent = setup()
+  spent.run(mira, { type: 'spellSave', rollId: spent.ask.id, inspiration: true })
+  const after = structuredClone(spent.now())
+  assert.ok(after.hp < 90 && !after.effects!.some(effect => effect.condition === 'Inspired'))
+  spent.run(mira, { type: 'undo' })
+  assert.ok(spent.now().effects!.some(effect => effect.condition === 'Inspired'))
+  assert.deepEqual([spent.now().hp, spent.now().effects!.some(effect => effect.pending)], [after.hp, true])
+  spent.run(mira, { type: 'redo' })
+  assert.deepEqual(spent.now(), after)
+})
+
 test('one-creature spells take one target; an upcast Hold Person takes more; the rest keep several', () => {
   const count = (slug: string, level: number) => spellTargetCount(serverSpell(spell(slug))!, level)
   assert.equal(count('fire-bolt', 0), 1)
