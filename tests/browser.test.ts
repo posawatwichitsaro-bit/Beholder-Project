@@ -6228,3 +6228,80 @@ test('loop r4: an attack by key and damage from the sheet are not made twice aft
     await calm()
   }
 })
+
+test('loop r5: a spell cast from the sheet again after a lost answer is cast once, for one slot; the extra cast and a higher slot are casts of their own', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { dm, mira, state, url, path, command, galen } = await duelTable(browser, 'Lost cast', false)
+  const spell = (slug: string) => 'srd-5.2.1:spell:' + slug
+  await command(dm, { type: 'sheet', actorId: galen.id, kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Cleric 5', hp: 1, maxHp: 400, ac: 17, spellAttack: 15, spellDC: 15,
+    slots: 'L1 9/9, L2 3/3', spellbook: [{ id: spell('guiding-bolt'), prepared: true }, { id: spell('cure-wounds'), prepared: true }] } })
+  const casts = async () => { const now = await state(); return [now.actors.find(actor => actor.id === galen.id)!.slots, now.rolls.filter(roll => roll.outcome).length] }
+  const reached = async (slots: string, attacks: number) => {
+    for (let i = 0; i < 60 && (await casts())[0] !== slots; i++) await mira.waitForTimeout(100)
+    await mira.waitForTimeout(400)
+    assert.deepEqual(await casts(), [slots, attacks])
+  }
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.locator('.actor-item').getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('tab', exact('Spells')).click()
+  const toast = mira.locator('.toast'), warned = () => mira.locator('.toast[role=alert]').waitFor()
+  const calm = () => mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const panel = (name: string) => sheet.getByRole('group', exact('ร่าย ' + name))
+  const open = async (name: string, target: string) => {
+    if (!await panel(name).count()) await sheet.getByRole('button', exact('ร่าย ' + name)).click()
+    for (const box of await panel(name).getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck()
+    await panel(name).getByRole('checkbox', { name: target }).check()
+  }
+  const cast = (name: string) => panel(name).getByRole('button', { name: 'ร่าย ' + name + ' · ช่องระดับ' }).click()
+
+  // 1. Pressed again before the page has found out: told, not cast again. Then the extra one goes out.
+  await open('Guiding Bolt', 'Ghoul')
+  let mend = await cutAnswers(mira, path)
+  await cast('Guiding Bolt')
+  await warned()
+  await reached('L1 8/9, L2 3/3', 1)
+  await mira.unroute(path + '/commands')
+  await cast('Guiding Bolt')
+  await toast.getByText('ครั้งนี้ยังไม่ได้ส่ง').waitFor()
+  await reached('L1 8/9, L2 3/3', 1)
+  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/cast-again.png' })
+  await mend()
+  await calm()
+  await open('Guiding Bolt', 'Ghoul')
+  await cast('Guiding Bolt')
+  await reached('L1 7/9, L2 3/3', 2)
+  await calm()
+
+  // 2. Lost, then a higher slot for the same target: that is another cast.
+  await open('Guiding Bolt', 'Ghoul')
+  mend = await cutAnswers(mira, path)
+  await cast('Guiding Bolt')
+  await warned()
+  await reached('L1 6/9, L2 3/3', 3)
+  await mira.unroute(path + '/commands')
+  await panel('Guiding Bolt').getByLabel('ช่องเวทสำหรับ Guiding Bolt').selectOption('2')
+  await cast('Guiding Bolt')
+  await reached('L1 6/9, L2 2/3', 4)
+  await mend()
+  await calm()
+
+  // 3. On a phone the page finds out by itself: the warning goes, the notice is not under the sheet, and the next press casts at once.
+  await mira.setViewportSize({ width: 390, height: 844 })
+  await open('Cure Wounds', 'Galen')
+  mend = await cutAnswers(mira, path)
+  await cast('Cure Wounds')
+  await warned()
+  await reached('L1 5/9, L2 2/3', 4)
+  await mend()
+  await toast.getByText('ทำไปแล้ว 1 ครั้ง').waitFor({ timeout: 10000 })
+  assert.equal(await mira.locator('.toast[role=alert]').count(), 0)
+  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/cast-390.png' })
+  assert.ok(await toast.evaluate(onTop), 'the notice is not under the sheet')
+  await calm()
+  await cast('Cure Wounds')
+  await reached('L1 4/9, L2 2/3', 4)
+})

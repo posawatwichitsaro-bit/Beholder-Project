@@ -19,7 +19,7 @@ import { tiedTo } from '../shared/effects.ts'
  * slot, an Action), not the damage the roll did, even when it hit their own
  * creature (a failed save with auto damage), and not a spell on another of
  * their creatures that ended with it. A save against an effect (Concentration,
- * a repeat save) stands the same way: undo never asks for it again. The DM may undo their own
+ * a repeat save) and a Death Save stand the same way: undo never asks for them again. The DM may undo their own
  * rolls: the roll stays in the log marked undone, and the HP it took comes back.
  *
  * Redo (0.13, Ctrl+Y / Ctrl+Shift+Z) puts back what this member last undid,
@@ -137,7 +137,7 @@ export function beforeCommand(room: Room): Before {
 }
 
 /**
- * A creature hurt by a player's own roll (a failed save with auto damage), or that rolled its own save against an effect:
+ * A creature hurt by a player's own roll (a failed save with auto damage), or that rolled its own save against an effect or its Death Save:
  * the damage, the save's answer and what follows from them stay.
  * Only what the player spent on the way goes back: slots, class resources, a Bardic Inspiration die.
  */
@@ -164,7 +164,7 @@ function withoutLostSpells(before: Actor, now: Actor, casters: string[]): Actor 
 /**
  * After a command: keep what it changed as this member's newest undo step.
  * Moving the table to another scene or starting a new round of a fight clears everyone's steps.
- * `saverId`: the creature whose save against an effect this command rolled.
+ * `saverId`: the creature whose save against an effect, or Death Save, this command rolled.
  */
 export function afterCommand(room: Room, member: Member, type: string, before: Before, alsoOwn: string[] = [], rollId?: string, acted = false, saverId?: string) {
   const roundUp = room.scenes.some(scene => scene.combat && (before.rounds.get(scene.id) ?? scene.combat.round) < scene.combat.round)

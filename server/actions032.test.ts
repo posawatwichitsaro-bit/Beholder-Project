@@ -505,6 +505,53 @@ test('loop r3: a player\'s undo does not bring back a spell on another creature 
   assert.deepEqual([goblin(ruled.room, 'wiz').hp, ruled.effects('monk')], [0, ['own']])
 })
 
+test('loop r5: a player\'s undo does not take back their own Death Save; the DM\'s does, and can redo it', () => {
+  const dying = (start: Partial<Actor> = {}) => {
+    const t = table()
+    const combat = t.fight('wiz')
+    Object.assign(t.wizard(), { hp: 0, life: 'dying', successes: 1, failures: 1, ...start })
+    t.room.undoSteps = undefined
+    const roll = (who: Member) => t.run(who, { type: 'sheetRoll', rollType: 'death', actorId: 'wiz' })
+    const now = () => { const { hp, life, successes, failures } = t.wizard(); return { hp, life, successes, failures } }
+    return { ...t, combat, roll, now }
+  }
+  // Whatever the die says (the last one always decides: stable, dead or back at 1 HP), it stands.
+  for (const start of [{}, { successes: 2, failures: 2 }]) for (let i = 0; i < 30; i++) {
+    const own = dying(start), before = own.now()
+    own.roll(mira)
+    const after = own.now()
+    assert.notDeepEqual(after, before)
+    assert.throws(() => own.run(mira, { type: 'undo' }), /ไม่มีอะไรให้ย้อน/)
+    assert.deepEqual(own.now(), after)
+    assert.throws(() => own.roll(mira))
+    assert.equal(own.room.rolls.length, 1)
+  }
+
+  // An earlier step is not a way round it, and what was undone before the roll cannot be redone over it.
+  const earlier = dying()
+  earlier.run(mira, { type: 'slots', actorId: 'wiz', slots: 'L1 1/4' })
+  earlier.run(mira, { type: 'slots', actorId: 'wiz', slots: 'L1 0/4' })
+  earlier.run(mira, { type: 'undo' })
+  earlier.roll(mira)
+  const stands = earlier.now()
+  assert.throws(() => earlier.run(mira, { type: 'redo' }))
+  earlier.run(mira, { type: 'undo' })
+  assert.deepEqual([earlier.now(), earlier.wizard().slots], [stands, 'L1 1/4'])
+
+  // The DM takes back a Death Save the DM rolled, turn mark and all, redoes it, and after an undo may roll it again.
+  const ruled = dying(), before = ruled.now()
+  ruled.roll(dm)
+  const after = ruled.now()
+  ruled.run(dm, { type: 'undo' })
+  assert.deepEqual([ruled.now(), ruled.room.rolls[0].undone, ruled.room.scenes[0].combat!.deathSaveAt], [before, true, undefined])
+  ruled.run(dm, { type: 'redo' })
+  assert.deepEqual([ruled.now(), ruled.room.rolls[0].undone], [after, undefined])
+  assert.throws(() => ruled.roll(dm))
+  ruled.run(dm, { type: 'undo' })
+  ruled.roll(dm)
+  assert.equal(ruled.room.rolls.length, 2)
+})
+
 test('loop r4: a player\'s undo does not take back their own CON save; what they spent on it does, and the DM\'s undo takes it all', () => {
   const setup = (dc: number) => {
     const t = table()
