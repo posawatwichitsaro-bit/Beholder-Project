@@ -133,8 +133,11 @@
   border-radius: var(--hud-radius); box-shadow: var(--hud-raise);
 }
 @media (min-width: 761px) {
-  .table:has(.dice-bar.edge-bottom.shown) .board-status { bottom: 93px; flex-wrap: nowrap; }
   .table:has(.dice-bar.edge-bottom.shown) .roll-feed { bottom: 94px; }
+}
+/* A sideways phone keeps them under its board tools instead (shell.css). */
+@media (min-width: 761px) and (min-height: 501px) {
+  .table:has(.dice-bar.edge-bottom.shown) .board-status { bottom: 93px; flex-wrap: nowrap; }
 }
 .table .initiative-bar .initiative-entry { min-height: 0; }
 .table .initiative-entry[aria-current=step]:has(.initiative-econ) .initiative-portrait { min-height: 3em; min-width: 3em; }

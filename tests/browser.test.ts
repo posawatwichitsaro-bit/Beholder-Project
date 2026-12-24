@@ -5387,6 +5387,12 @@ test('small gaps: a phone held sideways plays a turn by taps: dice menu, history
     const at = await squareAt(mira, 7, 3)
     await mira.touchscreen.tap(at.x, at.y)
     await ring.waitFor()
+    // The token and round labels stand under the board tools, not on them, and every tool is on the screen.
+    for (const name of ['ซูมออก', 'พอดีกระดาน', 'ซูมเข้า', 'คำสั่งกระดาน'])
+      assert.ok(await mira.getByRole('button', exact(name)).evaluate(onTop), name + ' can be tapped at ' + width)
+    assert.ok(await mira.locator('.main-token-control').evaluate(onTop), 'and so can the token label')
+    await mira.getByRole('button', exact('ซูมออก')).tap()
+    await mira.getByRole('button', exact('ซูมเข้า')).tap()
     const dice = mira.locator('.dice-bar'), menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
     const history = async () => {
       await dice.getByRole('button', exact('เปิดเมนูลูกเต๋า')).tap()
