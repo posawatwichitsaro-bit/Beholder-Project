@@ -6832,3 +6832,87 @@ test('loop r8: a line that goes silent is said and replaced, and the action pres
   await command(dm, { type: 'move', sceneId, tokenId: table.scout.id, x: 9, y: 9 })
   assert.equal(sockets, 2)
 })
+
+test('loop r9: a dragged token keeps its wheel closed while another is pressed, the map is panned or pinched', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Quiet wheel'), { mira, hero, scout } = table
+  await table.open(mira)
+  const wheel = mira.locator('.action-wheel')
+  const dragHero = async (from: number, to: number) => {
+    await table.grab(mira, from, 4)
+    await table.carry(mira, to, 4)
+    await mira.mouse.up()
+    await mira.getByRole('region', exact('Action Bar ของ Hero')).waitFor()
+  }
+  const shut = async (when: string) => { await mira.waitForTimeout(400); assert.equal(await wheel.count(), 0, when) }
+  await dragHero(3, 5)
+  const other = (await table.at(scout.id)).split(',').map(Number)
+  await table.grab(mira, other[0], other[1])
+  await shut('another token pressed')
+  await mira.mouse.up()
+  await dragHero(5, 6)
+  const empty = await squareAt(mira, 12, 6)
+  for (const button of ['left', 'middle'] as const) {
+    await mira.mouse.move(empty.x, empty.y)
+    await mira.mouse.down({ button })
+    await mira.mouse.move(empty.x - 40, empty.y - 10, { steps: 4 })
+    await mira.mouse.up({ button })
+    await shut('panned with the ' + button + ' button')
+  }
+  // Two fingers on the empty board, apart and back, so the token ends where it was on the screen.
+  const touch = await mira.context().newCDPSession(mira)
+  const fingers = (type: 'touchStart' | 'touchMove' | 'touchEnd', spread?: number) => touch.send('Input.dispatchTouchEvent', { type,
+    touchPoints: spread === undefined ? [] : [{ x: empty.x - spread, y: empty.y, id: 0 }, { x: empty.x + spread, y: empty.y, id: 1 }] })
+  await fingers('touchStart', 20)
+  await fingers('touchMove', 30)
+  await fingers('touchMove', 40)
+  await shut('pinching')
+  await fingers('touchMove', 20)
+  await fingers('touchEnd')
+  await shut('pinched')
+  await shotOf(mira)('quiet-wheel')
+  assert.equal(await table.at(hero.id), '6,4')
+  const now = await squareAt(mira, 6, 4)
+  await mira.mouse.click(now.x, now.y)
+  await wheel.waitFor()
+})
+
+test('loop r9: a slow line that lives keeps its socket, and an action done on it is told though the refresh hangs', { timeout: 90000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Slow line'), { dm, mira, hero, state, command, sceneId } = table
+  let slow = false, sockets = 0
+  // From `slow` on everything the server says takes 10 s, a socket's first word too. In order, as on one line.
+  await mira.routeWebSocket(/\/socket$/, socket => {
+    sockets++
+    const server = socket.connectToServer()
+    server.onMessage(message => { if (slow) setTimeout(() => { try { socket.send(message) } catch { /* let go */ } }, 10000); else socket.send(message) })
+  })
+  await table.open(mira)
+  const net = mira.locator('.hud-identity')
+  await net.getByText('สด').waitFor()
+  await command(dm, { type: 'combat', sceneId, participants: [hero.actorId] })
+  const dodge = mira.locator('.action-bar').getByRole('button', exact('Dodge'))
+  await dodge.waitFor()
+  await mira.evaluate(() => {
+    const seen = (window as unknown as { offlineMs: number }); seen.offlineMs = 0
+    setInterval(() => { if (document.querySelector('.hud-identity')?.textContent?.includes('กำลังเชื่อมต่อ')) seen.offlineMs += 100 }, 100)
+  })
+  const path = base + '/api/rooms/' + roomIdOf(mira.url())
+  slow = true
+  await mira.route(path, async route => { await new Promise(resolve => setTimeout(resolve, 10000)); await route.continue().catch(() => {}) })
+  await command(dm, { type: 'move', sceneId, tokenId: table.scout.id, x: 9, y: 9 })
+  await mira.waitForTimeout(40000)
+  const offlineMs = await mira.evaluate(() => (window as unknown as { offlineMs: number }).offlineMs)
+  assert.ok(offlineMs < 4000, 'said offline for ' + offlineMs + ' ms')
+  assert.ok(sockets <= 2, sockets + ' sockets')
+  // Quick again, but the browser hands the refresh a connection that died: the socket's push is enough.
+  slow = false
+  await mira.unroute(path)
+  await mira.route(path, () => {})
+  await net.getByText('สด').waitFor()
+  await dodge.click()
+  await mira.locator('.action-result').getByText('ส่งแล้ว').waitFor({ timeout: 3000 })
+  assert.equal((await state()).scenes[0].combat!.uses![hero.actorId].manualActions, 1)
+})
