@@ -144,7 +144,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   /** The board was last pressed with a finger: no hover there, so the token menu offers the summary card. */
   const touching = useRef(false)
   const gesture = useRef<Gesture | null>(null)
-  /** The piece being pressed or just dragged: its wheel opens when it is let go where it was, so a drag starts light and ends on a clear board. */
+  /** The token being pressed or just dragged: its wheel opens when it is let go where it was, so a drag starts light and ends on a clear board. */
   const [grabbed, setGrabbed] = useState<string>()
   useEffect(() => { if (!selected && !selectedObject) setGrabbed(undefined) }, [selected, selectedObject])
   const pointers = useRef(new Map<number, Point>())
@@ -286,8 +286,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       view({ x: at.x - (scene.originX + (token.x + half) * scene.cell) * zoom, y: at.y - (scene.originY + (token.y + half) * scene.cell) * zoom }, zoom)
     }
     if (!focus.ifHidden) { centre({ x: size.x / 2, y: size.y / 2 }); return }
-    // Two frames on, the turn's banner and Action Bar are in place and can be measured.
-    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+    const show = () => {
       const board = canvas.current?.closest('.board')
       if (!board || pointers.current.size || busy.current) return
       const { camera, zoom } = transform.current
@@ -298,8 +297,16 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       // As near the middle as the HUD leaves room for: the sheet folds and the banner grows once an action is picked.
       const into = (middle: number, from: number, to: number) => to - from < 2 * reach ? middle : Math.min(Math.max(middle, from + reach), to - reach)
       centre({ x: into(size.x / 2, free.left, free.right), y: into(size.y / 2, free.top, free.bottom) })
+    }
+    // Two frames on, the turn's banner and Action Bar are mostly in place and can be measured. On a slow phone the sheet
+    // unfolds later than that: looked at once more, unless the viewer has moved the map since.
+    let settled: ReturnType<typeof setTimeout>
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+      show()
+      const left = transform.current
+      settled = setTimeout(() => { if (transform.current === left) show() }, 350)
     }) })
-    return () => cancelAnimationFrame(frame)
+    return () => { cancelAnimationFrame(frame); clearTimeout(settled) }
   }, [focus])
   const activeArea = areaDraft ?? preview
   const outline = activeArea && validArea(activeArea) ? areaOutline(activeArea) : undefined
@@ -691,7 +698,6 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       if (!group.includes(token.id)) { setGroup([token.id]); setObjectGroup([]) }
       mode = canMove(token) ? 'move' : 'pan'
     } else if (object) {
-      setGrabbed(object.id)
       select('')
       setGroup([])
       setObjectGroup([])
@@ -842,7 +848,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     }
     if (!spaceHeld.current) setPanning(false)
     if (action?.token && !action.aim && (!action.moved || action.mode === 'move')) select(action.token.actorId)
-    setGrabbed(action?.moved ? action.token?.id ?? action.object?.id : undefined)
+    setGrabbed(action?.moved ? action.token?.id : undefined)
     gesture.current = null
     setDraft(undefined)
     setObjectDraft(undefined)
