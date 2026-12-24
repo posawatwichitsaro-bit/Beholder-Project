@@ -183,6 +183,12 @@
   /* …while aiming, the target HUD and its confirm button go over the dice menu. */
   .table .aim-hud { z-index: 4; }
 }
+/* An open sheet or panel in the dock: the card stands beside it, not under it, so To Hit on the sheet shows its result. */
+@media (min-width: 641px) and (min-height: 501px) {
+  .table:has(> .hud-dock:not([hidden])):not(:has(.damage-queue)) .action-result {
+    right: calc(var(--hud-rail) + 3 * var(--hud-gap) + var(--hud-dock-width)); width: 240px;
+  }
+}
 /* No target: the DM rules on it; said as a line of its own, not a faint footnote. */
 .action-result-judge { padding: 3px 8px; border-radius: 8px; border: 1px dashed var(--bh-ink-muted); color: var(--bh-ink); font-size: var(--bh-text-sm); }
 

@@ -69,6 +69,9 @@
 .sheet-attacks { display: flex; flex-direction: column; gap: 6px; }
 .sheet-attack { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; padding: 6px 8px; border-radius: var(--bh-radius-md); background: var(--bh-parchment-2); border: 1px solid var(--bh-parchment-line); }
 .sheet-attack-name { display: flex; align-items: center; gap: 6px; font: 700 1.05rem var(--bh-font-display); flex-wrap: wrap; }
+.sheet-attack-name { min-width: 0; overflow-wrap: anywhere; }
+.sheet-hit { white-space: nowrap; }
+.sheet-hit small { font: 400 var(--bh-text-xs) var(--bh-font-body); }
 .sheet-attack-name small { flex-basis: 100%; font: 400 var(--bh-text-xs) var(--bh-font-body); color: var(--bh-ink-muted); }
 .sheet-spell-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .sheet-cast { display: grid; gap: 8px; padding: 10px; border-radius: var(--bh-radius-md); border: 1px dashed var(--bh-parchment-line); }

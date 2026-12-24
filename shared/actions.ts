@@ -109,9 +109,17 @@ export const customActionLimit = 40
 type Weapon = NonNullable<Sheet['attacks']>[number]
 const allSkills = Object.keys(commonSkills) as Skill[]
 
+/** SRD 5.2.1 ranges by name, for a ranged weapon whose notes give none (the character wizard writes none). */
+const srdRanges: Record<string, [number, number]> = {
+  shortbow: [80, 320], longbow: [150, 600], 'light crossbow': [80, 320], 'heavy crossbow': [100, 400], 'hand crossbow': [30, 120],
+  sling: [30, 120], dart: [20, 60], blowgun: [25, 100], musket: [40, 120], pistol: [30, 90]
+}
+
 /** Weapon range in feet: Reach / 5 ft for melee, "Range 80/320" (or the stat block's) for ranged. */
 export function weaponRange(weapon: Weapon | undefined, sheet: Pick<Sheet, 'attacks' | 'monsterReference'>): ActionDef['range'] {
   const range = /Range\s*\(?\s*(\d+)\s*\/\s*(\d+)/i.exec(weapon?.notes ?? '') ?? /range\s+(\d+)\s*\/\s*(\d+)\s*ft/i.exec(weapon?.notes ?? '')
+  const known = range ? undefined : srdRanges[weapon?.name.trim().toLowerCase() ?? '']
+  if (known) return { normal: known[0], long: known[1] }
   if (weaponTraits(weapon).ranged) return range ? { normal: Number(range[1]), long: Number(range[2]) } : {}
   const reach = /\bReach\b/.test(weapon?.notes ?? '') ? 10 : weapon ? 5 : reachOf(sheet)
   return { reach, ...(range ? { normal: Number(range[1]), long: Number(range[2]) } : {}) }
@@ -189,10 +197,11 @@ export function customDef(actor: Pick<Sheet, 'spellAttack' | 'spellDC'>, custom:
 /** Every action this creature has right now, in Action Bar order (basic, weapons, spells, features, monster, situational, custom). */
 export function actionsFor(actor: Actor, context: ActionContext = {}): ActionDef[] {
   const weapons = actor.attacks ?? []
-  const mainKind = weapons.find(attack => attack.bonus === actor.attack && attack.damage === actor.damage)?.damageKind
+  // The main attack is usually one of the weapons below: its damage type and range are that weapon's.
+  const mainWeapon = weapons.find(attack => attack.bonus === actor.attack && attack.damage === actor.damage)
   const main: ActionDef = {
     id: 'weapon:main', name: 'Attack', label: 'การโจมตีหลักของชีต', source: 'weapon', cost: ['attack'], consumes: [], target: 'enemy',
-    range: weaponRange(undefined, actor), steps: [{ kind: 'attack', bonus: actor.attack, damage: actor.damage, damageKind: mainKind }]
+    range: weaponRange(mainWeapon, actor), steps: [{ kind: 'attack', bonus: actor.attack, damage: actor.damage, damageKind: mainWeapon?.damageKind }]
   }
   const offHand: ActionDef[] = canOffHand(actor) ? weapons.flatMap((weapon, index) => weaponTraits(weapon).light ? [{
     id: 'offhand:' + index, name: weapon.name + ' (มือรอง)', label: 'Bonus Action · ไม่บวก modifier ในความเสียหาย เว้นแต่มี Two-Weapon Fighting',

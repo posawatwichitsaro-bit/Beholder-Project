@@ -102,7 +102,7 @@ export function AdventureLog({ room, send }: { room: Snapshot; send: SendCommand
               {roll.applied === false && !roll.undone && <span className="log-outcome roll-waiting"> · รอ DM ยืนยัน</span>}
               {roll.rejected && <span className="log-outcome roll-rejected"> · DM ไม่ให้เกิดผล</span>}
               {roll.undone && <span className="log-outcome log-undone-tag"> · ย้อนแล้ว</span>}
-              {outcome !== 'normal' && <span className="log-badge">{outcome === 'critical' ? 'Natural 20' : 'Natural 1'}</span>}
+              {outcome !== 'normal' && <span className="log-badge">{roll.critical ? 'Crit' : outcome === 'critical' ? 'Natural 20' : 'Natural 1'}</span>}
             </span>
             <b className="log-total">{roll.total}</b>
             <time className="log-time">{clock(item.at)}</time>

@@ -993,10 +993,12 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
       if (rollType === 'damage') {
         // 0.29: in a fight with a target picked, the roll is Pending Damage on that target.
         const fight = fightTarget(creature)
-        const result = rollDice(weapon?.damage ?? creature.damage)
-        if (!fight) return saveRoll('Damage · ' + (weapon?.name ?? creature.name), result)
+        // A critical hit called by hand (the DM ruled one, or the attack was rolled elsewhere): twice the dice, the same modifier.
+        const critical = command.critical === true ? { critical: true } : {}
+        const result = rollDice(weapon?.damage ?? creature.damage, die, command.critical === true)
+        if (!fight) return saveRoll('Damage · ' + (weapon?.name ?? creature.name), result, critical)
         return pendingDamage(fight.where, fight.victim, 'Damage · ' + (weapon?.name ?? creature.name) + ' → ' + fight.victim.name, result,
-          { sourceId: creature.id, damageKind: weapon?.damageKind })
+          { sourceId: creature.id, damageKind: weapon?.damageKind, ...critical })
       }
       if (rollType === 'death') {
         const target = active()

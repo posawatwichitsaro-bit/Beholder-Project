@@ -76,7 +76,7 @@ import { OpportunityCards } from '../combat/OpportunityCards.tsx'
 import type { Command } from '../../state/useCommand.ts'
 import { ActionHost, aimNote, barActor, hasSpells, tokenMenuActions } from '../actions/ActionHost.tsx'
 import { useSpellLookup } from '../spells/catalog.ts'
-import type { Aim } from '../actions/ActionHost.tsx'
+import type { Aim, SheetAttack } from '../actions/ActionHost.tsx'
 
 type Point = { x: number; y: number }
 type TokenPlacement = { sceneId: string; source: TokenSource; role?: TokenRole }
@@ -201,6 +201,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [barPick, setBarPick] = useState<string>()
   const [unfoldBar, setUnfoldBar] = useState<string>()
   const fireAction = useRef<(aim: Aim) => void>(undefined)
+  const sheetAttack = useRef<SheetAttack>(undefined)
   const pickTarget = useRef<(actorId: string) => void>(undefined)
   // 0.32: the token menu lists spells too (the catalog loads once someone here has a spellbook).
   const spellLookup = useSpellLookup(room.actors.some(hasSpells))
@@ -658,6 +659,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const calibratingScene = dm && calibrating?.sceneId === scene?.id ? scene : undefined
 
   const sheetBody = (shown: Actor) => <SheetView key={shown.id} actor={shown} scene={scene} room={room} preferredTarget={attackTarget} chooseTarget={setAttackTarget}
+    attack={(actionId, options, targetId) => sheetAttack.current?.(shown.id, actionId, options, targetId)}
     openBar={barActor(room, scene, shown.id) && (() => showActionBar(shown.id))}
     edit={() => setSheet({ initial: shown, actor: shown })} copy={() => saveToLibrary(shown)}
     drawArea={(shape, done) => { dispatchDock({ type: 'tuck' }); setSpellArea({ ...shape, done }) }}
@@ -961,7 +963,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       <RiderOffers room={room} send={commandHere} />
       <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} barPick={barPick} clearSelected={() => { setBoardSelected(''); setBarPick(undefined) }}
         unfold={unfoldBar} setUnfold={setUnfoldBar}
-        showToken={actorId => setCameraFocus(current => ({ actorId, sequence: (current?.sequence ?? 0) + 1, ifHidden: true }))} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} pickRef={pickTarget}
+        showToken={actorId => setCameraFocus(current => ({ actorId, sequence: (current?.sequence ?? 0) + 1, ifHidden: true }))} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} attackRef={sheetAttack} showBoard={() => { if (phone) dispatchDock({ type: 'tuck' }) }} pickRef={pickTarget}
         drawArea={(shape, done) => setSpellArea({ ...shape, done })} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />

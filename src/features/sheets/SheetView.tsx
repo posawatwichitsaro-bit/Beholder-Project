@@ -16,7 +16,7 @@ import { LevelUpDialog } from './LevelUpDialog.tsx'
 import { carryingLoad } from '../../../shared/encumbrance.ts'
 import { attackOdds, rollOdds, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
-import { rollMenuProps } from '../../ui/index.ts'
+import { damageMenuProps, rollMenuProps } from '../../ui/index.ts'
 import { readyToLevel, srdLink, srdFeats, xpForLevel, characterLevel } from '../../../shared/progression.ts'
 import { GiveXp } from '../combat/XpAward.tsx'
 import { BeyondPanel } from './BeyondPanel.tsx'
@@ -26,7 +26,7 @@ import { Spellbook } from '../spells/Spellbook.tsx'
 import { inspirationDie } from '../../../shared/classFeatures.ts'
 import { ClassFeatures } from './ClassFeatures.tsx'
 import { CustomActionForm } from '../actions/CustomActionForm.tsx'
-import type { CustomAction } from '../../../shared/actions.ts'
+import type { CustomAction, UseActionOptions } from '../../../shared/actions.ts'
 import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
 import type { DrawArea } from '../spells/Spellbook.tsx'
@@ -42,13 +42,15 @@ const signed = (value: number) => (value >= 0 ? '+' : '') + value
  * a weapon to attack with it. The roll options (advantage, proficiency, target,
  * cover) sit above and apply to the next roll. Editing opens SheetEditor.
  */
-export function SheetView({ actor, scene, room, send, edit, copy, openBar, preferredTarget, chooseTarget, drawArea, openTab, startTab, onTab }: {
+export function SheetView({ actor, scene, room, send, edit, copy, openBar, preferredTarget, chooseTarget, attack, drawArea, openTab, startTab, onTab }: {
   actor: Actor; scene?: Scene; room: Snapshot; send: Send; edit: () => void; copy: () => void
   /** Show this creature in the Action Bar; not given when it has no token on the scene. */
   openBar?: () => void
   /** The creature picked on the board; it becomes this sheet's target when it is in the scene. */
   preferredTarget?: string
   chooseTarget?: (id: string) => void
+  /** To Hit: the Action Bar's own attack (`weapon:…`) on this target; with none it is picked on the board. */
+  attack?: (actionId: string, options: UseActionOptions, targetId?: string) => void
   /** Place a spell's template on the board (area spells). */
   drawArea?: DrawArea
   /** 0.31: open a tab from outside (the Action Bar's Magic opens Spells); `at` makes a repeat count. */
@@ -82,6 +84,8 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
   useEffect(() => { if (preferredTarget) setTarget(preferredTarget) }, [preferredTarget])
   // Default: what you picked (here or on the board), else the nearest foe, else anyone.
   const targetId = targets.some(item => item.id === target) ? target : targets.find(item => item.foe)?.id ?? targets[0]?.id
+  // Attacks go only at someone picked or the nearest foe still up, never at a friend by default; 'none' is a choice too.
+  const hitId = target === 'none' ? undefined : targets.some(item => item.id === target) ? target : targets.find(item => item.foe && !item.down)?.id
 
   const slotLevels = parseSlots(actor.slots) ?? []
   // A leveled cast spends a slot: default to the lowest level still available; pick Cantrip for free casts.
@@ -94,12 +98,13 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
   // The last slot of a level went with a cast that got no answer: the form stays on it, so pressed again it is that cast (loop r7).
   const held = chosen === undefined ? unsureSlot(actor.id, handSpell(spellName)) : undefined
   const castLevel = chosen ?? held?.level ?? lowest, castPact = held ? held.pact : usePact
-  type RollExtra = { ability?: Ability; skill?: Skill; weaponIndex?: number; slotLevel?: number; offHand?: boolean }
+  type RollExtra = { critical?: boolean; ability?: Ability; skill?: Skill; weaponIndex?: number; slotLevel?: number; offHand?: boolean }
   /** A sheet roll. `chosen` comes from the right-click menu; otherwise the Mode toggle, else the conditions decide. */
   function roll(rollType: string, extra: RollExtra = {}, chosen?: RollMode, inspiration = false) {
     void send({
       ...(inspiration ? { inspiration: true } : {}),
-      type: 'sheetRoll', rollType, actorId: actor.id, sceneId: scene?.id, targetId,
+      type: 'sheetRoll', rollType, actorId: actor.id, sceneId: scene?.id, targetId: rollType === 'damage' ? hitId : targetId,
+      ...(extra.critical ? { critical: true } : {}),
       ability: extra.ability ?? 'STR', skill: extra.skill, weaponIndex: extra.weaponIndex, slotLevel: extra.slotLevel || undefined,
       ...(chosen ? { rollMode: chosen } : { advantage: mode === 'advantage', disadvantage: mode === 'disadvantage' }),
       ...(usePact && extra.slotLevel ? { pact: true } : {}),
@@ -107,11 +112,11 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
     })
   }
   /** What the conditions suggest for this roll, shown in the right-click menu. */
-  function oddsFor(rollType: string, ability?: Ability) {
+  function oddsFor(rollType: string, ability?: Ability, against = targetId) {
     if (rollType === 'attack' || rollType === 'spellAttack') {
-      const target = room.publicActors.find(item => item.id === targetId)
+      const target = room.publicActors.find(item => item.id === against)
       const mine = scene?.tokens.find(token => token.actorId === actor.id)
-      const theirs = scene?.tokens.find(token => token.actorId === targetId)
+      const theirs = scene?.tokens.find(token => token.actorId === against)
       const reach = Boolean(mine && theirs && target && withinReach(mine, sizes[actor.size], theirs, sizes[target.size]))
       return attackOdds(actor, target, reach)
     }
@@ -119,6 +124,11 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
   }
   const menu = (rollType: string, extra: RollExtra = {}) =>
     rollMenuProps((chosen, inspiration) => roll(rollType, extra, chosen, inspiration), { odds: () => oddsFor(rollType, extra.ability), title: actor.name, inspiration: () => inspirationDie(actor) })
+  /** To Hit goes out as the Action Bar's attack, so its cost, warnings, result card and lost-answer checks are the same. */
+  function toHit(actionId: string, chosen?: RollMode, inspiration = false) {
+    const rollMode = chosen ?? (mode === 'normal' ? undefined : mode)
+    attack?.(actionId, { ...(rollMode ? { rollMode } : {}), ...(cover ? { cover: cover as 2 | 5 } : {}), ...(inspiration ? { inspiration: true } : {}) }, hitId)
+  }
   const saveBonus = (key: Ability) => {
     const saved = actor.savingThrows?.[key]
     return saved ? bonusForCheck(actor, saved) : abilityModifier(actor.abilities[key])
@@ -130,7 +140,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
     return trained ? bonusForCheck(actor, trained) : abilityModifier(actor.abilities[commonSkills[key]])
   }
   const attacks = actor.attacks ?? []
-  const targetIsFriend = targets.some(item => item.id === targetId && !item.foe)
+  const targetIsFriend = targets.some(item => item.id === hitId && !item.foe)
   const marking = Boolean(actor.effects?.some(effect => effect.condition === 'Concentration' && isHuntersMark(effect.sourceLabel ?? '')))
     && !room.publicActors.some(item => markedBy(actor.id, item) && item.hp > 0)
 
@@ -141,8 +151,10 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
     </div>
     <label className="sheet-toggle"><input type="checkbox" checked={proficient} onChange={event => setProficient(event.target.checked)} />Proficient</label>
   </div>
-  const targeting = <div className="sheet-targeting">
-    <label>เป้าหมาย<select aria-label="เป้าหมายการโจมตี" value={targetId ?? ''} onChange={event => { setTarget(event.target.value); chooseTarget?.(event.target.value) }}>
+  /** The Actions tab shows whom its attacks go at, or no one; Spells fall back to anyone in the scene. */
+  const targeting = (attacking: boolean) => <div className="sheet-targeting">
+    <label>เป้าหมาย<select aria-label="เป้าหมายการโจมตี" value={attacking && targets.length ? hitId ?? 'none' : targetId ?? ''} onChange={event => { setTarget(event.target.value); chooseTarget?.(event.target.value === 'none' ? '' : event.target.value) }}>
+      {attacking && targets.length > 0 && <option value="none">ไม่เลือกเป้า</option>}
       {targets.length === 0 && <option value="">ไม่มีเป้าหมายในฉาก</option>}
       {targets.some(item => item.foe) && <optgroup label="ศัตรู">{targets.filter(item => item.foe).map(item =>
         <option key={item.id} value={item.id}>{item.name}{item.feet !== undefined ? ' · ' + item.feet + ' ft.' : ''}{item.down ? ' · หมดสติ' : ''}</option>)}</optgroup>}
@@ -153,6 +165,18 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
       <option value={0}>ไม่มี Cover</option><option value={2}>Half Cover (+2)</option><option value={5}>¾ Cover (+5)</option>
     </select></label>
   </div>
+
+  const attackButtons = (name: string, bonus: number, formula: string, weaponIndex?: number) => {
+    const actionId = 'weapon:' + (weaponIndex ?? 'main')
+    const damage = (critical: boolean) => roll('damage', { weaponIndex, critical })
+    return <>
+      {attack && <button type="button" className="sheet-hit" aria-label={'To Hit ' + name} title="ทอยโจมตี · คลิกขวาหรือกดค้าง: Advantage / Disadvantage"
+        {...rollMenuProps((chosen, inspiration) => toHit(actionId, chosen, inspiration), { odds: () => hitId ? oddsFor('attack', undefined, hitId) : undefined, title: name, inspiration: () => inspirationDie(actor) })}
+        onClick={() => toHit(actionId)}><small>To Hit</small> {signed(bonus)}</button>}
+      <button type="button" aria-label={'Damage ' + name} title="ทอยความเสียหาย · คลิกขวาหรือกดค้าง: Normal / Crit"
+        {...damageMenuProps(damage, name)} onClick={() => damage(false)}>{formula}</button>
+    </>
+  }
 
   return <article className="sheet-view bh-on-parchment" aria-label={'ชีต ' + actor.name}>
     <header className="sheet-head">
@@ -239,18 +263,18 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
       </>}
 
       {tab === 'actions' && <>
-        {targeting}
+        {targeting(true)}
         <div className="sheet-attacks">
           <div className="sheet-attack">
             <span className="sheet-attack-name"><Swords size={14} aria-hidden="true" /> การโจมตีหลัก</span>
-            <button type="button" onClick={() => roll('damage')} aria-label="Damage การโจมตีหลัก">{actor.damage}</button>
+            {attackButtons('การโจมตีหลัก', actor.attack, actor.damage)}
           </div>
           {attacks.map((attack, index) => <div className="sheet-attack" key={index}>
             <span className="sheet-attack-name"><Swords size={14} aria-hidden="true" /> {attack.name}{attack.notes && <small>{attack.notes}</small>}</span>
-            <button type="button" onClick={() => roll('damage', { weaponIndex: index })} aria-label={'Damage ' + attack.name}>{attack.damage}</button>
+            {attackButtons(attack.name, attack.bonus, attack.damage, index)}
           </div>)}
         </div>
-        {/* 0.31: attacks, Grapple, Shove, Dodge, Help… are on the Action Bar; the sheet keeps damage rolls and moving Hunter's Mark. */}
+        {/* 0.31: Grapple, Shove, Dodge, Help… are on the Action Bar; the sheet has its attacks (To Hit runs the bar's action) and moving Hunter's Mark. */}
         {openBar ? <button type="button" className="sheet-wide" onClick={openBar}>เปิดแถบ Action ของ {actor.name}</button>
           : <p className="sheet-note">วาง Token ในฉากเพื่อใช้แถบ Action</p>}
         {(dm || controlsActor(actor, room.me.id)) && <div className="sheet-attacks" role="group" aria-label="Action ที่กำหนดเอง">
@@ -261,7 +285,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
           <button type="button" className="sheet-wide" onClick={() => setCustomizing('new')}><Plus size={14} aria-hidden="true" /> สร้าง Action</button>
         </div>}
         {marking && <div className="sheet-combat-moves" role="group" aria-label="การกระทำในการต่อสู้">
-          <button type="button" disabled={!targetId || targetIsFriend} onClick={() => void send({ type: 'moveMark', actorId: actor.id, targetId })}>ย้าย Hunter’s Mark</button>
+          <button type="button" disabled={!hitId || targetIsFriend} onClick={() => void send({ type: 'moveMark', actorId: actor.id, targetId: hitId })}>ย้าย Hunter’s Mark</button>
         </div>}
         <ClassFeatures actor={actor} send={send} friends={targets.filter(item => !item.foe)} />
         <button type="button" className="sheet-wide" {...menu('initiative')} onClick={() => roll('initiative')}>ทอย Initiative {signed(actor.initiative)}</button>
@@ -272,7 +296,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
           <div className="sheet-stat"><Sparkles size={14} aria-hidden="true" /><b>{signed(actor.spellAttack)}</b><span>Spell attack</span></div>
           <div className="sheet-stat"><b>{actor.spellDC}</b><span>Spell DC</span></div>
         </div>
-        {targeting}
+        {targeting(false)}
         <Spellbook actor={actor} room={room} scene={scene} send={send} targets={targets} targetId={targetId} drawArea={drawArea} />
         <details className="sheet-manual-cast">
           <summary>เวทนอกคลัง (กรอกเอง)</summary>
