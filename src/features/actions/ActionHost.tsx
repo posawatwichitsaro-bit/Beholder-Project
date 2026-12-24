@@ -86,7 +86,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   useEffect(() => {
     if (seenTurn.current === turnKey) return
     seenTurn.current = turnKey
-    if (!mineUp || !barActor(room, scene, mineUp.id)) return
+    // The turn went on before the bar could open for it: that request is over. Left there, it would open the bar at some later moment.
+    if (!mineUp || !barActor(room, scene, mineUp.id)) { setUnfold(undefined); return }
     const sideways = isSideways()
     if ([barPick, selectedId].some(id => (phone || sideways || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
     if (phone && !sideways) setUnfold(mineUp.id)
@@ -139,6 +140,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const untargeted = !targetIds.length && needsTarget(def)
     const waiting: Result = { actorId, actionId: def.id, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted }
     setResult(waiting)
+    // A bar still asked to open (the turn came while aiming) would come back open, over this result on a phone.
+    setUnfold(undefined)
     // Pressed again: this press takes the place of the one that was lost.
     setLost(list => list.filter(item => item.actorId !== actorId || sameAction(item.actionId) !== sameAction(def.id)))
     const show = (receipt: Record<string, unknown>) => setResult({ ...waiting, answered: true, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
