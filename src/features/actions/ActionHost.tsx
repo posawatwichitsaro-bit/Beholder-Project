@@ -17,10 +17,10 @@ import { checkMs, pressNews, sendCommand, unsureSlot } from '../../state/useComm
 import type { PressNews } from '../../state/useCommand.ts'
 import { sameAction } from '../../state/resend.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
-import { ActionBar, costMarks } from './ActionBar.tsx'
+import { ActionBar, costMarks, foldsSheet } from './ActionBar.tsx'
 import { CustomActionForm } from './CustomActionForm.tsx'
 import type { BarAction } from './types.ts'
-import { isSideways } from './prefs.ts'
+import { isSideways, writePref } from './prefs.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
@@ -86,7 +86,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   useEffect(() => {
     if (seenTurn.current === turnKey) return
     seenTurn.current = turnKey
-    if (!mineUp || !barActor(room, scene, mineUp.id)) return
+    // The turn went on before the bar could open for it: that request is over. Left there, it would open the bar at some later moment.
+    if (!mineUp || !barActor(room, scene, mineUp.id)) { setUnfold(undefined); return }
     const sideways = isSideways()
     if ([barPick, selectedId].some(id => (phone || sideways || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
     if (phone && !sideways) setUnfold(mineUp.id)
@@ -104,6 +105,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   const spells = useSpellLookup(hasSpells(actor))
   const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
+  /** Counts the times a sent action folded the sheet: the bar is drawn anew, folded. */
+  const [folds, setFolds] = useState(0)
   const [lost, setLost] = useState<Lost[]>([])
   // Loop r7: what happens on the sheet, with a key or by a drop. The same action used there takes the place of one this card
   // still offers to send, whatever its target (as on the bar). One nobody answered stays until it is known to be done or never.
@@ -139,6 +142,10 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const untargeted = !targetIds.length && needsTarget(def)
     const waiting: Result = { actorId, actionId: def.id, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted }
     setResult(waiting)
+    // A bar still asked to open (the turn came while aiming) would come back open, over this result on a phone.
+    setUnfold(undefined)
+    // Sent from a token's menu, the sheet may still be open: it folds as it does for its own buttons.
+    if (phone && foldsSheet(def)) { writePref('collapsed', true); setFolds(count => count + 1) }
     // Pressed again: this press takes the place of the one that was lost.
     setLost(list => list.filter(item => item.actorId !== actorId || sameAction(item.actionId) !== sameAction(def.id)))
     const show = (receipt: Record<string, unknown>) => setResult({ ...waiting, answered: true, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
@@ -247,7 +254,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   }, [])
 
   return <>
-    {actor && model && !aim && <ActionBar key={actor.id} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose} spells={spells}
+    {actor && model && !aim && <ActionBar key={actor.id + ':' + folds} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose} spells={spells}
       unfold={unfold === actor.id} unfolded={() => setUnfold(undefined)}
       endConcentration={() => endConcentration ? send(actor.id, endConcentration, {}, [actor.id])
         : model.header.concentration && void sendCommand({ type: 'removeEffect', actorId: actor.id, effectId: model.header.concentration.effectId })}
