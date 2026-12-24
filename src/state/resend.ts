@@ -1,5 +1,6 @@
 import { areaContains, areaOutline } from '../../shared/area.ts'
 import type { Area } from '../../shared/area.ts'
+import { parseSlots } from '../../shared/conditions.ts'
 import { sizes } from '../../shared/model.ts'
 import type { Snapshot } from '../../shared/model.ts'
 
@@ -61,6 +62,11 @@ export type Slot = { level: number; pact: boolean }
 export function castOf(actorId: unknown, spellId: unknown, room: Snapshot) {
   const fight = room.scenes.find(item => item.combat?.order.some(entry => entry.actorId === actorId))?.combat
   return JSON.stringify([room.id, fight?.id, fight?.round, fight?.turn, actorId, spellId])
+}
+/** How many of a creature's slots of this kind are left, as this screen knows it. */
+export function slotsLeft(actorId: unknown, { level, pact }: Slot, room: Snapshot) {
+  const actor = room.actors.find(item => item.id === actorId)
+  return parseSlots((pact ? actor?.pactSlots : actor?.slots) ?? '')?.find(item => item.level === level)?.left ?? 0
 }
 /** The slot a press spends on a spell, from the sheet or the Action Bar; nothing for a cantrip, a ritual or anything else. */
 export function slotOf(command: Record<string, unknown>, room: Snapshot): { cast: string; slot: Slot } | undefined {

@@ -480,45 +480,116 @@ test('loop r6: an area and its creatures ticked by hand are the same cast; other
   await settle()
 })
 
-test('loop r6: the slot of a cast with no answer is remembered until its fate is known, for that spell, caster and turn', async t => {
+/** The room with these slots on the hero's sheet: L1, L3 and one Pact slot of level 3. */
+const holding = (revision: number, one: number, three = 9, pact = 1, fight?: Fight) => {
+  const now = room(revision, fight)
+  Object.assign(now.actors[0], { slots: 'L1 ' + one + '/9, L3 ' + three + '/9', pactSlots: 'L3 ' + pact + '/1' })
+  return now
+}
+const slot = () => unsureSlot('hero', 'srd:bless'), alone = { ...cast, targetIds: ['far'] }
+
+test('loop r6: the slot of a cast that landed with its answer lost is kept until its fate is known, for that spell, caster and turn', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const slot = () => unsureSlot('hero', 'srd:bless'), alone = { ...cast, targetIds: ['far'] }
   const bar = { type: 'useAction', sceneId: 's', actorId: 'hero', actionId: 'spell:srd:bless', targetIds: ['goblin'], options: { slotLevel: 3, pact: true } }
-  for (const [lost, kept] of [[alone, { level: 1, pact: false }], [bar, { level: 3, pact: true }]] as const) {
-    serve(room(5), 'ok')
+  const high = { ...alone, slotLevel: 3 }
+  for (const [why, lost, spent, kept] of [
+    ['the last of its level', alone, holding(6, 0), { level: 1, pact: false }],
+    ['a higher one, with level 1 still there', high, holding(6, 1, 8), { level: 3, pact: false }],
+    ['the last Pact slot, from the Action Bar', bar, holding(6, 1, 9, 0), { level: 3, pact: true }]
+  ] as const) {
+    useRoomStore.getState().enterRoom(holding(5, 1))
+    serve(spent, 'ok')
     const going = press(lost)
-    assert.deepEqual(slot(), kept, 'on its way')
+    useRoomStore.getState().accept(spent)
+    assert.deepEqual(slot(), kept, why + ', on its way')
     await going
-    assert.equal(slot(), undefined, 'answered')
-    serve(room(5), 'rules')
-    await press(lost)
-    assert.equal(slot(), undefined, 'turned away: nothing was spent')
-    serve(room(5), 'gateway')
+    assert.equal(slot(), undefined, why + ', answered')
+    useRoomStore.getState().enterRoom(holding(5, 1))
+    serve(spent, 'gateway')
     answerDrops(() => [])
     await press(lost)
-    assert.deepEqual(slot(), kept, 'lost')
+    assert.deepEqual(slot(), kept, why)
+    // Lost once more: still the slot of the first.
+    await press(lost)
+    assert.deepEqual(slot(), kept, why + ', twice')
     assert.equal(unsureSlot('hero', 'srd:bane'), undefined)
     assert.equal(unsureSlot('goblin', 'srd:bless'), undefined)
-    useRoomStore.getState().enterRoom(room(6, { turn: 1 }))
+    useRoomStore.getState().enterRoom(holding(7, 0, 8, 0, { turn: 1 }))
     assert.equal(slot(), undefined, 'another turn')
-    useRoomStore.getState().enterRoom(room(5))
-    serve(room(5), 'ok')
+    useRoomStore.getState().enterRoom(spent)
+    serve(spent, 'ok')
     await press(lost)
-    assert.equal(slot(), undefined, 'pressed again and answered')
+    assert.equal(slot(), undefined, why + ', pressed again and answered')
   }
   // The page finds out by itself.
-  serve(room(5), 'gateway')
-  answerDrops(() => [{ id: sent[0].commandId, revision: 5, result: {} }])
+  useRoomStore.getState().enterRoom(holding(5, 1))
+  serve(holding(6, 0), 'gateway')
+  answerDrops(() => [{ id: sent[0].commandId, revision: 6, result: {} }])
   await press(alone)
   t.mock.timers.tick(4000)
   await settle()
   assert.equal(slot(), undefined, 'told')
-  for (const command of [{ ...alone, slotLevel: undefined }, { ...alone, ritual: true }, sheet]) {
-    serve(room(5), 'gateway')
+  t.mock.timers.runAll()
+  await settle()
+})
+
+test('loop r6: a high slot whose cast never landed is not offered for the casts after it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const high = { ...alone, slotLevel: 3 }, elsewhere = { ...cast, targetIds: ['goblin'] }, bane = { ...elsewhere, spellId: 'srd:bane', slotLevel: 3 }
+  for (const [why, next, after] of [
+    ['an ordinary cast on someone else', elsewhere, holding(6, 8)],
+    ['the same level picked for someone else', { ...elsewhere, slotLevel: 3 }, holding(6, 9, 8)],
+    ['another spell of that level', bane, holding(6, 9, 8)]
+  ] as const) {
+    useRoomStore.getState().enterRoom(holding(5, 9))
+    serve(holding(5, 9), 'gateway')
     answerDrops(() => [])
-    await press(command)
-    assert.equal(slot(), undefined, 'no slot in it')
+    await press(high)
+    const { commandId } = sent[0]
+    assert.equal(slot(), undefined, 'every slot is still there')
+    serve(after, 'ok')
+    const asked = answerDrops(() => [])
+    assert.equal((await press(next)).ok, true)
+    await settle()
+    assert.deepEqual(asked, [[commandId]], 'asked once')
+    assert.equal(slot(), undefined, why)
+    useRoomStore.getState().accept(holding(7, 5, 5))
+    assert.equal(slot(), undefined, why + ', and slots spent since')
+    // Still guarded: the very same cast again names it.
+    serve(holding(7, 5, 5), 'ok')
+    await press(high)
+    assert.deepEqual(sent[0].replaces, [commandId])
   }
+  t.mock.timers.runAll()
+  await settle()
+})
+
+test('loop r6: a lost cast that landed is told right after the next command that goes through, and its slot let go', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const other = { ...cast, targetIds: ['goblin'], slotLevel: 3 }
+  useRoomStore.getState().enterRoom(holding(5, 1))
+  serve(holding(6, 0), 'gateway')
+  answerDrops(() => [])
+  await press(alone)
+  const { commandId } = sent[0]
+  assert.deepEqual(slot(), { level: 1, pact: false })
+  // The line is not back for questions yet: nothing is let go.
+  serve(holding(7, 0, 8), 'ok')
+  const reply = globalThis.fetch
+  globalThis.fetch = (async (url: string, options?: RequestInit) => { if (String(url).includes('/drops')) throw new TypeError('Failed to fetch'); return reply(url, options) }) as typeof fetch
+  await press(other)
+  await settle()
+  assert.deepEqual([slot(), said()], [{ level: 1, pact: false }, ''])
+  serve(holding(8, 0, 7), 'ok')
+  answerDrops(() => [{ id: commandId, revision: 6, result: {} }])
+  await press(other)
+  await settle()
+  assert.equal(slot(), undefined)
+  assert.match(said(), /ทำไปแล้ว 1 ครั้ง/)
+  serve(holding(8, 0, 7), 'ok')
+  await press(alone)
+  assert.equal(sent[0].replaces, undefined, 'told: a new cast')
+  useRoomStore.getState().setNotice('')
   t.mock.timers.runAll()
   await settle()
 })

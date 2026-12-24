@@ -6324,7 +6324,7 @@ async function lostTable(browser: Browser, name: string, tab: string) {
   const panel = (spell: string) => sheet.getByRole('group', exact('ร่าย ' + spell)), open = (spell: string) => sheet.getByRole('button', exact('ร่าย ' + spell)).click()
   /** Slots left, Damage rolls, and creatures asked for a save. */
   const done = async () => { const now = await state(); return [now.actors.find(actor => actor.id === galen.id)!.slots, now.rolls.filter(roll => roll.label.startsWith('Damage · ')).length, now.rolls.filter(roll => roll.cast).length] }
-  return { mira, sheet, panel, open,
+  return { mira, path, sheet, panel, open,
     notSent: mira.locator('.toast').getByText('ครั้งนี้ยังไม่ได้ส่ง'),
     shot: async (file: string) => { if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + file + '.png' }) },
     reached: async (...want: unknown[]) => {
@@ -6433,4 +6433,33 @@ test('loop r6: the last slot of a level lost: a panel opened anew stays on it, o
   await level.selectOption('3')
   await cast('Guiding Bolt')
   await reached('L1 0/9, L2 1/3, L3 8/9')
+})
+
+test('loop r6: a level 3 slot picked for a cast that never reached the server is not offered for the casts after it', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, path, panel, open, reached, shot, tick, cast } = await lostTable(browser, 'Never arrived', 'Spells')
+  const level = panel('Guiding Bolt').getByLabel('ช่องเวทสำหรับ Guiding Bolt')
+  await tick('Guiding Bolt', 'A1')
+  await level.selectOption('3')
+  for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort())
+  await cast('Guiding Bolt')
+  await mira.locator('.toast[role=alert]').waitFor()
+  await reached('L1 1/9, L2 3/3, L3 9/9')
+  assert.equal(await level.inputValue(), '3', 'the open panel stays as the player set it')
+  for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url)
+  await open('Guiding Bolt')
+  await panel('Guiding Bolt').waitFor({ state: 'detached' })
+  await tick('Guiding Bolt', 'A2')
+  await shot('never-arrived-next-target')
+  assert.equal(await level.inputValue(), '1')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 3/3, L3 9/9')
+  await tick('Guiding Bolt', 'A2')
+  assert.equal(await level.inputValue(), '2', 'the lowest left, as ever')
+  await level.selectOption('3')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 3/3, L3 8/9')
+  await tick('Guiding Bolt', 'A2')
+  assert.equal(await level.inputValue(), '2')
 })
