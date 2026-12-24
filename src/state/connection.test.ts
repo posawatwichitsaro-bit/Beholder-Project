@@ -104,3 +104,72 @@ test('a poll that brings nothing new does not draw the table again; a changed ro
   off()
   stop()
 })
+
+/** Sockets a test can open, feed and leave to die without a word. */
+function sockets() {
+  const all: { onopen?: () => void; onmessage?: (event: { data: string }) => void; onclose?: () => void; closed: boolean; say: (snapshot: Snapshot) => void }[] = []
+  Object.assign(globalThis, { WebSocket: class {
+    onopen?: () => void; onmessage?: (event: { data: string }) => void; onclose?: () => void; closed = false
+    constructor() { all.push(this) }
+    close() { this.closed = true }
+    say(snapshot: Snapshot) { this.onmessage?.({ data: JSON.stringify(snapshot) }) }
+  } })
+  return all
+}
+const online = () => useRoomStore.getState().online
+
+test('a line that dies without closing is noticed by the poll: offline is said and a new socket takes over', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  assert.equal(online(), true)
+  mock.timers.tick(5000)
+  mock.timers.tick(7999)
+  assert.deepEqual([online(), all.length], [true, 1])
+  mock.timers.tick(1)
+  assert.deepEqual([online(), all.length, all[0].closed], [false, 2, true])
+  all[1].onopen!(); all[1].say(room('a', 2))
+  assert.equal(online(), true)
+  // The dead one's close event comes minutes later: it is not this line's.
+  all[0].onclose!()
+  assert.equal(online(), true)
+  // The poll itself was not given up, and one silence renews the socket once.
+  assert.equal(calls[0].signal?.aborted, false)
+  mock.timers.tick(10000)
+  assert.equal(all.length, 2)
+  stop()
+})
+
+test('an answer that has begun is a line that lives, however long the rest takes', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  Object.assign(globalThis, { fetch: async () => ({ ok: true, status: 200, headers: new Headers(), json: () => new Promise(() => {}) }) })
+  all[0].onopen!(); all[0].say(room('a', 1))
+  mock.timers.tick(5000)
+  await flush()
+  mock.timers.tick(20000)
+  assert.deepEqual([online(), all.length], [true, 1])
+  stop()
+})
+
+test('a socket that does not bring what the poll brought is replaced; one that is only behind it is not', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  all[0].onopen!(); all[0].say(room('a', 1))
+  mock.timers.tick(5000)
+  calls[0].answer(room('a', 2)); await flush()
+  mock.timers.tick(4000)
+  all[0].say(room('a', 2))
+  mock.timers.tick(1000); await flush()
+  calls[1].answer(room('a', 3)); await flush()
+  assert.equal(all.length, 1)
+  for (let i = 0; i < 3; i++) { mock.timers.tick(5000); await flush(); calls.at(-1)!.unchanged(); await flush() }
+  assert.deepEqual([online(), all.length], [false, 2])
+  stop()
+})
+
+test('a socket that never opens is given up for another, and none is opened after leaving', async () => {
+  const all = sockets(), stop = connectRoom('a')
+  for (let i = 0; i < 3; i++) { mock.timers.tick(5000); await flush(); calls.at(-1)!.unchanged(); await flush() }
+  assert.equal(all.length, 2)
+  stop()
+  mock.timers.tick(60000)
+  assert.equal(all.length, 2)
+})

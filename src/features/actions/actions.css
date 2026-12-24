@@ -79,6 +79,9 @@
   .table:not(.with-combat):has(.action-bar.sheet:not(.collapsed)) .dice-bar:not(.open) { z-index: 4; bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   /* The room menu, while open, still goes over them. */
   .table:has(.action-bar.sheet:not(.collapsed)):not(:has(.dice-bar.open)) .hud-rail { z-index: 4; }
+  /* The open sheet lists what is left of the turn itself: the banner keeps the name and End Turn, and the board gets the room. */
+  .table:has(.action-bar.sheet:not(.collapsed)) .turn-banner .turn-chip:not(.surge, .stand-up) { display: none; }
+  .table:has(.action-bar.sheet:not(.collapsed)) .turn-banner .turn-chips:not(:has(.surge, .stand-up)) { display: none; }
   .action-bar.sheet .action-bar-top { flex-wrap: wrap; }
   .action-bar.sheet .action-bar-groups { display: grid; overflow: visible; gap: 8px; }
   .action-bar.sheet .ab-group + .ab-group { padding-left: 0; border-left: 0; padding-top: 6px; border-top: 1px solid var(--bh-line-strong); }

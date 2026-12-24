@@ -37,7 +37,8 @@ import { hasCondition } from '../../../shared/effects.ts'
 import { isMonsterArt, sceneArtByImage } from '../../../shared/catalogArt.ts'
 import { boardTransform, bounds, pieceAt, piecesIn, rulerFeet } from './geometry.ts'
 import { VisionToolbar } from './VisionToolbar.tsx'
-import { ActionWheel, wheelOrder } from './ActionWheel.tsx'
+import { ActionWheel, clearSpace, wheelOrder } from './ActionWheel.tsx'
+import { clearSpot, freePoints, shows } from './clearSpot.ts'
 import type { WheelAction } from './ActionWheel.tsx'
 import { doorAt, knownDoor, lightAt, snapCorner, strokeCells, wallAt, wallEdit, wallEndAt, wallsIn } from './visionTools.ts'
 import type { VisionTool, WallGrab } from './visionTools.ts'
@@ -62,7 +63,8 @@ type Props = {
   placementLabel?: string
   mainTokenId?: string
   actions: (token: Token | undefined, position: Point, object?: SceneObject) => Action[]
-  focus?: { actorId: string; sequence: number }; areaKind?: AreaKind; preview?: Area; onArea?: (area: Area) => void
+  /** `ifHidden`: only when the token is off the screen or under the HUD, and never while the viewer is using the board. */
+  focus?: { actorId: string; sequence: number; ifHidden?: boolean }; areaKind?: AreaKind; preview?: Area; onArea?: (area: Area) => void
   /** A spell's fixed template size in squares: the drag only aims it. */
   areaSize?: number
   /** Shown at the top while a spell's template is being placed. */
@@ -143,6 +145,9 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   /** The board was last pressed with a finger: no hover there, so the token menu offers the summary card. */
   const touching = useRef(false)
   const gesture = useRef<Gesture | null>(null)
+  /** The token being pressed or just dragged: its wheel opens when it is let go where it was, so a drag starts light and ends on a clear board. */
+  const [grabbed, setGrabbed] = useState<string>()
+  useEffect(() => { if (!selected && !selectedObject) setGrabbed(undefined) }, [selected, selectedObject])
   const pointers = useRef(new Map<number, Point>())
   const mouse = useRef<Point>(undefined)
   const pinch = useRef<{ a: Point; b: Point; ids: [number, number]; camera: Point; zoom: number } | null>(null)
@@ -264,6 +269,9 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   const dm = room.me.role === 'dm'
 
   const transform = useRef({ camera, zoom })
+  /** Something on the board waits for the viewer's next press: the map must not move under it. */
+  const busy = useRef(false)
+  busy.current = Boolean(menu || targeting || place || areaKind || calibrate || drawing.length)
   function view(nextCamera: Point, nextZoom: number) {
     transform.current = { camera: nextCamera, zoom: nextZoom }
     setCamera(nextCamera)
@@ -274,8 +282,45 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     const token = scene.tokens.find(item => item.actorId === focus.actorId)
     if (!token) return
     const half = span(token) / 2
-    view({ x: size.x / 2 - (scene.originX + (token.x + half) * scene.cell) * zoom,
-      y: size.y / 2 - (scene.originY + (token.y + half) * scene.cell) * zoom }, zoom)
+    const centre = (at: Point) => {
+      const { zoom } = transform.current
+      view({ x: at.x - (scene.originX + (token.x + half) * scene.cell) * zoom, y: at.y - (scene.originY + (token.y + half) * scene.cell) * zoom }, zoom)
+    }
+    if (!focus.ifHidden) { centre({ x: size.x / 2, y: size.y / 2 }); return }
+    const show = () => {
+      const board = canvas.current?.closest('.board')
+      if (!board || pointers.current.size || busy.current) return
+      const { camera, zoom } = transform.current
+      const reach = half * scene.cell * zoom
+      const x = camera.x + (scene.originX + (token.x + half) * scene.cell) * zoom, y = camera.y + (scene.originY + (token.y + half) * scene.cell) * zoom
+      // No open sheet (a phone held sideways): the HUD stands in pieces with map between them, so ask what lies over a spot.
+      if (!board.closest('.table')?.querySelector('.action-bar.sheet:not(.collapsed)')) {
+        const frame = canvas.current!.getBoundingClientRect()
+        // Looked through: the token's own wheel, which goes where the token goes, and menus and dialogs, which close again.
+        const isFree = (at: Point) => document.elementsFromPoint(frame.left + at.x, frame.top + at.y).find(item => !item.closest('.action-wheel, [role=dialog]')) === canvas.current
+        const now = freePoints({ x, y }, reach - 3, isFree)
+        if (shows(now)) return
+        const spot = clearSpot(size, reach - 3, isFree)
+        if (spot && freePoints(spot, reach - 3, isFree) > now) centre(spot)
+        // Nowhere to show it: only one that is off the board is worth moving the map for.
+        else if (!spot && (x < 0 || y < 0 || x > size.x || y > size.y)) centre({ x: size.x / 2, y: size.y / 2 })
+        return
+      }
+      const free = clearSpace(board)
+      if (x - reach >= free.left && x + reach <= free.right && y - reach >= free.top && y + reach <= free.bottom) return
+      // As near the middle as the HUD leaves room for: the sheet folds and the banner grows once an action is picked.
+      const into = (middle: number, from: number, to: number) => to - from < 2 * reach ? middle : Math.min(Math.max(middle, from + reach), to - reach)
+      centre({ x: into(size.x / 2, free.left, free.right), y: into(size.y / 2, free.top, free.bottom) })
+    }
+    // Two frames on, the turn's banner and Action Bar are mostly in place and can be measured. On a slow phone the sheet
+    // unfolds later than that: looked at once more, unless the viewer has moved the map since.
+    let settled: ReturnType<typeof setTimeout>
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+      show()
+      const left = transform.current
+      settled = setTimeout(() => { if (transform.current === left) show() }, 350)
+    }) })
+    return () => { cancelAnimationFrame(frame); clearTimeout(settled) }
   }, [focus])
   const activeArea = areaDraft ?? preview
   const outline = activeArea && validArea(activeArea) ? areaOutline(activeArea) : undefined
@@ -566,6 +611,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     setObjectDraft(undefined)
     setSelection(undefined)
     setAreaDraft(undefined)
+    setGrabbed(undefined)
   }
 
   function down(event: PointerEvent<HTMLCanvasElement>) {
@@ -657,7 +703,11 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     const object = !pan && !measure && !token ? objectAt(point) : undefined
     let mode: Mode = pan ? 'pan' : measure ? 'measure' : 'pan'
     if (token) {
-      select(token.actorId)
+      // A card about to show, or showing, would lie over where the token goes.
+      clearTimeout(hoverTimer.current)
+      if (!hover?.held) setHover(undefined)
+      setGrabbed(token.id)
+      // Picked when let go (`up`): the Action Bar and the panels that follow the pick would hold up the drag's first step.
       setSelectedObject(undefined)
       if (!group.includes(token.id)) { setGroup([token.id]); setObjectGroup([]) }
       mode = canMove(token) ? 'move' : 'pan'
@@ -687,6 +737,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       clearTimeout(longPress.current)
       longPress.current = setTimeout(() => {
         if (gesture.current && !gesture.current.moved) {
+          if (gesture.current.token) select(gesture.current.token.actorId)
           cancelGesture()
           openMenuAt(point)
         }
@@ -810,6 +861,8 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       select('')
     }
     if (!spaceHeld.current) setPanning(false)
+    if (action?.token && !action.aim && (!action.moved || action.mode === 'move')) select(action.token.actorId)
+    setGrabbed(action?.moved ? action.token?.id : undefined)
     gesture.current = null
     setDraft(undefined)
     setObjectDraft(undefined)
@@ -856,7 +909,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   const barTarget = selectedToken ?? barObject
   const selectionCount = group.length + objectGroup.length
   const heldCard = Boolean(hover?.held && scene.tokens.some(token => token.id === hover.tokenId))
-  const showBar = Boolean(barTarget && !menu && !heldCard && !place && !areaKind && !targeting && selectionCount <= 1 && !draft && !objectDraft)
+  const showBar = Boolean(barTarget && grabbed !== barTarget.id && !menu && !heldCard && !place && !areaKind && !targeting && selectionCount <= 1 && !draft && !objectDraft)
   const barActions = showBar ? actions(selectedToken, selectedToken ? { x: selectedToken.x, y: selectedToken.y } : { x: barObject!.x, y: barObject!.y }, barObject) : []
   const barActor = selectedToken && creature(selectedToken)
   const barSheet = selectedToken && room.actors.find(actor => actor.id === selectedToken.actorId)

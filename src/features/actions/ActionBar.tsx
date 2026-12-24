@@ -70,7 +70,8 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   }
   function go(def: BarAction, options: UseActionOptions) {
     setPicking(undefined)
-    if (phone && (needsTarget(def) || def.spell?.area)) setCollapsed(true)
+    // Kept, as the bar is drawn anew after the aiming: open again, it would lie over the result.
+    if (phone && (needsTarget(def) || def.spell?.area || rolls(def))) { setCollapsed(true); writePref('collapsed', true) }
     choose(def, options)
   }
 

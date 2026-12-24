@@ -5149,7 +5149,9 @@ test('small gaps: the turn brings the Action Bar to your creature and opens it o
   assert.equal(await tab.evaluate(onTop), true, 'the sheet tab is free')
   // Folding it and picking Owl again both stay for the rest of the turn.
   await fold.tap()
-  await mira.touchscreen.tap(at.x, at.y)
+  // Her turn brought her own token out from under the turn pieces, so the map has moved.
+  const now = await squareAt(mira, 6, 9)
+  await mira.touchscreen.tap(now.x, now.y)
   await bar('Owl').waitFor()
   await command(dm, { type: 'roll', formula: '1d4' })
   await mira.waitForTimeout(600)
@@ -6675,4 +6677,158 @@ test('loop r7: a press that never arrived says so once the table has moved on, a
   await resend.dispatchEvent('click')
   await reached('L1 1/9, L2 3/3, L3 7/9', 0, 3)
   assert.equal(await resend.count(), 0)
+})
+
+const shotOf = (page: Page) => async (name: string) => { if (process.env.BEHOLDER_SHOTS) await page.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + name + '.png' }) }
+
+test('loop r8: a token pressed and dragged opens no wheel, before or after; a plain click still does', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Light grab'), { mira, hero } = table
+  await table.open(mira)
+  const wheel = mira.locator('.action-wheel'), shot = shotOf(mira)
+  await table.grab(mira, 3, 4)
+  await mira.waitForTimeout(600)
+  assert.equal(await wheel.count(), 0, 'pressed')
+  await table.carry(mira, 6, 6)
+  await mira.mouse.up()
+  // Picked all the same: its Action Bar is there.
+  await mira.getByRole('region', exact('Action Bar ของ Hero')).waitFor()
+  await mira.waitForTimeout(400)
+  assert.deepEqual([await table.at(hero.id), await wheel.count()], ['6,6', 0])
+  await shot('after-a-drag')
+  const spot = await squareAt(mira, 6, 6)
+  await mira.mouse.click(spot.x, spot.y)
+  await wheel.waitFor()
+  // Open, it goes away for a drag and stays away.
+  await table.grab(mira, 6, 6)
+  await table.carry(mira, 8, 6)
+  await mira.mouse.up()
+  await mira.waitForTimeout(400)
+  assert.deepEqual([await table.at(hero.id), await wheel.count()], ['8,6', 0])
+  // Let go of and picked again, by a click on the empty board between.
+  const empty = await squareAt(mira, 12, 4), now = await squareAt(mira, 8, 6)
+  await mira.mouse.click(empty.x, empty.y)
+  await mira.mouse.click(now.x, now.y)
+  await wheel.waitFor()
+})
+
+test('loop r8: on a phone your turn shows your own token, and the sheet stays folded over what you rolled', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await sheetTable(browser, 'Phone turn', phoneSeat), { dm, mira, command, state, sceneId, actorId } = table
+  const shot = shotOf(mira)
+  await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+  const galen = await actorId('Galen'), token = async (id: string) => (await state()).scenes[0].tokens.find(item => item.actorId === id)!
+  const go = async (id: string, x: number, y: number) => command(dm, { type: 'move', sceneId, tokenId: (await token(id)).id, x, y })
+  await command(dm, { type: 'combat', sceneId, participants: [galen, await actorId('Ghoul')] })
+  await turnTo(table, 'Ghoul')
+  // Whoever began, the map may have moved to her token by now: take it out of view.
+  await go(galen, 14, 9)
+  await go(await actorId('Ghoul'), 15, 10)
+  await mira.waitForTimeout(400)
+  // The own square is off this screen until the turn comes.
+  assert.ok((await squareAt(mira, 14, 9)).x > 390)
+  await turnTo(table, 'Galen')
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen')), fold = bar.getByRole('button', exact('ย่อ Action Bar'))
+  await fold.waitFor()
+  await mira.waitForTimeout(700)
+  const seen = async () => { const at = await squareAt(mira, 14, 9); return mira.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('board-canvas') ?? false, [at.x, at.y]) }
+  assert.equal(await seen(), true, 'the own token is in view as the turn starts')
+  await shot('phone-turn')
+  // Picked by mistake: called off, the sheet is back.
+  await bar.getByRole('button', exact('Grapple')).tap()
+  assert.equal(await seen(), true, 'and while aiming')
+  await mira.locator('.aim-hud').getByRole('button', exact('ยกเลิก')).tap()
+  await fold.waitFor()
+  await bar.getByRole('button', exact('Grapple')).tap()
+  const pick = mira.locator('.ab-panel-actions .primary')
+  if (await pick.count()) await pick.tap()
+  await mira.locator('.aim-hud').waitFor()
+  const foe = await squareAt(mira, 15, 10)
+  await mira.touchscreen.tap(foe.x, foe.y)
+  await mira.locator('.action-result').waitFor()
+  await mira.waitForTimeout(600)
+  assert.equal(await fold.count(), 0, 'the sheet does not come back over the result')
+  await bar.getByRole('button', exact('เปิด Action Bar')).waitFor()
+  await shot('phone-result')
+  // A token in view is left where it is.
+  const camera = () => mira.locator(boardCanvas).getAttribute('data-camera')
+  await turnTo(table, 'Ghoul')
+  const before = await camera()
+  await turnTo(table, 'Galen')
+  await fold.waitFor()
+  await mira.waitForTimeout(500)
+  assert.equal(await camera(), before)
+})
+
+test('loop r8: on a phone held sideways your turn never puts your own token under the turn banner', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  for (const [width, height] of [[667, 375], [844, 390]]) {
+    const table = await sheetTable(browser, 'Sideways turn ' + width, { ...phoneSeat, viewport: { width, height }, reducedMotion: 'reduce' }), { dm, mira, command, state, sceneId, actorId } = table
+    await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+    const list = mira.getByRole('button', exact('ปิด ชีตในห้อง'))
+    if (await list.count()) await list.tap()
+    const galen = await actorId('Galen'), token = async () => (await state()).scenes[0].tokens.find(item => item.actorId === galen)!
+    const go = async (x: number, y: number) => command(dm, { type: 'move', sceneId, tokenId: (await token()).id, x, y })
+    await command(dm, { type: 'combat', sceneId, participants: [galen, await actorId('Ghoul')] })
+    await turnTo(table, 'Ghoul')
+    const seen = async () => { const { x, y } = await token(), at = await squareAt(mira, x, y); return mira.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('board-canvas') ?? false, [at.x, at.y]) }
+    const camera = () => mira.locator(boardCanvas).getAttribute('data-camera')
+    // Out of view: the turn brings it, to a spot no HUD covers.
+    await go(19, 13)
+    await mira.waitForTimeout(400)
+    assert.equal(await seen(), false, width + ': out of view before the turn')
+    await turnTo(table, 'Galen')
+    await mira.waitForTimeout(900)
+    assert.equal(await seen(), true, width + ': the turn brings it into view')
+    await shotOf(mira)('sideways-turn-' + width)
+    // In view: the map stays as it was.
+    await turnTo(table, 'Ghoul')
+    await mira.waitForTimeout(400)
+    assert.equal(await seen(), true, width + ': still in view on the turn after')
+    const before = await camera()
+    await turnTo(table, 'Galen')
+    await mira.waitForTimeout(900)
+    assert.deepEqual([await camera(), await seen()], [before, true], width + ': in view, it is left alone')
+    await mira.context().close()
+    await dm.context().close()
+  }
+})
+
+test('loop r8: a line that goes silent is said and replaced, and the action pressed on it is done once', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Silent line'), { dm, mira, hero, state, command, sceneId } = table
+  let dead = false, sockets = 0
+  await mira.routeWebSocket(/\/socket$/, async socket => {
+    const mine = ++sockets
+    // Long enough to read what the page says meanwhile.
+    if (mine > 1) await new Promise(resolve => setTimeout(resolve, 700))
+    const server = socket.connectToServer()
+    server.onMessage(message => { if (!dead || mine > 1) socket.send(message) })
+  })
+  await table.open(mira)
+  const net = mira.locator('.hud-identity')
+  await net.getByText('สด').waitFor()
+  await command(dm, { type: 'combat', sceneId, participants: [hero.actorId] })
+  const dodge = mira.locator('.action-bar').getByRole('button', exact('Dodge'))
+  await dodge.waitFor()
+  // From here the old connections say nothing: this page's socket, its poll and its first command.
+  dead = true
+  const path = base + '/api/rooms/' + roomIdOf(mira.url()), ids: string[] = []
+  let polls = 0
+  await mira.route(path, route => polls++ ? route.continue() : undefined)
+  await mira.route(path + '/commands', route => { ids.push(route.request().postDataJSON().commandId); return ids.length === 1 ? undefined : route.continue() })
+  await dodge.click()
+  await net.getByText('กำลังเชื่อมต่อ').waitFor({ timeout: 15000 })
+  await shotOf(mira)('silent-line')
+  await net.getByText('สด').waitFor()
+  await mira.locator('.action-result').getByText('ส่งแล้ว').waitFor({ timeout: 10000 })
+  assert.equal(new Set(ids).size, 1, 'one request, sent again')
+  assert.equal((await state()).scenes[0].combat!.uses![hero.actorId].manualActions, 1)
+  // The new socket brings the table's news.
+  await command(dm, { type: 'move', sceneId, tokenId: table.scout.id, x: 9, y: 9 })
+  assert.equal(sockets, 2)
 })
