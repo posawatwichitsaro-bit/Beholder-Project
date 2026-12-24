@@ -56,7 +56,8 @@
 /* A sideways phone has no height for that line: it sits in the row, on the far side from ไปเทิร์นถัดไป. */
 @media (max-height: 500px) {
   .table .initiative-bar.won { padding-bottom: 6px; }
-  .table .initiative-won { position: static; transform: none; flex: none; width: 112px; padding: 4px 8px; white-space: normal; }
+  .table .initiative-won { position: static; transform: none; flex: none; width: 128px; padding: 4px 8px; white-space: normal; }
+  .initiative-won span { display: inline-block; white-space: nowrap; }
 }
 @keyframes ember-ring { 0%, 100% { box-shadow: 0 0 0 3px #e0b878, 0 0 14px #ff8a3d88; } 50% { box-shadow: 0 0 0 3px #ffd08a, 0 0 26px #ff8a3dcc; } }
 
