@@ -1,5 +1,5 @@
 import { api, ApiError, commandId, json } from '../lib/api.ts'
-import { refreshRoom } from './connection.ts'
+import { refreshRoom, silentMs } from './connection.ts'
 import { roomPath, useRoomStore } from './roomStore.ts'
 import { placingCommands, useBoardLayer } from './boardLayer.ts'
 import { hpHolds, rebaseCommand, writtenOn } from './pacing.ts'
@@ -160,8 +160,8 @@ const acts = new Set([...resendable, 'cast', 'castSave', 'spellSave', 'attackObj
  * reads the revision only when it actually goes out. While anything is queued
  * the store's `pending` count is above zero so the HUD can say "กำลังส่ง…".
  * Each command carries a fresh `commandId`. When the browser gets no HTTP
- * response at all, the same payload is retried once and the server answers
- * from its receipt instead of applying it twice.
+ * response at all, or none for 8 s, the same payload is sent once more and the
+ * server answers from its receipt instead of applying it twice.
  *
  * An action or a roll that met a newer room goes out once more by itself (state/resend.ts).
  *
@@ -244,9 +244,9 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
         // 0.32.2: a sheet or condition list that met a newer room (someone else saved meanwhile) is made again on it
         // and sent once more: only the user's own changes go on top, so nobody's field is put back.
         if (attempt > 0 || !(error instanceof ApiError) || error.status !== 409) throw error
-        if (written) { await refreshRoom(room.id); continue }
+        if (written) { await refreshed(room.id); continue }
         if (!resendable.has(String(command.type))) throw error
-        await refreshRoom(room.id).catch(() => {})
+        await refreshed(room.id)
         const now = useRoomStore.getState().room
         if (now?.id !== room.id || now.revision === room.revision || !mayResend(command, room, now)) throw error
       }
@@ -255,7 +255,7 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
     if (press) settled(receipt.first ?? sentId, [...earlier, sentId, ...(lost ? [lost.key] : [])])
     // Accepted: the sender's own change shows at once, even on a creature whose hit is still held.
     if (written) hpHolds.accept(command, written)
-    await refreshRoom(room.id).catch(() => {})
+    await refreshed(room.id)
     if (receipt.sceneId) created?.(receipt.sceneId)
     answered?.(receipt as Record<string, unknown>)
     // Some commands answer with a short message for this seat only (undo says what it took back).
@@ -289,7 +289,7 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
       }
     } : {}) })
     if (press && unsure && cardless.has(String(command.type))) void askAbout(press.keys[0], room.id, message)
-    await refreshRoom(room.id).catch(() => {})
+    await refreshed(room.id)
     return false
   }
 }
@@ -303,17 +303,44 @@ const revisionFree = new Set(['chat', 'beyondUpdate', 'moveTokens', 'moveObject'
 
 /** `already`: this is the receipt of an earlier press the command named, `first`; the command itself was not done. */
 type Receipt = { sceneId?: string; notice?: string; already?: boolean; first?: string }
-/** POST a command; when the browser gets no HTTP response at all, the same payload goes once more. */
-async function post(url: string, payload: RequestInit): Promise<Receipt> {
-  try { return await api(url, payload) }
-  catch (error) {
-    if (!(error instanceof TypeError)) throw error
-    try { return await api(url, payload) }
-    catch (second) {
-      if (!(second instanceof TypeError)) throw second
-      throw new ApiError(noAnswer, 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง')
+/** After `silentMs` without an answer, how often the same request is tried on another connection… */
+const resendMs = 2000
+/** …until the command is given up: it may have been done, and the ones behind it have waited long enough. */
+export const giveUpMs = 20000
+/**
+ * POST a command. When the browser gets no HTTP response at all, the same payload goes once more. So it does when none
+ * comes for `silentMs` (loop r8: a line that died without closing). The browser may hand that one another dead connection
+ * it kept, so it is dropped for a new one every `resendMs`. The first request is left to go on, as a slow line may still
+ * answer it. The first answer to come counts: the server does the payload once, whichever of them it reads.
+ */
+function post(url: string, payload: RequestInit): Promise<Receipt> {
+  return new Promise<Receipt>((resolve, reject) => {
+    const all: AbortController[] = []
+    let refused = 0
+    const end = (settle: () => void) => { clearTimeout(slow); clearTimeout(limit); settle(); for (const item of all) item.abort() }
+    const lost = () => end(() => reject(new ApiError(noAnswer, 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง')))
+    const go = () => {
+      const mine = new AbortController(), at = Date.now()
+      all.push(mine)
+      api<Receipt>(url, { ...payload, signal: mine.signal }).then(receipt => end(() => resolve(receipt)), error => {
+        if (mine.signal.aborted) return
+        if (!(error instanceof TypeError)) { end(() => reject(error)); return }
+        // Turned away at once, twice: there is no line. One that was silent first says nothing of a new connection.
+        if (Date.now() - at < silentMs && ++refused > 1) lost()
+        else go()
+      })
     }
-  }
+    const again = () => { if (all.length > 1) all.at(-1)!.abort(); go(); slow = setTimeout(again, resendMs) }
+    let slow = setTimeout(again, silentMs)
+    const limit = setTimeout(lost, giveUpMs)
+    go()
+  })
+}
+
+/** The snapshot after a command; the next command does not wait longer than `silentMs` for it. The poll brings it otherwise. */
+const refreshed = (roomId: string) => {
+  let timer: ReturnType<typeof setTimeout>
+  return Promise.race([refreshRoom(roomId).catch(() => {}), new Promise<void>(resolve => { timer = setTimeout(resolve, silentMs) })]).finally(() => clearTimeout(timer))
 }
 
 /** `send` plus a `pending` flag so buttons can show that a command is on its way. */

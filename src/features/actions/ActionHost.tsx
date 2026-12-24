@@ -50,12 +50,14 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
  * The 0.31 Action flow around the board: the Action Bar for the creature you run, the targeting
  * HUD while you pick, and one result card afterwards. Everything goes out as one `useAction`.
  */
-export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, aim, setAim, openSpells, fireRef, pickRef, drawArea }: {
+export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, showToken, aim, setAim, openSpells, fireRef, pickRef, drawArea }: {
   room: Snapshot; scene?: Scene; selectedId?: string; clearSelected: () => void
   /** The creature the sheet's button brought here; it goes before the token picked on the board, until the next pick. */
   barPick?: string
   /** The creature whose bar is to open in full (the sheet's button asks through it too). */
   unfold?: string; setUnfold: (actorId: string | undefined) => void
+  /** Bring this creature's token into view if it is off the screen or covered. */
+  showToken: (actorId: string) => void
   aim?: Aim; setAim: (aim: Aim | undefined) => void
   /** Filled in here: the token menu fires an action at a token through it. */
   fireRef: { current?: (aim: Aim) => void }
@@ -88,6 +90,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const sideways = isSideways()
     if ([barPick, selectedId].some(id => (phone || sideways || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
     if (phone && !sideways) setUnfold(mineUp.id)
+    // A phone shows a small part of the map: a turn that starts with your own token out of it is played blind.
+    if (phone || sideways) showToken(mineUp.id)
   }, [turnKey])
   // An open Custom Action form keeps its character, like an open targeting step: the bar moves on when it closes.
   const [editing, setEditing] = useState<{ actorId: string; action: CustomAction | 'new' }>()
@@ -187,12 +191,17 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const picked = fromMenu && def.repeatTargets && next.picked.length === 1 ? Array.from({ length: maxTargets(def) }, () => next.picked[0]) : next.picked
     send(next.actorId, def, next.options, def.target === 'self' && !picked.length ? [next.actorId] : picked)
   }
+  /** The phone's sheet folds for an action picked on it. Called off, it is back to pick another. */
+  const fromBar = useRef(false)
+  const cancelAim = () => { if (phone && fromBar.current && !isSideways()) setUnfold(aim?.actorId); setAim(undefined) }
   function choose(def: BarAction, options: UseActionOptions) {
     if (!actor) return
+    fromBar.current = true
     proceed({ actorId: actor.id, def, options, picked: [] }, false)
   }
 
   fireRef.current = next => {
+    fromBar.current = false
     const unsure = next.def.spell && unsureSlot(next.actorId, next.def.spell.id)
     if (asksOptions(next.def, inFight(scene, next.actorId), unsure) && !next.asked) { setAsking(next); return }
     proceed({ ...next, options: { ...onlySlot(next.def, unsure), ...next.options } }, true)
@@ -219,7 +228,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   latest.current = {
     aim,
     confirm: () => { if (aim) { setAim(undefined); send(aim.actorId, aim.def, aim.options, aim.picked) } },
-    cancel: () => setAim(undefined)
+    cancel: cancelAim
   }
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -248,7 +257,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       close={() => setEditing(undefined)} save={action => sendCustom({ action })}
       remove={editing.action === 'new' ? undefined : () => sendCustom({ deleteId: (editing.action as CustomAction).id })} />}
     {aim && <TargetingHud room={room} scene={scene} aim={aim} dm={dm} encumbrance={encumbrance}
-      confirm={() => latest.current.confirm()} cancel={() => setAim(undefined)}
+      confirm={() => latest.current.confirm()} cancel={cancelAim}
       unpick={id => { const at = aim.picked.lastIndexOf(id); setAim({ ...aim, picked: aim.picked.filter((_, index) => index !== at) }) }}
       noTarget={() => { setAim(undefined); send(aim.actorId, aim.def, aim.options, []) }} />}
     {asking && (() => {
@@ -349,11 +358,11 @@ function ResultCard({ room, result, lost, dm, close }: { room: Snapshot; result:
   const rolls = found.filter(roll => !waiting.has(roll.id))
   const rolling = found.length > rolls.length
   useEffect(() => {
-    // An action still to be sent, or not, waits for the player.
-    if (result.extra) return
+    // An action still to be sent, or not, waits for the player; one on its way stays until it is known what became of it.
+    if (result.extra || !result.answered) return
     const timer = setTimeout(close, found.length || result.warnings.length ? 20000 : 6000)
     return () => clearTimeout(timer)
-  }, [result.at, found.length, Boolean(result.extra)])
+  }, [result.at, found.length, Boolean(result.extra), result.answered])
   const name = (id?: string) => id ? room.publicActors.find(item => item.id === id)?.name : undefined
   return <section ref={ref} className="action-result" role="region" aria-label={'ผล ' + result.name}>
     <header><b>{result.name}</b>

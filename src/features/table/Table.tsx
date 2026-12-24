@@ -217,7 +217,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   /** A group from the Encounter builder (0.15) waiting for a click on the map. */
   const [encounterPlacement, setEncounterPlacement] = useState<EncounterPlacement & { sceneId: string }>()
   const [combatTarget, setCombatTarget] = useState('')
-  const [cameraFocus, setCameraFocus] = useState<{ actorId: string; sequence: number }>()
+  const [cameraFocus, setCameraFocus] = useState<{ actorId: string; sequence: number; ifHidden?: boolean }>()
   const [areaKind, setAreaKind] = useState<AreaKind>()
   const [areaPreview, setAreaPreview] = useState<Area>()
   /** A spell's template being placed from a sheet (0.13); its cast goes out once placed. */
@@ -960,7 +960,8 @@ export function Table({ account, changeAccount }: AccountProps) {
       <DamageQueue room={room} send={send} />
       <RiderOffers room={room} send={commandHere} />
       <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} barPick={barPick} clearSelected={() => { setBoardSelected(''); setBarPick(undefined) }}
-        unfold={unfoldBar} setUnfold={setUnfoldBar} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} pickRef={pickTarget}
+        unfold={unfoldBar} setUnfold={setUnfoldBar}
+        showToken={actorId => setCameraFocus(current => ({ actorId, sequence: (current?.sequence ?? 0) + 1, ifHidden: true }))} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} pickRef={pickTarget}
         drawArea={(shape, done) => setSpellArea({ ...shape, done })} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
