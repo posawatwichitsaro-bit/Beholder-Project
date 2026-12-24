@@ -13,7 +13,8 @@ import { asksOptions, onlySlot } from './slotChoice.ts'
 import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
-import { checkMs, sendCommand, unsureSlot } from '../../state/useCommand.ts'
+import { checkMs, pressNews, sendCommand, unsureSlot } from '../../state/useCommand.ts'
+import type { PressNews } from '../../state/useCommand.ts'
 import { sameAction } from '../../state/resend.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
@@ -33,13 +34,13 @@ const inFight = (scene: Scene | undefined, actorId: string) => Boolean(scene?.co
 
 /** Every action whose list needs the spell catalog: a creature with spells in its book. */
 export const hasSpells = (actor: Actor | undefined) => Boolean(actor?.spellbook?.length)
-type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean
+type Result = { actorId: string; actionId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean
   /** The server has answered. Until then the card says it is on its way, not that it was sent. */
   answered?: boolean
   /** An earlier press of this action, which had no answer, was done after all: the card shows that one, and this sends the new one. */
   extra?: () => void }
 /** A press that did not go through: kept on the card until it is sent again or the card is closed. */
-type Lost = { at: number; actorId: string; actionId: string; name: string; message: string; unsure: boolean; retry?: () => void
+type Lost = { at: number; id?: string; actorId: string; actionId: string; name: string; message: string; unsure: boolean; retry?: () => void
   /** Asks whether it was done after all, and turns this into its result if so. */
   check?: () => Promise<void> }
 
@@ -100,6 +101,18 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
   const [lost, setLost] = useState<Lost[]>([])
+  // Loop r7: what happens on the sheet, with a key or by a drop. The same action used there takes the place of one this card
+  // still offers to send, whatever its target (as on the bar). One nobody answered stays until it is known to be done or never.
+  useEffect(() => {
+    const hear = (news: PressNews) => {
+      if ('never' in news) { setLost(list => list.filter(item => !item.id || !news.never.includes(item.id))); return }
+      const same = (item: { actorId: string; actionId: string }) => item.actorId === news.actorId && sameAction(item.actionId) === news.action
+      setResult(shown => shown?.extra && same(shown) ? { ...shown, extra: undefined } : shown)
+      setLost(list => list.filter(item => item.unsure || !same(item)))
+    }
+    pressNews.add(hear)
+    return () => { pressNews.delete(hear) }
+  }, [])
   // An action fired from the token menu that has an option (Shove, Search's skill…): the same choice as the bar, asked first.
   const [asking, setAsking] = useState<Aim>()
   // A press nobody answered may have been done: ask until it is known, and show its result as if it had just come.
@@ -120,7 +133,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const at = Date.now()
     // Used on no one although it takes a target: nothing lands by itself, the DM rules on what happens.
     const untargeted = !targetIds.length && needsTarget(def)
-    const waiting: Result = { actorId, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted }
+    const waiting: Result = { actorId, actionId: def.id, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted }
     setResult(waiting)
     // Pressed again: this press takes the place of the one that was lost.
     setLost(list => list.filter(item => item.actorId !== actorId || sameAction(item.actionId) !== sameAction(def.id)))
@@ -132,13 +145,13 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       undefined, receipt => {
         show(receipt)
         if (receipt.open === 'spells') openSpells(actorId)
-      }, ({ message, status, again, made }) => {
+      }, ({ message, status, id, again, made }) => {
         setResult(shown => shown?.at === at ? undefined : shown)
         // The card tells it, with the button; the toast would say the same over the Action Bar.
         useRoomStore.getState().setError('')
         // Turned away by the rules (400, 403): the same press would be again, so the card only says why.
         const retry = again ? () => { setResult(waiting); void again() } : status === 409 || status === 429 ? () => send(actorId, def, options, targetIds, area) : undefined
-        setLost(list => [...list.filter(item => item.at !== at), { at, actorId, actionId: def.id, name: def.name, message, unsure: Boolean(again),
+        setLost(list => [...list.filter(item => item.at !== at), { at, id, actorId, actionId: def.id, name: def.name, message, unsure: Boolean(again),
           retry: retry && (() => { setLost(rest => rest.filter(item => item.at !== at)); retry() }),
           check: made && (async () => {
             const done = await made()

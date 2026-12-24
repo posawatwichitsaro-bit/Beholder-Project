@@ -2,8 +2,9 @@ import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Snapshot } from '../../shared/model.ts'
 import { useRoomStore } from './roomStore.ts'
-import { sendCommand, unsureSlot } from './useCommand.ts'
-import type { Refusal } from './useCommand.ts'
+import { pressNews, sendCommand, unsureSlot } from './useCommand.ts'
+import { handSpell } from './resend.ts'
+import type { PressNews, Refusal } from './useCommand.ts'
 
 /** Loop r2: a press that crossed someone else's change, or got no answer, is never shown as sent and never done twice. */
 type Fight = { turn?: number; goblin?: { hp?: number; x?: number }; attacks?: { name: string; bonus: number; damage: string }[] }
@@ -15,7 +16,7 @@ const room = (revision: number, { turn = 0, goblin = {}, attacks = [{ name: 'Mac
 }) as unknown as Snapshot
 const attack = { type: 'useAction', sceneId: 's', actorId: 'hero', actionId: 'weapon:0', targetIds: ['goblin'] }
 
-type Sent = { revision: number; commandId: string; replaces?: string[]; actionId?: string }
+type Sent = { revision: number; commandId: string; replaces?: (string | { id: string; dead: string[] })[]; actionId?: string }
 let sent: Sent[] = []
 /** The server: `latest` is its room; each command meets the next of `answers` (the last one again after that). */
 function serve(latest: Snapshot, ...answers: ('ok' | 'crossed' | 'lost' | 'rules' | 'gateway')[]) {
@@ -589,6 +590,176 @@ test('loop r6: a lost cast that landed is told right after the next command that
   serve(holding(8, 0, 7), 'ok')
   await press(alone)
   assert.equal(sent[0].replaces, undefined, 'told: a new cast')
+  useRoomStore.getState().setNotice('')
+  t.mock.timers.runAll()
+  await settle()
+})
+
+/** What the Action Bar's card is told while `work` runs. */
+async function heard(work: () => Promise<unknown>) {
+  const news: PressNews[] = [], hear = (item: PressNews) => { news.push(item) }
+  pressNews.add(hear)
+  await work()
+  pressNews.delete(hear)
+  return news
+}
+const byHand = { type: 'castSave', sceneId: 's', actorId: 'hero', targetId: 'goblin', ability: 'DEX', label: 'Acid Rain', half: true, formula: '3d6', slotLevel: 1 }
+
+test('loop r7: a spell filled in by hand names the lost one only when nothing on the form was changed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [why, next, same] of [
+    ['pressed again', byHand, true],
+    ['a space after its name', { ...byHand, label: 'Acid Rain ' }, true],
+    ['another target', { ...byHand, targetId: 'hero' }, false],
+    ['another level', { ...byHand, slotLevel: 3 }, false],
+    ['a Pact slot', { ...byHand, pact: true }, false],
+    ['no slot', { ...byHand, slotLevel: undefined }, false],
+    ['another name', { ...byHand, label: 'Acid Fog' }, false],
+    ['another save', { ...byHand, ability: 'CON' }, false],
+    ['other damage', { ...byHand, formula: '4d6' }, false],
+    ['no half damage', { ...byHand, half: false }, false],
+    ['another caster', { ...byHand, actorId: 'goblin' }, false]
+  ] as const) {
+    useRoomStore.getState().enterRoom(room(5))
+    serve(room(5), 'gateway')
+    answerDrops(() => [])
+    await press(byHand)
+    const { commandId } = sent[0]
+    serve(room(5), 'ok')
+    await press(next)
+    assert.deepEqual(sent[0].replaces, same ? [commandId] : undefined, why)
+    await press(byHand)
+    await press(byHand)
+    assert.equal(sent.at(-1)!.replaces, undefined, 'answered: the next one is a new cast')
+  }
+  // It has no card: the page tells what became of it, and that a repeat was not sent.
+  serve(room(5), 'gateway')
+  answerDrops(() => [])
+  await press(byHand)
+  answerAlready()
+  await press(byHand)
+  assert.match(said(), /ครั้งนี้ยังไม่ได้ส่ง/)
+  serve(room(5), 'gateway')
+  answerDrops(() => [{ id: sent[0].commandId, revision: 5, result: {} }])
+  await press(byHand)
+  t.mock.timers.tick(4000)
+  await settle()
+  assert.match(said(), /ทำไปแล้ว 1 ครั้ง/)
+  // The last slot of its level: the form stays on it until then, for that spell.
+  useRoomStore.getState().enterRoom(holding(5, 1))
+  serve(holding(6, 0), 'gateway')
+  answerDrops(() => [])
+  await press(byHand)
+  assert.deepEqual(unsureSlot('hero', handSpell('Acid Rain')), { level: 1, pact: false })
+  assert.equal(unsureSlot('hero', handSpell('Acid Fog')), undefined)
+  serve(holding(6, 0), 'ok')
+  await press(byHand)
+  assert.equal(unsureSlot('hero', handSpell('Acid Rain')), undefined)
+  useRoomStore.getState().setNotice('')
+  t.mock.timers.runAll()
+  await settle()
+})
+
+/** Hero, goblin and Bram, someone else's character whose life this screen is not told, within one area; `far` is outside. */
+const withBram = (revision: number) => {
+  const now = room(revision) as unknown as { scenes: { tokens: object[] }[]; publicActors: Record<string, unknown>[] }
+  now.scenes[0].tokens.push({ id: 't3', actorId: 'bram', x: 1, y: 1 }, { id: 't4', actorId: 'far', x: 9, y: 9 })
+  now.publicActors = [...now.publicActors, { id: 'bram', name: 'Bram', kind: 'pc', hp: 0 }, { id: 'far', name: 'Far', hp: 5 }].map(item => ({ size: 'Medium', ...item }))
+  return now as unknown as Snapshot
+}
+const around = { kind: 'circle', from: { x: 1, y: 1 }, to: { x: 2.2, y: 1 } }
+const drawnCast = { ...cast, targetIds: undefined, area: around }
+const drawnOnBar = { type: 'useAction', sceneId: 's', actorId: 'hero', actionId: 'spell:srd:bless', area: around, options: { slotLevel: 1 } }
+
+test('loop r7: an area and fewer of its creatures ticked by hand: the server is asked, with those left out', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [why, lost, next, dead] of [
+    ['drawn, then the others ticked', drawnCast, cast, ['bram']],
+    ['ticked, then drawn', cast, drawnCast, ['bram']],
+    ['drawn from the Action Bar, then ticked', drawnOnBar, cast, ['bram']],
+    ['ticked, then drawn from the Action Bar', cast, drawnOnBar, ['bram']],
+    ['one more left out', drawnCast, { ...cast, targetIds: ['hero'] }, ['bram', 'goblin']],
+    ['someone from outside it', drawnCast, { ...cast, targetIds: ['hero', 'far'] }, undefined],
+    ['nobody ticked', drawnCast, { ...cast, targetIds: [] }, undefined],
+    ['another level', drawnCast, { ...cast, slotLevel: 2 }, undefined],
+    ['another spell', drawnCast, { ...cast, spellId: 'srd:bane' }, undefined]
+  ] as const) {
+    useRoomStore.getState().enterRoom(withBram(5))
+    serve(withBram(5), 'gateway')
+    answerDrops(() => [])
+    await press(lost)
+    const { commandId } = sent[0]
+    serve(withBram(5), 'ok')
+    await press(next)
+    assert.deepEqual(sent[0].replaces, dead && [{ id: commandId, dead }], why)
+    // It went out as a cast of its own: the lost one is still not known, and still named by the same press again.
+    await press(lost)
+    assert.ok(sent[1].replaces!.includes(commandId), why)
+  }
+  // Told by the server that it was that one: known from here on.
+  serve(withBram(5), 'gateway')
+  answerDrops(() => [])
+  await press(drawnCast)
+  const { commandId } = sent[0]
+  globalThis.fetch = (async (url: string) => new Response(JSON.stringify(String(url).endsWith('/commands') ? { rollIds: ['r1'], already: true, first: commandId } : withBram(5)))) as typeof fetch
+  await press(cast)
+  assert.match(said(), /ครั้งนี้ยังไม่ได้ส่ง/)
+  serve(withBram(5), 'ok')
+  await press(cast)
+  await press(drawnCast)
+  assert.deepEqual(sent.map(item => item.replaces), [undefined, undefined])
+  useRoomStore.getState().setNotice('')
+  t.mock.timers.runAll()
+  await settle()
+})
+
+test('loop r7: the Action Bar\'s card hears of the same action used on the sheet, and of a lost press that never will be done', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // A spell of its own: the page may still be asking about one from the tests before.
+  const aid = { ...cast, spellId: 'srd:aid' }, bar = { type: 'useAction', sceneId: 's', actorId: 'hero', actionId: 'spell:srd:aid', targetIds: ['goblin', 'hero'], options: { slotLevel: 1 } }
+  serve(room(5), 'ok')
+  for (const [command, action] of [
+    [aid, 'spell:srd:aid'], [{ ...aid, slotLevel: 2, targetIds: ['hero'] }, 'spell:srd:aid'], [sheet, 'weapon'], [{ ...sheet, rollType: 'damage' }, 'damage:0'],
+    [bar, undefined], [byHand, undefined], [{ ...sheet, rollType: 'check' }, undefined], [{ type: 'roll', formula: '1d6' }, undefined]
+  ] as const) assert.deepEqual(await heard(() => press(command)), action ? [{ actorId: 'hero', action }] : [], command.type)
+
+  // Lost on the bar, then cast on the sheet: that is the one cast. Sent again from the card before it has heard, the lost one names it.
+  const lose = async (command: Record<string, unknown>, on = room(5)) => {
+    useRoomStore.getState().enterRoom(on)
+    serve(on, 'gateway')
+    answerDrops(() => [])
+    const { refusal } = await press(command)
+    assert.equal(refusal!.id, sent.at(-1)!.commandId)
+    return refusal!
+  }
+  const elsewhere = { actorId: 'hero', action: 'spell:srd:aid' }
+  let lost = await lose(bar)
+  serve(room(6), 'ok', 'crossed', 'ok')
+  assert.deepEqual(await heard(() => press(aid)), [elsewhere, { never: [lost.id] }])
+  await lost.again!()
+  assert.deepEqual([sent[1].commandId, sent[2].replaces], [lost.id, [sent[0].commandId]])
+  // On another target it is another cast: the lost one is still not known.
+  lost = await lose(bar)
+  serve(room(6), 'ok')
+  assert.deepEqual(await heard(() => press({ ...aid, targetIds: ['hero'] })), [elsewhere])
+  // The sheet's answer is lost too, and the page finds out that it was the one done, not the two on the bar.
+  const before = lost.id
+  lost = await lose(bar)
+  serve(room(5), 'gateway')
+  await press(aid)
+  const onSheet = sent[0].commandId
+  await settle()
+  answerDrops(() => [{ id: onSheet, revision: 6, result: {} }])
+  assert.deepEqual(await heard(async () => { t.mock.timers.tick(4000); await settle() }), [{ never: [before, lost.id] }])
+  serve(room(6), 'crossed', 'ok')
+  await lost.again!()
+  assert.equal(sent[1].replaces!.at(-1), onSheet)
+  // An area on the bar, and all but Bram ticked: only the server knows whether they are one, so the card stays, and asks it.
+  lost = await lose(drawnOnBar, withBram(5))
+  serve(withBram(6), 'ok', 'crossed', 'ok')
+  assert.deepEqual(await heard(() => press(cast)), [{ actorId: 'hero', action: 'spell:srd:bless' }])
+  await lost.again!()
+  assert.deepEqual(sent[2].replaces, [{ id: sent[0].commandId, dead: ['bram'] }])
   useRoomStore.getState().setNotice('')
   t.mock.timers.runAll()
   await settle()

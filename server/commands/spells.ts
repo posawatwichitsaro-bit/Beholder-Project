@@ -1,5 +1,5 @@
 import { abilities, damageKinds } from '../../shared/model.ts'
-import type { Ability, Actor, DamageKind, KnownSpell, Roll, Scene, Token } from '../../shared/model.ts'
+import type { Ability, Actor, DamageKind, KnownSpell, Roll, Room, Scene, Token } from '../../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../../shared/area.ts'
 import type { Area } from '../../shared/area.ts'
 import { d20, die, heal, Invalid, parseDice, rollDice } from '../rules.ts'
@@ -260,21 +260,34 @@ export function castSpell(ctx: CommandContext, caster: Actor, spell: Spell, how:
   return {}
 }
 
+function drawnArea(value: unknown): Area {
+  const input = record(value)
+  const point = (value: unknown) => { const item = record(value); return { x: number(item.x, -1000, 1000, .5), y: number(item.y, -1000, 1000, .5) } }
+  if (typeof input.kind !== 'string' || !Object.hasOwn(areaLabels, input.kind)) throw new Invalid('เลือกรูปทรงพื้นที่')
+  const area: Area = { kind: input.kind as Area['kind'], from: point(input.from), to: point(input.to) }
+  if (!validArea(area) || Math.hypot(area.from.x - area.to.x, area.from.y - area.to.y) > 200) throw new Invalid('ขนาดพื้นที่ไม่ถูกต้อง')
+  return area
+}
+function within(room: Room, where: Scene, area: Area) {
+  const outline = areaOutline(area)
+  return where.tokens.flatMap(token => {
+    const creature = get(room.actors, token.actorId)
+    return areaContains(outline, center(token, creature)) ? [creature] : []
+  })
+}
+/** The dead in the area a cast draws, whom `spellTargets` leaves out. */
+export function deadInArea(room: Room, command: Record<string, unknown>): string[] {
+  const where = command.area === undefined ? undefined : room.scenes.find(item => item.id === (command.sceneId ?? room.activeSceneId))
+  return where ? within(room, where, drawnArea(command.area)).filter(creature => creature.life === 'dead').map(creature => creature.id) : []
+}
+
 /** A cast's targets: the creatures picked (repeats kept: one per beam), or everyone alive in the drawn area. */
 export function spellTargets(ctx: CommandContext, spell: Spell, where: Scene | undefined, areaInput: unknown, ids: unknown[]): { area?: Area; targets: Actor[] } {
   const { room } = ctx
   if (areaInput !== undefined) {
     if (!where || !spell.area) throw new Invalid('เวทนี้ไม่ใช่เวทพื้นที่')
-    const input = record(areaInput)
-    const point = (value: unknown) => { const item = record(value); return { x: number(item.x, -1000, 1000, .5), y: number(item.y, -1000, 1000, .5) } }
-    if (typeof input.kind !== 'string' || !Object.hasOwn(areaLabels, input.kind)) throw new Invalid('เลือกรูปทรงพื้นที่')
-    const area: Area = { kind: input.kind as Area['kind'], from: point(input.from), to: point(input.to) }
-    if (!validArea(area) || Math.hypot(area.from.x - area.to.x, area.from.y - area.to.y) > 200) throw new Invalid('ขนาดพื้นที่ไม่ถูกต้อง')
-    const outline = areaOutline(area)
-    return { area, targets: where.tokens.flatMap(token => {
-      const creature = get(room.actors, token.actorId)
-      return creature.life !== 'dead' && areaContains(outline, center(token, creature)) ? [creature] : []
-    }) }
+    const area = drawnArea(areaInput)
+    return { area, targets: within(room, where, area).filter(creature => creature.life !== 'dead') }
   }
   if (ids.length > 12) throw new Invalid('เลือกเป้าหมายได้สูงสุด 12 ตัว')
   return { targets: ids.map(key => get(room.actors, key)) }

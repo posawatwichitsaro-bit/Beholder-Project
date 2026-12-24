@@ -176,7 +176,7 @@ test('loop r3: an action pressed again names the press that got no answer: done 
   assert.equal(await attacks(), 1)
   for (const revision of [first.revision, (await state()).revision]) {
     const again = await send(await attack({ replaces: [randomUUID(), first.commandId], revision }))
-    assert.deepEqual(await again.json(), { ...made, already: true })
+    assert.deepEqual(await again.json(), { ...made, already: true, first: first.commandId })
   }
   assert.equal(await attacks(), 1)
   // The page can ask for that receipt; nobody else can, nor press on it.
@@ -205,7 +205,7 @@ test('loop r3: an action pressed again names the press that got no answer: done 
   for (const [press, repeat] of [[fromSheet, fromSheet], [attack, fromSheet], [fromSheet, attack]]) {
     const before = await attacks(), lost = await press()
     const done = await (await send(lost)).json() as { rollIds: string[] }
-    assert.deepEqual(await (await send(await repeat({ replaces: [lost.commandId] }))).json(), { ...done, already: true })
+    assert.deepEqual(await (await send(await repeat({ replaces: [lost.commandId] }))).json(), { ...done, already: true, first: lost.commandId })
     assert.equal(await attacks(), before + 1)
     assert.equal((await send(await repeat())).status, 200)
     assert.equal(await attacks(), before + 2, 'the extra attack that was wanted')
@@ -236,7 +236,7 @@ test('loop r5: a spell cast from the sheet again after a lost answer spends one 
   const first = await cast()
   const made = await (await send(first)).json()
   assert.deepEqual(await spent(), ['L1 8/9, L2 3/3', 1])
-  assert.deepEqual(await (await send(await cast({ replaces: [first.commandId] }))).json(), { ...made, already: true })
+  assert.deepEqual(await (await send(await cast({ replaces: [first.commandId] }))).json(), { ...made, already: true, first: first.commandId })
   assert.deepEqual(await spent(), ['L1 8/9, L2 3/3', 1])
   // Never arrived: the new press is the one cast, and the old one coming in late does nothing.
   const late = await cast()
@@ -254,4 +254,98 @@ test('loop r5: a spell cast from the sheet again after a lost answer spends one 
   assert.equal((await send(await cast({ slotLevel: 2 }))).status, 200)
   assert.deepEqual(await spent(), ['L1 2/9, L2 2/3', 8])
   assert.equal((await send(await cast({ replaces: 'x' }))).status, 400)
+})
+
+/** A table where Mira's wizard stands by A1, A2 and Bram, someone else's character. */
+async function blastTable(t: Parameters<typeof server>[0]) {
+  const base = await server(t)
+  const opened = await fetch(base + '/api/rooms', post({ member: 'DM', name: 'Blast' }))
+  const dm = opened.headers.get('set-cookie')!.split(';')[0]
+  const room: Snapshot = await opened.json()
+  const path = base + '/api/rooms/' + room.id
+  const join = async (name: string) => (await fetch(base + '/api/join', post({ invite: room.invite, name, role: 'player' }))).headers.get('set-cookie')!.split(';')[0]
+  const mira = await join('Mira'), bo = await join('Bo')
+  const state = async (cookie = dm) => (await fetch(path, { headers: { Cookie: cookie } })).json() as Promise<Snapshot>
+  const send = (body: object, cookie = mira) => fetch(path + '/commands', post(body, cookie))
+  const run = async (body: object, cookie = dm) => { const reply = await send({ commandId: randomUUID(), ...body, revision: (await state()).revision }, cookie); assert.equal(reply.status, 200, await reply.text()) }
+  await run({ type: 'scene', name: 'Field', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await run({ type: 'activate', sceneId })
+  const spellId = 'srd-5.2.1:spell:fireball'
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra', slots: 'L1 9/9, L3 9/9', spellbook: [{ id: spellId, prepared: true }] } }, mira)
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Bram', hp: 9, maxHp: 9 } }, bo)
+  const id = async (name: string) => (await state()).actors.find(actor => actor.name === name)!.id
+  const lyra = await id('Lyra'), bram = await id('Bram')
+  await run({ type: 'place', sceneId, actorId: lyra, role: 'character', x: 20, y: 20 }, mira)
+  await run({ type: 'place', sceneId, actorId: bram, role: 'character', x: 5, y: 6 }, bo)
+  for (const [name, x] of [['A1', 4], ['A2', 6]] as const) await run({ type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name, hp: 99, maxHp: 99 }, x, y: 5 })
+  const a1 = await id('A1'), a2 = await id('A2')
+  const press = async (extra: object) => ({ type: 'cast', sceneId, actorId: lyra, spellId, slotLevel: 3, commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  const drawn = { area: { kind: 'circle', from: { x: 5.5, y: 5.5 }, to: { x: 9.5, y: 5.5 } } }
+  return { dm, mira, path, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spellId,
+    /** Slots left, and how many creatures were asked for a save. */
+    spent: async () => { const now = await state(); return [now.actors.find(actor => actor.id === lyra)!.slots, now.rolls.filter(roll => roll.cast).length] } }
+}
+
+test('loop r7: an area and all but the dead of it ticked by hand are one cast; the server decides, and tells nobody who is dead', { timeout: 30000 }, async t => {
+  const { dm, mira, path, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spellId, spent } = await blastTable(t)
+  const others = { targetIds: [a1, a2] }
+  const answer = async (body: object) => { const reply = await send(body); assert.equal(reply.status, 200); return await reply.json() as Record<string, unknown> }
+  // Bram is alive and was hit: leaving him out is another cast, whichever came first.
+  let lost = await press(drawn)
+  await answer(lost)
+  assert.deepEqual(await spent(), ['L1 9/9, L3 8/9', 3])
+  assert.equal((await answer(await press({ ...others, replaces: [{ id: lost.commandId, dead: [bram] }] }))).already, undefined)
+  assert.deepEqual(await spent(), ['L1 9/9, L3 7/9', 5])
+  lost = await press(others)
+  await answer(lost)
+  assert.equal((await answer(await press({ ...drawn, replaces: [{ id: lost.commandId, dead: [bram] }] }))).already, undefined)
+  assert.deepEqual(await spent(), ['L1 9/9, L3 5/9', 10])
+
+  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
+  assert.equal((await state()).actors.find(actor => actor.id === bram)!.life, 'dead')
+  assert.equal((await state(mira)).publicActors.find(actor => actor.id === bram)!.hasOwnProperty('life'), false)
+  const onBar = { type: 'useAction', spellId: undefined, slotLevel: undefined, actionId: 'spell:' + spellId, options: { slotLevel: 3 }, ...drawn }
+  await run({ type: 'slots', actorId: lyra, slots: 'L1 9/9, L3 9/9' }, mira)
+  let left = 9, saves = 10
+  for (const [first, again] of [[drawn, others], [others, drawn], [onBar, others], [others, onBar]]) {
+    lost = await press(first)
+    const made = await answer(lost)
+    assert.equal(made.dead, undefined, 'not in the answer')
+    assert.deepEqual(await answer(lost), made, 'nor when the same request comes again')
+    const asked = await (await fetch(path + '/drops?ids=' + lost.commandId, { headers: { Cookie: mira } })).json() as { result: object }[]
+    assert.deepEqual(asked.map(item => item.result), [made], 'nor when the page asks')
+    assert.deepEqual(await answer(await press({ ...again, replaces: [{ id: lost.commandId, dead: [bram] }] })), { ...made, already: true, first: lost.commandId })
+    assert.deepEqual(await spent(), ['L1 9/9, L3 ' + --left + '/9', saves += 2])
+  }
+  // A2 was hit: leaving it out too is another cast. And a lost one that never arrived does nothing later.
+  lost = await press(drawn)
+  await answer(lost)
+  assert.equal((await answer(await press({ targetIds: [a1], replaces: [{ id: lost.commandId, dead: [a2, bram] }] }))).already, undefined)
+  assert.deepEqual(await spent(), ['L1 9/9, L3 ' + (left -= 2) + '/9', saves += 3])
+  await run({ type: 'slots', actorId: lyra, slots: 'L1 9/9, L3 9/9' }, mira)
+  const never = await press(drawn)
+  assert.equal((await answer(await press({ ...others, replaces: [{ id: never.commandId, dead: [bram] }] }))).already, undefined)
+  assert.equal((await send(never)).status, 409)
+  assert.deepEqual(await spent(), ['L1 9/9, L3 8/9', saves + 2])
+  // Nobody else can press on it, and nonsense is refused.
+  assert.equal((await (await send(await press({ ...others, replaces: [{ id: lost.commandId, dead: [bram] }] }), dm)).json() as { already?: boolean }).already, undefined)
+  for (const replaces of [[{ id: 'x', dead: [] }], [{ id: lost.commandId }], [{ id: lost.commandId, dead: 'x' }], [null], [{ id: lost.commandId, dead: Array(201).fill(bram) }]])
+    assert.equal((await send(await press({ ...others, replaces }))).status, 400)
+})
+
+test('loop r7: a spell filled in by hand, pressed again after a lost answer, asks for one save and spends one slot', { timeout: 30000 }, async t => {
+  const { send, press, a1, a2, spent } = await blastTable(t)
+  const form = (extra: object = {}) => press({ type: 'castSave', spellId: undefined, targetId: a1, ability: 'DEX', label: 'Acid Rain', half: true, formula: '3d6', slotLevel: 1, ...extra })
+  const lost = await form()
+  const made = await (await send(lost)).json()
+  assert.deepEqual(await spent(), ['L1 8/9, L3 9/9', 1])
+  assert.deepEqual(await (await send(await form({ replaces: [lost.commandId] }))).json(), { ...made, already: true, first: lost.commandId })
+  assert.deepEqual(await spent(), ['L1 8/9, L3 9/9', 1])
+  for (const extra of [{}, { targetId: a2 }, { slotLevel: 3 }]) assert.equal((await send(await form(extra))).status, 200)
+  assert.deepEqual(await spent(), ['L1 6/9, L3 8/9', 4])
+  const never = await form()
+  assert.equal((await send(await form({ replaces: [never.commandId] }))).status, 200)
+  assert.equal((await send(never)).status, 409)
+  assert.deepEqual(await spent(), ['L1 5/9, L3 8/9', 5])
 })
