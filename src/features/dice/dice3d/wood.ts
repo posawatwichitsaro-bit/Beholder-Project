@@ -44,7 +44,7 @@ export function wood(impacts: Impact[], rate: number) {
       amplitude *= fade
     }
   }
-  // Written out, not a loop over the delays: this runs for every sample and an inner loop froze each throw.
+  // Written out, not a loop over the delays: it runs for every sample of a throw, before the dice move.
   // Rounding after each echo keeps the sum the same to the bit.
   const [d1, d2, d3, d4] = reflections(rate)
   const echo = .097, round = Math.fround
