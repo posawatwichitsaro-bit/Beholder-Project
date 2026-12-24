@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Actor, Roll, Snapshot } from '../../shared/model.ts'
-import { autoDamageFor, hpHolds, hpSafety, mergeConditions, rebaseCommand, rebaseVitals, vitalsOf, withHolds, writtenOn } from './pacing.ts'
+import { autoDamageFor, hpHolds, hpSafety, mergeConditions, rebaseCommand, rebaseVitals, settledHits, vitalsOf, withHolds, writtenOn } from './pacing.ts'
 import { blankSheet } from '../../shared/model.ts'
 import { levelUp } from '../features/sheets/levelUp.ts'
 import { hold, release, useWaiting, whenReleased } from '../features/dice/dice3d/waiting.ts'
@@ -216,4 +216,15 @@ test('a subscribed throw keeps vitals hidden through a long queue until its own 
   assert.equal(withHolds(roomWith(hit)).actors[0].hp, 32)
   release(['late'])
   assert.equal(withHolds(roomWith(hit)).actors[0].hp, 0)
+})
+
+test('loop r3: a hit the DM takes from the queue is known by its roll; a rejected or undone one, and one still waiting, are not', () => {
+  const roll = (id: string, extra: Partial<Roll>) => ({ id, name: 'Mira', label: 'Damage', formula: '1d8', faces: [4], modifier: 0, total: 4, sourceId: 'hero', targetId: 'ghoul', ...extra }) as Roll
+  const queue = ['taken', 'rejected', 'undone', 'waiting', 'old'].map(id => roll(id, { applied: false }))
+  const before = { rolls: queue.slice(0, 4), combatQueue: queue }
+  const now = { rolls: [roll('taken', { applied: true }), roll('rejected', { applied: true, rejected: true }), roll('undone', { applied: false, undone: true }), roll('waiting', { applied: false }), roll('auto', { applied: true })],
+    combatQueue: [roll('waiting', { applied: false })] }
+  // "old" left the DM's list of recent rolls long ago and has now left the queue too.
+  assert.deepEqual(settledHits(before, now).map(item => item.id), ['taken', 'old'])
+  assert.deepEqual(settledHits(now, now), [])
 })

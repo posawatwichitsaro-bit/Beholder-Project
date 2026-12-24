@@ -14,6 +14,7 @@ import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
 import { sendCommand } from '../../state/useCommand.ts'
+import { sameAction } from '../../state/resend.ts'
 import { useRoomStore } from '../../state/roomStore.ts'
 import { ActionBar, costMarks } from './ActionBar.tsx'
 import { CustomActionForm } from './CustomActionForm.tsx'
@@ -34,9 +35,15 @@ const inFight = (scene: Scene | undefined, actorId: string) => Boolean(scene?.co
 export const hasSpells = (actor: Actor | undefined) => Boolean(actor?.spellbook?.length)
 type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean
   /** The server has answered. Until then the card says it is on its way, not that it was sent. */
-  answered?: boolean }
+  answered?: boolean
+  /** An earlier press of this action, which had no answer, was done after all: the card shows that one, and this sends the new one. */
+  extra?: () => void }
 /** A press that did not go through: kept on the card until it is sent again or the card is closed. */
-type Lost = { at: number; actorId: string; actionId: string; name: string; message: string; unsure: boolean; retry?: () => void }
+type Lost = { at: number; actorId: string; actionId: string; name: string; message: string; unsure: boolean; retry?: () => void
+  /** Asks whether it was done after all, and turns this into its result if so. */
+  check?: () => Promise<void> }
+/** How often the page asks about a press that got no answer. */
+const checkMs = 4000
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
@@ -97,6 +104,19 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   const [lost, setLost] = useState<Lost[]>([])
   // An action fired from the token menu that has an option (Shove, Search's skill…): the same choice as the bar, asked first.
   const [asking, setAsking] = useState<Aim>()
+  // A press nobody answered may have been done: ask until it is known, and show its result as if it had just come.
+  // Not while the next action is being aimed: its press then says the same (`extra`), where the player sees it.
+  const unsure = lost.filter(item => item.check)
+  const checking = !aim && !asking && unsure.length > 0
+  const checks = useRef(unsure)
+  checks.current = checking ? unsure : []
+  useEffect(() => {
+    if (!checking) return
+    const ask = () => { for (const item of checks.current) void item.check!().catch(() => {}) }
+    ask()
+    const timer = setInterval(ask, checkMs)
+    return () => clearInterval(timer)
+  }, [checking])
 
   function send(actorId: string, def: BarAction, options: UseActionOptions, targetIds: string[], area?: Area) {
     const at = Date.now()
@@ -105,21 +125,31 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const waiting: Result = { actorId, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted }
     setResult(waiting)
     // Pressed again: this press takes the place of the one that was lost.
-    setLost(list => list.filter(item => item.actorId !== actorId || item.actionId !== def.id))
+    setLost(list => list.filter(item => item.actorId !== actorId || sameAction(item.actionId) !== sameAction(def.id)))
+    const show = (receipt: Record<string, unknown>) => setResult({ ...waiting, answered: true, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
+      warnings: (receipt.warnings as ActionWarning[] | undefined) ?? [], open: receipt.open as 'spells' | undefined,
+      ...(receipt.already ? { untargeted: false, extra: () => send(actorId, def, options, targetIds, area) } : {}) })
     void sendCommand({ type: 'useAction', sceneId: scene?.id, actorId, actionId: def.id, ...(targetIds.length ? { targetIds } : {}),
       ...(area ? { area } : {}), ...(Object.keys(options).length ? { options } : {}) },
       undefined, receipt => {
-        setResult({ ...waiting, answered: true, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
-          warnings: (receipt.warnings as ActionWarning[] | undefined) ?? [], open: receipt.open as 'spells' | undefined })
+        show(receipt)
         if (receipt.open === 'spells') openSpells(actorId)
-      }, ({ message, status, again }) => {
+      }, ({ message, status, again, made }) => {
         setResult(shown => shown?.at === at ? undefined : shown)
         // The card tells it, with the button; the toast would say the same over the Action Bar.
         useRoomStore.getState().setError('')
         // Turned away by the rules (400, 403): the same press would be again, so the card only says why.
         const retry = again ? () => { setResult(waiting); void again() } : status === 409 || status === 429 ? () => send(actorId, def, options, targetIds, area) : undefined
         setLost(list => [...list.filter(item => item.at !== at), { at, actorId, actionId: def.id, name: def.name, message, unsure: Boolean(again),
-          retry: retry && (() => { setLost(rest => rest.filter(item => item.at !== at)); retry() }) }])
+          retry: retry && (() => { setLost(rest => rest.filter(item => item.at !== at)); retry() }),
+          check: made && (async () => {
+            const done = await made()
+            // Pressed, aimed or closed meanwhile: the player would not see it here.
+            if (!done || !checks.current.some(item => item.at === at)) return
+            done.seen()
+            setLost(rest => rest.filter(item => item.at !== at))
+            show(done.receipt)
+          }) }])
       })
   }
   /**
@@ -305,14 +335,20 @@ function ResultCard({ room, result, lost, dm, close }: { room: Snapshot; result:
   const rolls = found.filter(roll => !waiting.has(roll.id))
   const rolling = found.length > rolls.length
   useEffect(() => {
+    // An action still to be sent, or not, waits for the player.
+    if (result.extra) return
     const timer = setTimeout(close, found.length || result.warnings.length ? 20000 : 6000)
     return () => clearTimeout(timer)
-  }, [result.at, found.length])
+  }, [result.at, found.length, Boolean(result.extra)])
   const name = (id?: string) => id ? room.publicActors.find(item => item.id === id)?.name : undefined
   return <section ref={ref} className="action-result" role="region" aria-label={'ผล ' + result.name}>
     <header><b>{result.name}</b>
       <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
     {lost.length > 0 && <LostPresses lost={lost} />}
+    {result.extra && <div className="action-result-warn action-extra" role="status">
+      <p><b>ครั้งนี้ยังไม่ได้ส่ง</b><span className="action-result-label">ครั้งก่อนทำไปแล้ว นี่คือผล</span></p>
+      <button type="button" onClick={result.extra}>ใช้อีกครั้ง</button>
+    </div>}
     {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : result.answered ? 'ส่งแล้ว' : 'กำลังส่ง…'}</p>}
     {rolls.map(roll => <div key={roll.id} className="action-result-roll">
       <p><b className="action-result-total">{roll.total}</b>{roll.outcome && <span className="action-result-outcome"> · {roll.outcome}</span>}

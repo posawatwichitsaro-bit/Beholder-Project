@@ -1,5 +1,6 @@
 import type { Actor, Member, Roll, Room, Scene, Token, UndoStep } from '../shared/model.ts'
 import { controlsActor } from '../shared/model.ts'
+import { tiedTo } from '../shared/effects.ts'
 
 /**
  * Undo for everyone (0.12): each member takes back only what their own
@@ -16,7 +17,8 @@ import { controlsActor } from '../shared/model.ts'
  * Dice: a player's own rolls stand (no re-rolling by undo), so for a step that
  * rolled dice a player gets back only changes to their own creatures (a spent
  * slot, an Action), not the damage the roll did, even when it hit their own
- * creature (a failed save with auto damage). The DM may undo their own
+ * creature (a failed save with auto damage), and not a spell on another of
+ * their creatures that ended with it. The DM may undo their own
  * rolls: the roll stays in the log marked undone, and the HP it took comes back.
  *
  * Redo (0.13, Ctrl+Y / Ctrl+Shift+Z) puts back what this member last undid,
@@ -149,6 +151,15 @@ function onlySpent(before: Actor, now: Actor): Actor {
 }
 
 /**
+ * Another creature of the player's, which the same roll touched only because `casters` lost Concentration (a failed save
+ * dropped one to 0 HP): the spells that ended with it stay ended, like the damage. Everything else on it goes back.
+ */
+function withoutLostSpells(before: Actor, now: Actor, casters: string[]): Actor {
+  const gone = before.effects?.filter(effect => casters.some(id => tiedTo(id, effect)) && !now.effects?.some(item => item.id === effect.id)) ?? []
+  return gone.length ? { ...before, effects: before.effects!.filter(effect => !gone.includes(effect)) } : before
+}
+
+/**
  * After a command: keep what it changed as this member's newest undo step.
  * Moving the table to another scene or starting a new round of a fight clears everyone's steps.
  */
@@ -185,10 +196,13 @@ export function afterCommand(room: Room, member: Member, type: string, before: B
     const whole = acted || type === 'rider' || type === 'weaponMastery'
     if (!whole) changed = changed.filter(unit => own.has(unit.key) || own.has('actor:' + (/:use:(.+)$/.exec(unit.key)?.[1] ?? '')))
     const hurt = whole ? new Set<string>() : new Set(room.rolls.slice(before.rolls).filter(roll => roll.applied && roll.targetId).map(roll => 'actor:' + roll.targetId))
+    // Whoever the damage made lose Concentration, whoever runs them.
+    const focused = (actor: Actor | undefined) => Boolean(actor?.effects?.some(effect => effect.condition === 'Concentration'))
+    const casters = [...hurt].filter(key => focused(JSON.parse(before.texts.get(key) ?? '{}')) && !focused(now.get(key) as Actor | undefined)).map(key => key.slice('actor:'.length))
     changed = changed.flatMap(unit => {
       const current = now.get(unit.key) as Actor | undefined
-      if (!hurt.has(unit.key) || !unit.before || !current) return [unit]
-      const back = onlySpent(unit.before as Actor, current)
+      if (!unit.key.startsWith('actor:') || !hurt.size || !unit.before || !current) return [unit]
+      const back = hurt.has(unit.key) ? onlySpent(unit.before as Actor, current) : withoutLostSpells(unit.before as Actor, current, casters)
       return fingerprint(back) === unit.after ? [] : [{ ...unit, before: back }]
     })
   }

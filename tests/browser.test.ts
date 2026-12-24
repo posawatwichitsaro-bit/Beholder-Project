@@ -5975,6 +5975,8 @@ test('loop r2: a press that did not get through says so and can be sent again, o
   assert.equal(await used(), before + 1)
   await card.getByRole('button', exact('ปิดการ์ดผล')).click()
   // 4. The server did it but both answers were lost: sending again must not do it twice.
+  // (Loop r3: the page would ask by itself whether it was done; here that gets no answer either.)
+  await mira.route(path + '/drops?*', route => route.abort())
   await mira.route(sends, async route => { await route.fetch(); await route.abort() })
   await dodge.click()
   await card.getByText('Dodge ยังไม่ได้รับคำตอบ').waitFor()
@@ -5984,4 +5986,142 @@ test('loop r2: a press that did not get through says so and can be sent again, o
   await card.getByRole('button', exact('ส่งอีกครั้ง')).click()
   await through.waitFor()
   assert.equal(await used(), before + 2, 'the server answered from its receipt')
+})
+
+test('loop r3: an attack whose answer was lost is not made twice by pressing Attack again; a wanted extra attack is one press away', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, state, url, path } = await duelTable(browser, 'Lost answer', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const card = mira.locator('.action-result'), again = card.getByRole('button', exact('ใช้อีกครั้ง'))
+  const attacks = async () => (await state()).rolls.filter(roll => roll.outcome).length
+  const attack = async () => {
+    await mira.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(mira, 7, 7)
+    await mira.mouse.click(at.x, at.y)
+  }
+  const reached = async (count: number) => { for (let i = 0; i < 60 && await attacks() < count; i++) await mira.waitForTimeout(100); assert.equal(await attacks(), count) }
+  const calm = () => mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  // The server does everything, and no answer gets back.
+  const cut = async () => {
+    await mira.route(path + '/commands', async route => { await route.fetch(); await route.abort() })
+    await mira.route(path + '/drops?*', route => route.abort())
+  }
+  const mend = async () => { await mira.unroute(path + '/commands'); await mira.unroute(path + '/drops?*') }
+
+  // 1. Pressed again on the bar before anything is known: the first attack's result, and nothing new.
+  await cut()
+  await attack()
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  await reached(1)
+  // The line comes back, but the page has not asked yet: the press goes out first.
+  await mira.unroute(path + '/commands')
+  await attack()
+  await mira.waitForTimeout(1500)
+  assert.equal(await attacks(), 1, 'pressed again, not attacked again')
+  await card.getByText('ครั้งนี้ยังไม่ได้ส่ง').waitFor()
+  await calm()
+  for (const [width, height] of [[390, 844], [1366, 768], [1280, 800]]) {
+    await mira.setViewportSize({ width, height })
+    await mira.waitForTimeout(400)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost-answer-' + width + '.png' })
+    for (const button of [again, card.getByRole('button', exact('ปิดการ์ดผล'))]) assert.ok(await button.evaluate(onTop), 'the card\'s buttons can be pressed at ' + width)
+  }
+  await mira.waitForTimeout(500)
+  assert.equal(await attacks(), 1, 'the second press did not attack again')
+  const first = (await state()).rolls.find(roll => roll.outcome)!
+  assert.equal(await card.locator('.action-result-total').first().textContent(), String(first.total), 'the card shows what the first one did')
+  assert.equal(await card.locator('.action-lost').count(), 0)
+  // 2. The extra attack was meant: one press sends it, once.
+  await again.click()
+  await reached(2)
+  await calm()
+  assert.equal(await again.count(), 0)
+  // 3. With nothing lost, attack after attack goes out as always.
+  await attack()
+  await reached(3)
+  await calm()
+  // 4. The page asks by itself: the card turns into the result, and the next Attack is a new one.
+  await cut()
+  await attack()
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  await reached(4)
+  await mend()
+  await card.locator('.action-lost').waitFor({ state: 'detached', timeout: 10000 })
+  await calm()
+  assert.equal(await card.locator('.action-result-total').first().textContent(), String((await state()).rolls.filter(roll => roll.outcome)[3].total))
+  await attack()
+  await reached(5)
+  await mira.waitForTimeout(500)
+  assert.equal(await attacks(), 5)
+})
+
+test('loop r3: HP the DM takes from the queue drops at once where the dice are done, and never before a screen\'s own dice', { timeout: 180000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { dm, mira, state, command, join, url, sceneId, galen, ghoul } = await duelTable(browser, 'Queue HP', false)
+  const flat = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await flat.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}'), dice3d: false })))
+  await join(flat, 'Flat')
+  const seats = { dm, mira, flat }
+  const token = (await state()).scenes[0].tokens.find(item => item.actorId === ghoul.id)!.id
+  const watch: Record<string, Awaited<ReturnType<typeof watchResults>>> = {}, vitals: Record<string, Awaited<ReturnType<typeof watchVitals>>> = {}
+  for (const [name, page] of Object.entries(seats)) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    watch[name] = await watchResults(page)
+    vitals[name] = await watchVitals(page, token, 'Ghoul')
+  }
+  const calm = async () => { for (const page of Object.values(seats)) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 }) }
+  const hit = async () => {
+    for (let tries = 0; tries < 10; tries++) {
+      await calm()
+      for (const page of Object.values(seats)) await page.evaluate(() => { const marks = (window as unknown as { resultMarks: Record<string, number> }).resultMarks; for (const key of Object.keys(marks)) delete marks[key] })
+      const before = (await state()).rolls.length
+      await command(mira, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: galen.id, targetId: ghoul.id })
+      const fresh = (await state()).rolls.slice(before)
+      if (fresh.length === 2) return fresh[1]
+    }
+    throw new Error('no hit in 10 tries')
+  }
+  const drops = async (name: string) => (await vitals[name]()).board
+  // 1. The dice rested long ago; the DM presses "หัก HP".
+  await hit()
+  await calm()
+  const was = Object.fromEntries(await Promise.all(Object.keys(seats).map(async name => [name, (await drops(name)).length] as const)))
+  const now = () => Promise.all(Object.values(seats).map(page => page.evaluate(() => performance.now())))
+  const pressed = await now()
+  await dm.getByRole('region', exact('ผลรอจัดการ')).getByRole('button', exact('หัก HP')).click()
+  await dm.waitForTimeout(3500)
+  const wait: Record<string, number> = {}
+  for (const [index, name] of Object.keys(seats).entries()) {
+    const list = await drops(name)
+    assert.equal(list.length, was[name] + 1, name + ': the board HP dropped once')
+    wait[name] = Math.round(list.at(-1)![0] - pressed[index])
+  }
+  t.diagnostic('HP drop after the DM pressed (ms) ' + JSON.stringify(wait))
+  // 2. Settled while every screen's dice still roll: each waits for its own, then drops right away.
+  const roll = await hit()
+  await command(dm, { type: 'damage', sceneId, rollId: roll.id, actorId: ghoul.id, amount: roll.total, damageKind: 'untyped' })
+  await calm()
+  await dm.waitForTimeout(2600)
+  const own: Record<string, number> = {}
+  for (const name of Object.keys(seats)) {
+    const list = await drops(name), marks = await watch[name].marks(), done = (await watch[name].done(roll.total))!
+    assert.equal(list.length, was[name] + 2, name + ': one more drop')
+    own[name] = Math.round(list.at(-1)![0] - done)
+    assert.ok(marks['label ' + roll.total] >= done - 20, name + ': the total too waits for the dice')
+  }
+  t.diagnostic('HP drop after this screen\'s damage dice (ms) ' + JSON.stringify(own))
+  for (const [name, value] of Object.entries(own)) assert.ok(value >= -20 && value < 400, name + ': after its own dice, and right after: ' + value)
+  for (const [name, value] of Object.entries(wait)) assert.ok(value < 700, name + ': no dead wait after the press: ' + value)
+  // 3. HP the DM types in by hand keeps its paced moment.
+  const typed = await now()
+  await command(dm, { type: 'adjustHp', sceneId, actorId: ghoul.id, amount: 90, mode: 'damage' })
+  await dm.waitForTimeout(3000)
+  for (const [index, name] of Object.keys(seats).entries()) {
+    const after = Math.round((await drops(name)).at(-1)![0] - typed[index])
+    assert.ok(after > 2200 && after < 2900, name + ': by hand at the paced moment: ' + after)
+  }
 })

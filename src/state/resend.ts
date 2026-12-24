@@ -13,6 +13,17 @@ export function mayResend(command: Record<string, unknown>, before: Snapshot, no
   return JSON.stringify(footing(command, before)) === JSON.stringify(footing(command, now))
 }
 
+/**
+ * What makes a press of an action "the same one again": who acts, with what, on which turn. Not the target, which a
+ * second try may pick anew. The sheet's main attack and its weapons are one Attack.
+ */
+export function pressKey(command: Record<string, unknown>, room: Snapshot): string | undefined {
+  if (command.type !== 'useAction') return undefined
+  const fight = room.scenes.find(item => item.id === (command.sceneId ?? room.activeSceneId))?.combat
+  return JSON.stringify([room.id, command.sceneId, fight?.id, fight?.round, fight?.turn, command.actorId, sameAction(String(command.actionId))])
+}
+export const sameAction = (actionId: string) => actionId.startsWith('weapon:') ? 'weapon' : actionId
+
 /** What the player decided on: whose turn it is, the attacks on the sheet, and where everyone involved stands (or lies). */
 function footing(command: Record<string, unknown>, room: Snapshot) {
   const scene = room.scenes.find(item => item.id === (command.sceneId ?? room.activeSceneId))
