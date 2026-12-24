@@ -53,12 +53,15 @@
   position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); min-height: 38px; padding: 0 16px;
   white-space: nowrap; font-weight: 700; color: var(--bh-ink-strong); background: var(--hud-brass);
 }
-/* A sideways phone has no height for that line: it sits in the row, on the far side from ไปเทิร์นถัดไป. */
-@media (max-height: 500px) {
-  .table .initiative-bar.won { padding-bottom: 6px; }
-  .table .initiative-won { position: static; transform: none; flex: none; width: 128px; padding: 4px 8px; white-space: normal; }
-  .initiative-won span { display: inline-block; white-space: nowrap; }
+/* On a sideways phone: on the board under the turn order, right of the board tools. An unfolded Action Bar fills that
+   strip, so the offer waits in the corner under it, left of the dice. */
+.table .initiative-won.apart {
+  z-index: 3; top: calc(var(--initiative-height, 112px) + 8px); bottom: auto; left: 132px; transform: none;
+  width: 128px; padding: 4px 8px; white-space: normal;
+  border: 1px solid var(--hud-edge); border-radius: var(--hud-radius); box-shadow: var(--hud-float);
 }
+.table:has(.action-bar:not(.collapsed)) .initiative-won.apart { top: auto; bottom: 8px; }
+.initiative-won span { display: inline-block; white-space: nowrap; }
 @keyframes ember-ring { 0%, 100% { box-shadow: 0 0 0 3px #e0b878, 0 0 14px #ff8a3d88; } 50% { box-shadow: 0 0 0 3px #ffd08a, 0 0 26px #ff8a3dcc; } }
 
 .round-flash { position: absolute; z-index: 4; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; }

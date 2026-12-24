@@ -20,3 +20,9 @@ test("a player's summon is no foe, a Temp monster the DM placed is", () => {
   assert.equal(foesDown(fight('wolf'), [creature('wolf', 'monster', 0, 'ann')], 'dm'), false)
   assert.equal(foesDown(fight('a', 'copy'), [dead, creature('copy', 'monster', 11, 'dm')], 'dm'), false)
 })
+
+test('a standing ally counts by its kind: one the DM runs as a character does not hold the fight open, one run as a monster does', () => {
+  const dead = creature('a', 'monster', 0)
+  assert.equal(foesDown(fight('a', 'guard'), [dead, creature('guard', 'pc', 11)], 'dm'), true)
+  assert.equal(foesDown(fight('a', 'guard'), [dead, creature('guard', 'monster', 11)], 'dm'), false)
+})

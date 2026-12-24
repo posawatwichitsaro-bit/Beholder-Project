@@ -2,7 +2,7 @@ import { Footprints } from 'lucide-react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
 import { feetMoved } from '../../../shared/movement.ts'
 import { speedAllowance } from '../../../shared/actions.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import { ChevronLeft, ChevronRight, HeartPulse, Star } from 'lucide-react'
 import { nextLivingTurn } from '../../../shared/model.ts'
@@ -21,6 +21,13 @@ import { econGlyph, econText } from './economyText.ts'
 import { actionCount, attacksPerAction, freshUse } from '../../../shared/economy.ts'
 import { hiddenLayer, layerOf } from '../../../shared/layers.ts'
 import type { Send } from '../../state/useCommand.ts'
+import { isSideways } from '../actions/prefs.ts'
+
+const onTurnedPhone = (told: () => void) => {
+  const query = matchMedia('(max-height: 500px) and (orientation: landscape)')
+  query.addEventListener('change', told)
+  return () => query.removeEventListener('change', told)
+}
 
 /**
  * The turn order across the top of the map while a fight is on.
@@ -70,6 +77,11 @@ export function InitiativeBar({ scene, room, focus, send }: {
   // The shown HP decides, so the offer never tells a result before this screen's dice rest.
   const won = dm && scene.id === room.activeSceneId && foesDown(fight, room.actors, room.me.id)
   const [ending, setEnding] = useState(false)
+  // One press ends the fight, so the button never comes up where another one was: under the coins, or on a sideways
+  // phone, whose bar has no room for that, on the board beside the board tools. No button of the bar moves.
+  const short = useSyncExternalStore(onTurnedPhone, isSideways)
+  const endOffer = won && <button type="button" className={'initiative-won' + (short ? ' apart' : '')} disabled={ending}
+    onClick={() => { setEnding(true); void send({ type: 'end' }).finally(() => setEnding(false)) }}><span>ศัตรูล้มหมดแล้ว ·</span> <span>จบการต่อสู้</span></button>
   // The DM gets every sheet, a player only their own: so each sees the counters of a creature they run.
   const playingSheet = room.actors.find(actor => actor.id === playing)
   const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedAllowance(playingSheet, fight, room.settings?.encumbrance !== false) } : undefined
@@ -81,7 +93,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
   })() : undefined
 
   return <>
-    <aside ref={rail} className={'initiative-bar' + (won ? ' won' : '')} aria-labelledby="turn-initiative-title" {...movable}>
+    <aside ref={rail} className={'initiative-bar' + (won && !short ? ' won' : '')} aria-labelledby="turn-initiative-title" {...movable}>
       <MoveHandle id="initiative-bar" label="แถบลำดับเทิร์น" />
       <div className="initiative-emblem">
         <CrossedSwordsIcon size={24} />
@@ -89,8 +101,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
         <span className="initiative-label" aria-hidden="true">การต่อสู้</span>
         <span className="initiative-round">รอบ {fight.round}</span>
       </div>
-      {won && <button type="button" className="initiative-won" disabled={ending}
-        onClick={() => { setEnding(true); void send({ type: 'end' }).finally(() => setEnding(false)) }}><span>ศัตรูล้มหมดแล้ว ·</span> <span>จบการต่อสู้</span></button>}
+      {!short && endOffer}
       {dm && <button type="button" className="initiative-step" aria-label="ย้อนเทิร์น" title="ย้อนเทิร์น"
         onClick={() => void send({ type: 'previousTurn', sceneId: scene.id })}><ChevronLeft size={18} aria-hidden="true" /></button>}
       <ol ref={list}>{fight.order.map(({ actorId, initiative }, index) => {
@@ -131,6 +142,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
       {dm && <button type="button" className="initiative-step" aria-label="ไปเทิร์นถัดไป" title="ไปเทิร์นถัดไป"
         onClick={() => void send({ type: 'next', sceneId: scene.id })}><ChevronRight size={18} aria-hidden="true" /></button>}
     </aside>
+    {short && endOffer}
     {roundFlash && <div className="round-flash" aria-hidden="true" data-text={'รอบที่ ' + roundFlash} />}
   </>
 }
