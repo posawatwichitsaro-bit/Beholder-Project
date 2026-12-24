@@ -332,10 +332,12 @@ export async function createApp(database: Database, assetDirectory: string, dist
       }
       // An action, or an attack or a cast from the sheet, pressed again while an earlier press of it got no answer names that one (loop r3). If it was done after
       // all, its receipt answers and this press does nothing. If not, it never will be: its revision passes with this one.
-      const earlier = ['useAction', 'sheetRoll', 'cast'].includes(String(command.type)) ? earlierPresses(command.replaces) : []
+      const earlier = ['useAction', 'sheetRoll', 'cast', 'castSave'].includes(String(command.type)) ? earlierPresses(command.replaces) : []
       if (earlier.length) {
-        const { rows } = await query<{ result: object }>('SELECT result FROM command_receipts WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])', [roomId, id, earlier])
-        if (rows[0]) return { receipt: { ...rows[0].result, already: true } }
+        // Only by their ids, and only the member's own: whether two casts were on the same creatures is for the page to tell from what
+        // its player is shown. An answer that hung on who is dead here would tell them that (loop r7).
+        const { rows } = await query<{ id: string; result: object }>('SELECT command_id AS id, result FROM command_receipts WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])', [roomId, id, earlier])
+        if (rows[0]) return { receipt: { ...rows[0].result, already: true, first: rows[0].id } }
       }
       if (!revisionFree(command) && command.revision !== room.revision) throw new Conflict('ข้อมูลเปลี่ยนแล้ว กรุณาลองอีกครั้ง')
       const clipboardSecret = command.type === 'pasteBoard' && profileSecret(clipboardCookie, req.headers.cookie)
