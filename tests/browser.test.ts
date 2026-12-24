@@ -4138,6 +4138,10 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
     const rolled = dm.waitForResponse(response => response.url().endsWith('/commands') && response.request().postDataJSON()?.type === 'useAction')
     await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 }, button: 'right' })
     await dm.locator('.context-popover').getByRole('button', { name: / · ● Attack/ }).first().click()
+    // The two stand apart, so the attack says it is out of reach and waits for a confirm.
+    const ask = dm.getByRole('region', { name: /^เลือกเป้า · / })
+    await ask.getByText(/อยู่นอกระยะ/).waitFor()
+    await ask.getByRole('button', exact('ยืนยัน')).click()
     const response = await rolled
     assert.equal(response.status(), 200)
     if ((await response.json()).rollId) break
