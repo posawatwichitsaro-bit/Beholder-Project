@@ -24,7 +24,7 @@ export function mayResend(command: Record<string, unknown>, before: Snapshot, no
  *
  * A cast from the sheet (loop r5) stays open with its slot and targets after a lost answer, so it is the same one only
  * with those unchanged. A spell on the Action Bar has both keys: its own, and that of the same cast from the sheet.
- * An area is the same cast wherever it is drawn again, and as its creatures ticked by hand (loop r6); see also `leftOut`.
+ * An area is the same cast wherever it is drawn again, and as its creatures ticked by hand (loop r6); see also `sameCast`.
  */
 export function pressKeys(command: Record<string, unknown>, room: Snapshot): string[] {
   const cast = castOn(command, room)
@@ -44,26 +44,38 @@ function castFrom(command: Record<string, unknown>): Record<string, unknown> | u
   const action = String(command.actionId)
   return command.type === 'useAction' && action.startsWith('spell:') ? { ...command.options as object, ...command, spellId: action.slice('spell:'.length) } : undefined
 }
-/** A cast by its caster, turn, spell and slot (`spell`), and the creatures it is on: ticked, or in the area as this screen shows it. */
-export type CastOn = { spell: string; area: boolean; on: string[] }
+/**
+ * A cast by its caster, turn, spell and slot (`spell`), and the creatures it is on: ticked, or in the area as this screen
+ * showed it. Beside them, as the screen was then: everyone in the scene (`here`), and those dead or perhaps dead (`down`).
+ */
+export type CastOn = { spell: string; area: boolean; on: string[]; here: string[]; down: string[] }
 export function castOn(command: Record<string, unknown>, room: Snapshot): CastOn | undefined {
   const cast = castFrom(command)
   if (!cast) return undefined
   const { spellId, slotLevel, pact, ritual, sceneId, targetIds, area } = cast
+  const here = room.scenes.find(item => item.id === (sceneId ?? room.activeSceneId))?.tokens.map(token => token.actorId) ?? []
   return { spell: pressedOn(command, room) + 'cast:' + JSON.stringify([spellId, slotLevel ?? 0, pact === true, ritual === true]), area: Boolean(area),
-    on: [...new Set(area ? caughtIn(area as Area, sceneId, room) : targetIds as string[] ?? [])].sort() }
+    on: [...new Set(area ? caughtIn(area as Area, sceneId, room) : targetIds as string[] ?? [])].sort(), here, down: here.filter(id => knownDead(id, room) || maybeDead(id, room)) }
 }
 /**
- * One cast drawn as an area and one ticked by hand, with fewer creatures ticked than the area shows: those left out.
- * It is the same cast if the area did not reach them either, being dead. A player's screen is not told that of someone
- * else's character, so the server decides (loop r7). Nothing when the two are not such a pair.
+ * Whether a cast may be an earlier one with no answer, tried again (loop r7). An area is the same cast wherever it is drawn
+ * again, and as its creatures ticked by hand. A creature may be missing on one side if it was or is dead, or has left the
+ * scene: the area passed over it, or it can no longer be picked. Someone else's character at 0 HP counts as dead here: this
+ * screen is not told whether it is, so neither may the answer. A wanted cast is one more press.
  */
-export function leftOut(one: CastOn, other: CastOn): string[] | undefined {
-  if (one.spell !== other.spell || one.area === other.area) return undefined
-  const [area, ticked] = one.area ? [one.on, other.on] : [other.on, one.on]
-  if (!ticked.length || ticked.length === area.length || ticked.some(id => !area.includes(id))) return undefined
-  return area.filter(id => !ticked.includes(id))
+export function sameCast(was: CastOn, now: CastOn): boolean {
+  if (was.spell !== now.spell) return false
+  if (was.area && now.area) return true
+  const added = now.on.filter(id => !was.on.includes(id)), missing = was.on.filter(id => !now.on.includes(id))
+  if (added.length === now.on.length) return false
+  const lostSince = (id: string) => !now.here.includes(id) || (now.down.includes(id) && !was.down.includes(id))
+  // Ticked both times: whoever was added or taken off was meant to be, unless it could not be ticked again.
+  if (!was.area && !now.area) return !added.length && missing.every(lostSince)
+  return (now.area || !added.length) && [...added, ...missing].every(id => was.down.includes(id) || lostSince(id))
 }
+const knownDead = (id: string, room: Snapshot) =>
+  Boolean(room.publicActors.find(item => item.id === id)?.lootable || room.actors.find(item => item.id === id)?.life === 'dead')
+const maybeDead = (id: string, room: Snapshot) => room.publicActors.find(item => item.id === id)?.hp === 0 && !room.actors.some(item => item.id === id)
 /** The sheet's own form for a spell that is not in the catalog: the same when nothing on it was changed. */
 const handCast = ({ label, ability, half, formula, targetId, slotLevel, pact }: Record<string, unknown>) =>
   'castSave:' + JSON.stringify([String(label).trim(), ability, half === true, formula, targetId, slotLevel ?? 0, pact === true])
@@ -74,9 +86,8 @@ function caughtIn(area: Area, sceneId: unknown, room: Snapshot) {
   const outline = areaOutline(area)
   return (room.scenes.find(item => item.id === (sceneId ?? room.activeSceneId))?.tokens ?? []).flatMap(({ actorId, x, y }) => {
     const creature = room.publicActors.find(item => item.id === actorId)
-    const dead = creature?.lootable || room.actors.find(item => item.id === actorId)?.life === 'dead'
     const half = creature ? sizes[creature.size] / 2 : 0
-    return creature && !dead && areaContains(outline, { x: x + half, y: y + half }) ? [actorId] : []
+    return creature && !knownDead(actorId, room) && areaContains(outline, { x: x + half, y: y + half }) ? [actorId] : []
   })
 }
 

@@ -155,6 +155,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
           retry: retry && (() => { setLost(rest => rest.filter(item => item.at !== at)); retry() }),
           check: made && (async () => {
             const done = await made()
+            // Sure to have done nothing: said so. Its button still sends that press, which knows what was done in its place.
+            if (done === 'never') { setLost(rest => rest.map(item => item.at === at ? { ...item, unsure: false, check: undefined, message: 'ไปไม่ถึงเซิร์ฟเวอร์ จึงยังไม่มีอะไรเกิดขึ้น' } : item)); return }
             // Pressed, aimed or closed meanwhile: the player would not see it here.
             if (!done || !checks.current.some(item => item.at === at)) return
             done.seen()

@@ -282,56 +282,71 @@ async function blastTable(t: Parameters<typeof server>[0]) {
   const a1 = await id('A1'), a2 = await id('A2')
   const press = async (extra: object) => ({ type: 'cast', sceneId, actorId: lyra, spellId, slotLevel: 3, commandId: randomUUID(), revision: (await state()).revision, ...extra })
   const drawn = { area: { kind: 'circle', from: { x: 5.5, y: 5.5 }, to: { x: 9.5, y: 5.5 } } }
-  return { dm, mira, path, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spellId,
+  return { dm, bo, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spellId,
     /** Slots left, and how many creatures were asked for a save. */
     spent: async () => { const now = await state(); return [now.actors.find(actor => actor.id === lyra)!.slots, now.rolls.filter(roll => roll.cast).length] } }
 }
 
-test('loop r7: an area and all but the dead of it ticked by hand are one cast; the server decides, and tells nobody who is dead', { timeout: 30000 }, async t => {
-  const { dm, mira, path, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spellId, spent } = await blastTable(t)
-  const others = { targetIds: [a1, a2] }
-  const answer = async (body: object) => { const reply = await send(body); assert.equal(reply.status, 200); return await reply.json() as Record<string, unknown> }
-  // Bram is alive and was hit: leaving him out is another cast, whichever came first.
-  let lost = await press(drawn)
-  await answer(lost)
-  assert.deepEqual(await spent(), ['L1 9/9, L3 8/9', 3])
-  assert.equal((await answer(await press({ ...others, replaces: [{ id: lost.commandId, dead: [bram] }] }))).already, undefined)
-  assert.deepEqual(await spent(), ['L1 9/9, L3 7/9', 5])
-  lost = await press(others)
-  await answer(lost)
-  assert.equal((await answer(await press({ ...drawn, replaces: [{ id: lost.commandId, dead: [bram] }] }))).already, undefined)
-  assert.deepEqual(await spent(), ['L1 9/9, L3 5/9', 10])
+test('loop r7: no retry tells a player whether someone else is dying or dead, on the scene shown or on one that is not', { timeout: 30000 }, async t => {
+  const { dm, bo, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spent } = await blastTable(t)
+  // Another scene, with Bram's token too, that only the DM has open.
+  await run({ type: 'scene', name: 'Vault', cell: 48, originX: 0, originY: 0 })
+  const hidden = (await state()).scenes.find(scene => scene.name === 'Vault')!.id
+  await run({ type: 'place', sceneId: hidden, actorId: bram, role: 'character', x: 5, y: 6 })
+  assert.ok(!JSON.stringify(await state(bo)).includes('Vault'))
+  const own = await press(drawn), never = randomUUID()
+  assert.equal((await send(own)).status, 200)
+  const theirs = { type: 'chat', text: 'hello', commandId: randomUUID() }
+  assert.equal((await send(theirs, bo)).status, 200)
 
-  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
-  assert.equal((await state()).actors.find(actor => actor.id === bram)!.life, 'dead')
-  assert.equal((await state(mira)).publicActors.find(actor => actor.id === bram)!.hasOwnProperty('life'), false)
-  const onBar = { type: 'useAction', spellId: undefined, slotLevel: undefined, actionId: 'spell:' + spellId, options: { slotLevel: 3 }, ...drawn }
-  await run({ type: 'slots', actorId: lyra, slots: 'L1 9/9, L3 9/9' }, mira)
-  let left = 9, saves = 10
-  for (const [first, again] of [[drawn, others], [others, drawn], [onBar, others], [others, onBar]]) {
-    lost = await press(first)
-    const made = await answer(lost)
-    assert.equal(made.dead, undefined, 'not in the answer')
-    assert.deepEqual(await answer(lost), made, 'nor when the same request comes again')
-    const asked = await (await fetch(path + '/drops?ids=' + lost.commandId, { headers: { Cookie: mira } })).json() as { result: object }[]
-    assert.deepEqual(asked.map(item => item.result), [made], 'nor when the page asks')
-    assert.deepEqual(await answer(await press({ ...again, replaces: [{ id: lost.commandId, dead: [bram] }] })), { ...made, already: true, first: lost.commandId })
-    assert.deepEqual(await spent(), ['L1 9/9, L3 ' + --left + '/9', saves += 2])
+  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 9 })
+  const life = async () => (await state()).actors.find(actor => actor.id === bram)!.life
+  /** What a hand-written retry is answered, none of which may be spent on. The revision is an old one, as a retry's may be. */
+  const probes = async () => {
+    const before = await spent(), said: unknown[] = []
+    for (const scene of [sceneId, hidden]) for (const aim of [drawn, { targetIds: [a1, a2] }, { targetIds: [bram] }])
+      for (const replaces of [[{ id: own.commandId, dead: [bram] }], [{ id: own.commandId, dead: [] }], [own.commandId], [never], [theirs.commandId]]) {
+        const reply = await send(await press({ ...aim, sceneId: scene, replaces, revision: 1 }))
+        said.push([reply.status, await reply.json()])
+      }
+    assert.deepEqual(await spent(), before)
+    return said
   }
-  // A2 was hit: leaving it out too is another cast. And a lost one that never arrived does nothing later.
-  lost = await press(drawn)
-  await answer(lost)
-  assert.equal((await answer(await press({ targetIds: [a1], replaces: [{ id: lost.commandId, dead: [a2, bram] }] }))).already, undefined)
-  assert.deepEqual(await spent(), ['L1 9/9, L3 ' + (left -= 2) + '/9', saves += 3])
-  await run({ type: 'slots', actorId: lyra, slots: 'L1 9/9, L3 9/9' }, mira)
-  const never = await press(drawn)
-  assert.equal((await answer(await press({ ...others, replaces: [{ id: never.commandId, dead: [bram] }] }))).already, undefined)
-  assert.equal((await send(never)).status, 409)
-  assert.deepEqual(await spent(), ['L1 9/9, L3 8/9', saves + 2])
-  // Nobody else can press on it, and nonsense is refused.
-  assert.equal((await (await send(await press({ ...others, replaces: [{ id: lost.commandId, dead: [bram] }] }), dm)).json() as { already?: boolean }).already, undefined)
-  for (const replaces of [[{ id: 'x', dead: [] }], [{ id: lost.commandId }], [{ id: lost.commandId, dead: 'x' }], [null], [{ id: lost.commandId, dead: Array(201).fill(bram) }]])
-    assert.equal((await send(await press({ ...others, replaces }))).status, 400)
+  const dying = await probes()
+  assert.equal(await life(), 'dying')
+  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
+  assert.equal(await life(), 'dead')
+  assert.deepEqual(await probes(), dying)
+  // Only the member's own press answers, by its id; the rest is refused.
+  assert.deepEqual(dying.map(item => (item as [number, { already?: boolean }])).map(([status, body]) => body.already ? 'own' : status),
+    Array.from({ length: 6 }, () => [400, 400, 'own', 409, 409]).flat())
+  assert.ok(!/"(life|dead)"/.test(JSON.stringify(dying)))
+  // Nor do the answers of real casts: an area over the body, its receipt asked for again, and the page's question.
+  const over = await press(drawn)
+  for (let i = 0; i < 2; i++) assert.ok(!/"(life|dead)"/.test(await (await send(over)).text()))
+  assert.equal((await state()).actors.find(actor => actor.id === lyra)!.slots, 'L1 9/9, L3 7/9')
+  assert.equal((await (await send(await press({ ...drawn, replaces: [over.commandId] }), dm)).json() as { already?: boolean }).already, undefined, 'not even the DM presses on another\'s')
+})
+
+test('loop r7: a retry after one lost answer spends nothing and hits nobody again, though the DM has removed or revived someone since', { timeout: 30000 }, async t => {
+  const { send, run, state, sceneId, bram, a1, a2, press, drawn, spent } = await blastTable(t)
+  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
+  let left = 9, saves = 0
+  for (const [first, again] of [[drawn, { targetIds: [a1, a2] }], [{ targetIds: [a1, a2] }, drawn]]) for (const change of [
+    async () => run({ type: 'heal', actorId: bram, amount: 5 }),
+    async () => run({ type: 'removeToken', sceneId, tokenId: (await state()).scenes[0].tokens.find(token => token.actorId === bram)!.id })
+  ]) {
+    const lost = await press(first)
+    const made = await (await send(lost)).json()
+    const now = ['L1 9/9, L3 ' + --left + '/9', saves += 2]
+    assert.deepEqual(await spent(), now)
+    await change()
+    assert.deepEqual(await (await send(await press({ ...again, replaces: [lost.commandId] }))).json(), { ...made, already: true, first: lost.commandId })
+    assert.deepEqual(await spent(), now)
+    // As it was, for the next one.
+    if (!(await state()).scenes[0].tokens.some(token => token.actorId === bram)) await run({ type: 'place', sceneId, actorId: bram, role: 'character', x: 5, y: 6 })
+    if ((await state()).actors.find(actor => actor.id === bram)!.life !== 'dead') await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
+  }
 })
 
 test('loop r7: a spell filled in by hand, pressed again after a lost answer, asks for one save and spends one slot', { timeout: 30000 }, async t => {

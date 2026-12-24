@@ -6513,8 +6513,9 @@ test('loop r7: a spell filled in by hand and lost is one cast when sent again, a
 
 /** Fireball from the Action Bar around A1 and A2. */
 async function barFireball(mira: Page) {
-  await mira.getByRole('region', exact('Action Bar ของ Galen')).getByRole('group', exact('เวท')).getByRole('button', { name: /Fireball/ }).click()
-  const place = mira.getByRole('button', { name: /วางพื้นที่|เลือกตำแหน่ง/ })
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+  await bar.getByRole('group', exact('เวท')).getByRole('button', { name: /Fireball/ }).click()
+  const place = bar.getByRole('button', { name: /วางพื้นที่|เลือกตำแหน่ง/ })
   if (await place.count()) await place.first().click()
   await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
   const from = await squareAt(mira, 14, 3), to = await squareAt(mira, 15, 3)
@@ -6558,50 +6559,120 @@ test('loop r7: the Action Bar\'s card stops offering a spell that was then cast 
   await reached('L1 1/9, L2 3/3, L3 5/9', 0, 8)
 })
 
-test('loop r7: Fireball lost over someone else\'s dead character, then the living ticked by hand, is one cast; over a dying one it is two', { timeout: 60000 }, async t => {
+/** Bram, someone else's character, between A1 and A2: at 0 HP, and dead or only dying, which Mira's screen is not told. */
+async function fallen({ dm, state, command, sceneId }: Awaited<ReturnType<typeof lostTable>>, life: 'dying' | 'dead') {
+  await command(dm, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Bram', hp: 10, maxHp: 10, ac: 10 } })
+  const find = async () => (await state()).actors.find(actor => actor.name === 'Bram')!
+  const { id } = await find()
+  const place = () => command(dm, { type: 'place', sceneId, actorId: id, role: 'character', x: 14, y: 4 })
+  const hurt = (amount: number) => command(dm, { type: 'adjustHp', sceneId, actorId: id, mode: 'damage', amount })
+  await place()
+  await hurt(life === 'dead' ? 200 : 10)
+  assert.equal((await find()).life, life)
+  return { place, kill: () => hurt(200), revive: () => command(dm, { type: 'heal', actorId: id, amount: 5 }),
+    remove: async () => command(dm, { type: 'removeToken', sceneId, tokenId: (await state()).scenes[0].tokens.find(token => token.actorId === id)!.id }) }
+}
+
+test('loop r7: Fireball lost over someone else\'s character at 0 HP, then the others ticked by hand, is one cast, dying or dead alike', { timeout: 60000 }, async t => {
   const browser = await edge()
   t.after(() => browser.close())
-  const { dm, mira, path, state, command, sceneId, lose, reached, notSent, shot, draw, tick, cast } = await lostTable(browser, 'Dead friend', 'Spells')
-  await command(dm, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Bram', hp: 10, maxHp: 10, ac: 10 } })
-  const bram = async (cookie = dm) => (await (await cookie.request.get(path)).json() as Snapshot)
-  const id = (await state()).actors.find(actor => actor.name === 'Bram')!.id
-  await command(dm, { type: 'place', sceneId, actorId: id, role: 'character', x: 14, y: 4 })
-  const hurt = (amount: number) => command(dm, { type: 'adjustHp', sceneId, actorId: id, mode: 'damage', amount })
-  // Dying: the area reached Bram, so ticking only the others is another cast.
-  await hurt(10)
-  let mend = await lose(draw)
-  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 3)
-  await tick('Fireball', 'A1', 'A2')
-  await cast('Fireball')
-  await reached('L1 1/9, L2 3/3, L3 7/9', 0, 5)
-  assert.equal(await notSent.count(), 0)
-  await mend()
-  await mira.locator('.toast').getByText('ทำไปแล้ว 1 ครั้ง').waitFor({ timeout: 10000 })
+  const table = await lostTable(browser, 'Fallen friend', 'Spells'), { lose, reached, notSent, shot, draw, tick, cast } = table
+  const bram = await fallen(table, 'dying')
+  let left = 9, saves = 0
+  const one = async (hit: number) => reached('L1 1/9, L2 3/3, L3 ' + left + '/9', 0, saves += hit)
+  for (const life of ['dying', 'dead']) {
+    if (life === 'dead') await bram.kill()
+    let mend = await lose(draw)
+    left--
+    await one(life === 'dying' ? 3 : 2)
+    await tick('Fireball', 'A1', 'A2')
+    await cast('Fireball')
+    await notSent.waitFor()
+    await one(0)
+    if (life === 'dead') await shot('dead-friend')
+    // Wanted: one more press.
+    await tick('Fireball', 'A1', 'A2')
+    await cast('Fireball')
+    left--
+    await one(2)
+    assert.equal(await notSent.count(), 0)
+    await mend()
+    // Someone still standing left out: a cast of its own at once.
+    mend = await lose(draw)
+    left--
+    await one(life === 'dying' ? 3 : 2)
+    await tick('Fireball', 'A1')
+    await cast('Fireball')
+    left--
+    await one(1)
+    assert.equal(await notSent.count(), 0)
+    await mend()
+    await table.mira.locator('.toast').getByText('ทำไปแล้ว 1 ครั้ง').waitFor({ timeout: 10000 })
+  }
+})
 
-  await hurt(200)
-  assert.equal((await bram()).actors.find(actor => actor.id === id)!.life, 'dead')
-  assert.equal(JSON.stringify((await bram(mira)).publicActors.find(actor => actor.id === id)).includes('"life"'), false, 'a player is not told')
-  mend = await lose(draw)
-  await reached('L1 1/9, L2 3/3, L3 6/9', 0, 7)
+test('loop r7: a Fireball from the bar that never arrived, then cast from the sheet, is not cast again though the DM removes the body or revives it', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await lostTable(browser, 'Late button', 'Spells'), { mira, path, reached, shot, tick, cast, notSent } = table
+  const bram = await fallen(table, 'dead')
+  const card = mira.locator('.action-result'), resend = card.getByRole('button', exact('ส่งอีกครั้ง')), again = card.getByRole('button', exact('ใช้อีกครั้ง'))
+  const cut = async () => { for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort()) }
+  const mend = async () => { for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url) }
+  // Only the bar's press is lost: the sheet's cast takes its place, and the card with its button is gone.
+  await cut()
+  await barFireball(mira)
+  await resend.waitFor()
+  await mend()
   await tick('Fireball', 'A1', 'A2')
   await cast('Fireball')
-  await notSent.waitFor()
-  await reached('L1 1/9, L2 3/3, L3 6/9', 0, 7)
-  await shot('dead-friend')
-  // Ticked first and lost, then drawn: also one. Then a wanted one, and one of them alone, are casts of their own.
-  await tick('Fireball', 'A1', 'A2')
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  assert.equal(await resend.count(), 0)
+  await shot('card-settled')
+
+  // The sheet's answer is lost as well, so the card is still there when the DM changes the table.
+  let left = 8, saves = 2
+  for (const change of [bram.remove, bram.revive]) {
+    if (change === bram.revive) { await bram.place(); await mira.waitForTimeout(300) }
+    await cut()
+    await barFireball(mira)
+    await resend.waitFor()
+    await mira.unroute(path + '/commands')
+    await mira.route(path + '/commands', async route => { await route.fetch(); await route.abort() })
+    await tick('Fireball', 'A1', 'A2')
+    await cast('Fireball')
+    await mira.locator('.toast[role=alert]').waitFor()
+    const now = ['L1 1/9, L2 3/3, L3 ' + --left + '/9', 0, saves += 2]
+    await reached(...now)
+    await change()
+    await mira.unroute(path + '/commands')
+    // The sheet lies over the card at this size: pressed all the same.
+    await resend.dispatchEvent('click')
+    await again.waitFor()
+    await reached(...now)
+    await mend()
+    await card.getByRole('button', exact('ปิดการ์ดผล')).dispatchEvent('click')
+  }
+  assert.equal(await notSent.count(), 0)
+})
+
+test('loop r7: a press that never arrived says so once the table has moved on, and can still be made on purpose', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, path, reached, shot, tick, cast } = await lostTable(browser, 'Never arrived card', 'Spells')
+  const card = mira.locator('.action-result'), resend = card.getByRole('button', exact('ส่งอีกครั้ง'))
+  for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort())
+  await barFireball(mira)
+  await card.getByText('Fireball ยังไม่ได้รับคำตอบ').waitFor()
+  for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url)
+  // Another target from the sheet is another cast: the lost one is not done by it, and no longer in doubt.
+  await tick('Fireball', 'Ghoul')
   await cast('Fireball')
-  await reached('L1 1/9, L2 3/3, L3 5/9', 0, 9)
-  await mend()
-  mend = await lose(async () => { await tick('Fireball', 'A1', 'A2'); await cast('Fireball') })
-  await reached('L1 1/9, L2 3/3, L3 4/9', 0, 11)
-  await draw()
-  await notSent.waitFor()
-  await reached('L1 1/9, L2 3/3, L3 4/9', 0, 11)
-  await mend()
-  await lose(draw)
-  await reached('L1 1/9, L2 3/3, L3 3/9', 0, 13)
-  await tick('Fireball', 'A1')
-  await cast('Fireball')
-  await reached('L1 1/9, L2 3/3, L3 2/9', 0, 14)
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 1)
+  await card.getByText('Fireball ยังไม่ได้ทำ').waitFor({ timeout: 10000 })
+  assert.equal(await card.getByText('ไม่นับสองครั้ง').count(), 0)
+  await shot('card-never')
+  await resend.dispatchEvent('click')
+  await reached('L1 1/9, L2 3/3, L3 7/9', 0, 3)
+  assert.equal(await resend.count(), 0)
 })

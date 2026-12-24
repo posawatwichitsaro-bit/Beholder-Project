@@ -11,7 +11,6 @@ import { landedKept } from '../shared/model.ts'
 import type { Member, Room, TableSummary } from '../shared/model.ts'
 import { addLog, applyCommand, Conflict, copyBoardSelection, Forbidden, snapshot, text } from './commands.ts'
 import type { BoardPiece, Command } from './commands.ts'
-import { deadInArea } from './commands/spells.ts'
 import { Invalid } from './rules.ts'
 import type { Database, Query } from './store.ts'
 import { libraryRoutes } from './library.ts'
@@ -304,21 +303,15 @@ export async function createApp(database: Database, assetDirectory: string, dist
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
     const ids = String(req.query.ids ?? '').split(',')
     if (ids.length > 50 || ids.some(key => !uuid.test(key))) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
-    const { rows } = await database.query<{ id: string; revision: number; result: Receipt }>(
+    const { rows } = await database.query<{ id: string; revision: number; result: object }>(
       `SELECT command_id AS id, (result->>'revision')::int AS revision, result FROM command_receipts
        WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])`, [req.params.id, id, ids])
-    res.json(rows.map(row => ({ ...row, result: told(row.result) })))
+    res.json(rows)
   })
-  /** A receipt as its member may read it. `dead` is the server's own note: who lay dead in the area the command drew. */
-  type Receipt = Record<string, unknown> & { dead?: string[] }
-  const told = ({ dead: _dead, ...receipt }: Receipt) => receipt
-  const presses = new Set(['useAction', 'sheetRoll', 'cast', 'castSave'])
-  /** The presses a command says it is again: by id, or with those who must have been dead for it to be the same cast (loop r7). */
-  const earlierPresses = (value: unknown): { id: string; dead: string[] }[] => {
+  const earlierPresses = (value: unknown): string[] => {
     if (value === undefined) return []
-    const list = Array.isArray(value) ? value.map(item => typeof item === 'string' ? { id: item, dead: [] } : item) : []
-    if (!Array.isArray(value) || value.length > 20 || list.some(item => typeof item?.id !== 'string' || !uuid.test(item.id) || !Array.isArray(item.dead) || item.dead.length > 200)) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
-    return list
+    if (!Array.isArray(value) || value.length > 20 || value.some(key => typeof key !== 'string' || !uuid.test(key))) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
+    return value
   }
   app.post('/api/rooms/:id/commands', async (req, res) => {
     const command = req.body as Command
@@ -330,22 +323,21 @@ export async function createApp(database: Database, assetDirectory: string, dist
       const room = await roomBy(query, roomId, true)
       const member = memberOf(room, id)
       const key = [roomId, id, command.commandId, JSON.stringify(command)]
-      const { rows } = await query<{ matches: boolean; result: Receipt }>(
+      const { rows } = await query<{ matches: boolean; result: object }>(
         'SELECT payload = $4::jsonb AS matches, result FROM command_receipts WHERE room_id=$1 AND member_id=$2 AND command_id=$3', key
       )
       if (rows[0]) {
         if (!rows[0].matches) throw new Conflict('รหัสคำสั่งนี้ถูกใช้แล้ว')
-        return { receipt: told(rows[0].result) }
+        return { receipt: rows[0].result }
       }
-      const press = presses.has(String(command.type)), dead = press ? deadInArea(room, command) : []
       // An action, or an attack or a cast from the sheet, pressed again while an earlier press of it got no answer names that one (loop r3). If it was done after
       // all, its receipt answers and this press does nothing. If not, it never will be: its revision passes with this one.
-      const earlier = press ? earlierPresses(command.replaces) : []
+      const earlier = ['useAction', 'sheetRoll', 'cast', 'castSave'].includes(String(command.type)) ? earlierPresses(command.replaces) : []
       if (earlier.length) {
-        const { rows } = await query<{ id: string; result: Receipt }>('SELECT command_id AS id, result FROM command_receipts WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])', [roomId, id, earlier.map(item => item.id)])
-        // An area and the same creatures ticked by hand: only those the area left out as dead may be missing. Whichever of the two drew it knows.
-        const done = rows.find(row => earlier.some(item => item.id === row.id && item.dead.every(key => (command.area === undefined ? row.result.dead ?? [] : dead).includes(key))))
-        if (done) return { receipt: { ...told(done.result), already: true, first: done.id } }
+        // Only by their ids, and only the member's own: whether two casts were on the same creatures is for the page to tell from what
+        // its player is shown. An answer that hung on who is dead here would tell them that (loop r7).
+        const { rows } = await query<{ id: string; result: object }>('SELECT command_id AS id, result FROM command_receipts WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])', [roomId, id, earlier])
+        if (rows[0]) return { receipt: { ...rows[0].result, already: true, first: rows[0].id } }
       }
       if (!revisionFree(command) && command.revision !== room.revision) throw new Conflict('ข้อมูลเปลี่ยนแล้ว กรุณาลองอีกครั้ง')
       const clipboardSecret = command.type === 'pasteBoard' && profileSecret(clipboardCookie, req.headers.cookie)
@@ -358,7 +350,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
       if (isDrop(command)) room.landed = { ...room.landed, [member.id]: [...(room.landed?.[member.id] ?? []), command.commandId as string].slice(-landedKept) }
       await save(query, room)
       const receipt = { revision: room.revision, ...output }
-      await query('INSERT INTO command_receipts VALUES ($1,$2,$3,$4,$5)', [...key, JSON.stringify({ ...receipt, ...(dead.length ? { dead } : {}) })])
+      await query('INSERT INTO command_receipts VALUES ($1,$2,$3,$4,$5)', [...key, JSON.stringify(receipt)])
       return { room, receipt }
     })
     if (result.room) publish(result.room)
