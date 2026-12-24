@@ -244,6 +244,12 @@
   .table .initiative-entry .initiative-portrait { margin-block: 2px; }
   .table .initiative-entry[aria-current=step] .initiative-portrait { margin-block: 4px 3px; }
 }
+@media (min-width: 761px) and (max-width: 1279px) and (min-height: 501px) {
+  /* Beside an open dock the Death Save takes a row of its own, as on a phone. */
+  .table:has(> .hud-dock:not([hidden])) .turn-banner:has(.turn-banner-down) { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .table:has(> .hud-dock:not([hidden])) .turn-banner:has(.turn-banner-down) .turn-banner-text { max-width: none; }
+  .table:has(> .hud-dock:not([hidden])) .turn-banner-down { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; }
+}
 @media (min-width: 761px) and (max-width: 1439px) {
   /* Two short rows of chips, as beside an open dock: one long row lay over the map and
      its drag handle covered tokens near the top, so they could not be picked up. */

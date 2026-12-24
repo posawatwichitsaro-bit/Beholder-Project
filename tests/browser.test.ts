@@ -5845,6 +5845,27 @@ test('loop r2: a downed player gets the Death Save on their turn banner, and its
     assert.ok((await roll.boundingBox())!.height >= 40, 'and is a big button' + at)
     assert.ok(await banner.locator('.turn-banner-end').evaluate(onTop), 'End Turn stays' + at)
     assert.equal(await banner.locator('.death-saves').getAttribute('aria-label'), 'Death Save · ผ่าน 0/3 · พลาด 0/3')
+    // Beside an open sheet and on a phone held sideways too.
+    if (dice3d) {
+      const cut: string[] = []
+      for (const docked of [false, true]) for (const [width, height] of [[1366, 768], [1024, 768], [844, 390], [667, 375]]) {
+        // Loaded at that size: a sideways phone starts with its Action Bar and menu folded.
+        await mira.setViewportSize({ width, height })
+        await mira.reload()
+        await roll.waitFor()
+        if (docked) await openPanel(mira, 'ชีตในห้อง')
+        await mira.waitForTimeout(600)
+        const name = width + (docked ? ' docked' : '')
+        if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/down-fit-' + name.replace(' ', '-') + '.png' })
+        for (const button of ['.turn-banner-save', '.turn-banner-end']) if (!await banner.locator(button).evaluate(onTop)) cut.push(button + ' ' + name)
+        if (await banner.evaluate(element => { const box = element.getBoundingClientRect(); return [...element.querySelectorAll('button, .death-saves')].some(item => { const own = item.getBoundingClientRect(); return own.width > 0 && (own.right > box.right + 1 || own.left < box.left - 1) }) })) cut.push('spills ' + name)
+      }
+      assert.deepEqual(cut, [])
+      await mira.setViewportSize(viewport)
+      await mira.reload()
+      await roll.waitFor()
+      await mira.waitForTimeout(600)
+    }
     const watch = await watchResults(mira), changes = await watchBanner(mira)
     await roll.click()
     await waitInPage(mira, async id => (await (await fetch('/api/rooms/' + id)).json()).rolls.length === 1, roomIdOf(url)!)
