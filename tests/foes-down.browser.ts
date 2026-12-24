@@ -110,5 +110,11 @@ for (const [width, height, touch] of [[844, 390, true], [1366, 768, false]] as c
     await dm.keyboard.press('Control+z')
     await offer.waitFor()
     assert.ok(await fight(), 'undo brings the fight back')
+    // Pressed once, the everyday way. (The Action Bar comes back folded with the fight.)
+    sent.length = 0
+    await (touch ? offer.tap() : offer.click())
+    await offer.waitFor({ state: 'detached' })
+    assert.equal(await fight(), undefined)
+    assert.deepEqual(sent, ['end'])
   })
 }
