@@ -6022,7 +6022,12 @@ test('loop r3: an attack whose answer was lost is not made twice by pressing Att
   assert.equal(await attacks(), 1, 'pressed again, not attacked again')
   await card.getByText('ครั้งนี้ยังไม่ได้ส่ง').waitFor()
   await calm()
-  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost-answer.png' })
+  for (const [width, height] of [[390, 844], [1366, 768], [1280, 800]]) {
+    await mira.setViewportSize({ width, height })
+    await mira.waitForTimeout(400)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost-answer-' + width + '.png' })
+    for (const button of [again, card.getByRole('button', exact('ปิดการ์ดผล'))]) assert.ok(await button.evaluate(onTop), 'the card\'s buttons can be pressed at ' + width)
+  }
   await mira.waitForTimeout(500)
   assert.equal(await attacks(), 1, 'the second press did not attack again')
   const first = (await state()).rolls.find(roll => roll.outcome)!

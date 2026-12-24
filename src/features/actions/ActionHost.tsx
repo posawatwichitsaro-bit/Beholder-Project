@@ -346,8 +346,7 @@ function ResultCard({ room, result, lost, dm, close }: { room: Snapshot; result:
       <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
     {lost.length > 0 && <LostPresses lost={lost} />}
     {result.extra && <div className="action-result-warn action-extra" role="status">
-      <p><b>ครั้งนี้ยังไม่ได้ส่ง</b></p>
-      <p className="action-result-label">การกดครั้งก่อนที่ยังไม่ได้รับคำตอบทำไปแล้ว นี่คือผลของครั้งนั้น</p>
+      <p><b>ครั้งนี้ยังไม่ได้ส่ง</b><span className="action-result-label">ครั้งก่อนทำไปแล้ว นี่คือผล</span></p>
       <button type="button" onClick={result.extra}>ใช้อีกครั้ง</button>
     </div>}
     {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : result.answered ? 'ส่งแล้ว' : 'กำลังส่ง…'}</p>}
