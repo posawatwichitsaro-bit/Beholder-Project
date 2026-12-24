@@ -270,6 +270,8 @@ export type Roll = {
   at?: number
   /** The DM took this roll back (0.12 undo): it stays in the log, struck through. */
   undone?: boolean
+  /** Rolls made together for several creatures (an area's saves, the DM's "all"): their dice are thrown once on screen. */
+  batch?: string
   /** 0.32: an ability check by this creature (against `dc` when known), for Tactical Mind; `tactical` once it was used. */
   check?: { actorId: string; dc?: number; tactical?: boolean }
 }

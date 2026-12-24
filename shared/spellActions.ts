@@ -29,6 +29,23 @@ export function spellBeams(spell: Pick<Spell, 'name' | 'level'>, slotLevel: numb
   return beams ? beams.base + beams.perSlot * Math.max(0, slotLevel - spell.level) : undefined
 }
 
+/**
+ * Spells the SRD words for one creature (read through the catalog, not guessed): a click on it is the whole choice.
+ * A spell attack without beams is one creature too. Anything not here still takes several targets and a confirm.
+ */
+const oneTarget = new Set(['Animal Friendship', 'Animal Messenger', 'Banishment', 'Befuddlement', 'Bestow Curse', 'Blight', 'Blindness/Deafness',
+  'Charm Monster', 'Charm Person', 'Command', 'Contagion', 'Counterspell', 'Cure Wounds', 'Disintegrate', 'Dissonant Whispers', 'Dominate Beast',
+  'Dominate Monster', 'Dominate Person', 'Finger of Death', 'Flesh to Stone', 'Geas', 'Harm', 'Healing Word', 'Hellish Rebuke', 'Hideous Laughter',
+  'Hold Monster', 'Hold Person', 'Inflict Wounds', 'Irresistible Dance', 'Mind Spike', 'Phantasmal Killer', 'Polymorph', 'Power Word Stun',
+  'Ray of Enfeeblement', 'Sacred Flame', 'Suggestion', 'Vicious Mockery'])
+
+/** How many creatures a one-creature spell takes at a slot level (Hold Person: one more per slot above); undefined when it isn't one. */
+export function spellTargetCount(spell: Pick<Spell, 'name' | 'level' | 'attack' | 'higherLevels'>, slotLevel: number) {
+  if (!spell.attack && !oneTarget.has(spell.name)) return undefined
+  return 1 + (addsTargets(spell) ? Math.max(0, slotLevel - spell.level) : 0)
+}
+const addsTargets = (spell: Pick<Spell, 'higherLevels'>) => /one additional (creature|Beast|Humanoid) for each/i.test(spell.higherLevels ?? '')
+
 /** Every slot a spell of `level` can use, ordinary then Pact; Pact Magic only offers its own (highest) level. */
 export function slotChoices(sheet: Pick<Sheet, 'slots' | 'pactSlots'>, level: number): SlotChoice[] {
   if (level === 0) return []
@@ -72,6 +89,7 @@ export function spellAction(actor: Pick<Actor, 'classLevel' | 'spellAttack' | 's
   else steps.push({ kind: 'note', text: spell.name })
   const choices = slotChoices(actor, spell.level)
   const beams = spellBeams(spell, slotLevel, level)
+  const count = spellTargetCount(spell, slotLevel)
   const area = areaFor(spell)
   const target: ActionDef['target'] = area ? 'none' : spell.healing ? 'ally' : spell.attack || spell.save || spell.damage ? 'enemy'
     : /^Self/i.test(spell.range) ? 'self' : 'creature'
@@ -82,13 +100,14 @@ export function spellAction(actor: Pick<Actor, 'classLevel' | 'spellAttack' | 's
     source: 'spell', cost: [spellCost(spell.castingTime)],
     consumes: spell.level > 0 ? [{ kind: 'slot', level: slotLevel }] : [],
     ...(spellRange(spell.range) ? { range: spellRange(spell.range) } : {}),
-    target, ...(beams ? { maxTargets: beams, repeatTargets: true } : spell.healing || spell.save || spell.attack ? { maxTargets: 12 } : {}),
+    target, ...(beams ? { maxTargets: beams, repeatTargets: true } : spell.healing || spell.save || spell.attack ? { maxTargets: count ?? 12 } : {}),
     steps,
     ...(choices.length ? { options: [{ key: 'slot' as const, choices }] } : {}),
     spell: {
       id: spell.id, level: spell.level, castingTime: spell.castingTime, range: spell.range, duration: spell.duration,
       concentration: spell.concentration, ritual: spell.ritual, description: spell.description,
       ...(spell.higherLevels ? { higherLevels: spell.higherLevels } : {}),
+      ...(!beams && !area && count && addsTargets(spell) ? { targetPerSlot: true } : {}),
       ...(area ? { area: { ...area, label: spell.name + ' · ' + spell.area!.size + ' ft ' + areaLabels[area.kind] } } : {}),
       ...(beams ? { beams: spell.name === 'Eldritch Blast' ? { base: beams, perSlot: 0 } : { base: beamSpells[spell.name].base, perSlot: beamSpells[spell.name].perSlot } } : {})
     }

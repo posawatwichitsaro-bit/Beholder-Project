@@ -56,6 +56,8 @@ export type SpellInfo = {
   area?: { kind: AreaKind; squares: number; label: string }
   /** Darts, rays or beams: base count at the spell's own level, plus perSlot for each slot above (see beamsAt). */
   beams?: { base: number; perSlot: number }
+  /** A one-creature spell that takes one more creature per slot above its own (Hold Person). */
+  targetPerSlot?: boolean
 }
 export type ActionDef = {
   id: string; name: string; label?: string; source: ActionSource

@@ -74,7 +74,7 @@ import { sendCommand } from '../../state/useCommand.ts'
 import { XpAward } from '../combat/XpAward.tsx'
 import { OpportunityCards } from '../combat/OpportunityCards.tsx'
 import type { Command } from '../../state/useCommand.ts'
-import { ActionHost, aimNote, aimPick, barActor, hasSpells, tokenMenuActions } from '../actions/ActionHost.tsx'
+import { ActionHost, aimNote, barActor, hasSpells, tokenMenuActions } from '../actions/ActionHost.tsx'
 import { useSpellLookup } from '../spells/catalog.ts'
 import type { Aim } from '../actions/ActionHost.tsx'
 
@@ -201,6 +201,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [barPick, setBarPick] = useState<string>()
   const [unfoldBar, setUnfoldBar] = useState<string>()
   const fireAction = useRef<(aim: Aim) => void>(undefined)
+  const pickTarget = useRef<(actorId: string) => void>(undefined)
   // 0.32: the token menu lists spells too (the catalog loads once someone here has a spellbook).
   const spellLookup = useSpellLookup(room.actors.some(hasSpells))
   /** A player's attack target, set by clicking a creature on the board or picking it on the sheet. */
@@ -838,7 +839,7 @@ export function Table({ account, changeAccount }: AccountProps) {
         gridOverride={calibratingScene ? gridPreview : undefined}
         focus={cameraFocus} areaKind={spellArea?.kind ?? (combatOpen ? areaKind : undefined)} preview={!spellArea && combatOpen ? areaPreview : undefined}
         targeting={aim ? { actorId: aim.actorId, ...aim.def.range, picked: aim.picked,
-          pick: actorId => setAim(current => current && aimPick(current, actorId)),
+          pick: actorId => pickTarget.current?.(actorId),
           label: actorId => aimNote(room, scene, aim, actorId) } : undefined}
         areaSize={spellArea?.squares} areaLabel={spellArea && 'ลากเพื่อวาง ' + spellArea.label + ' · Esc ยกเลิก'}
         onArea={area => {
@@ -959,7 +960,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       <DamageQueue room={room} send={send} />
       <RiderOffers room={room} send={commandHere} />
       <ActionHost room={room} scene={scene} selectedId={boardSelected || undefined} barPick={barPick} clearSelected={() => { setBoardSelected(''); setBarPick(undefined) }}
-        unfold={unfoldBar} setUnfold={setUnfoldBar} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction}
+        unfold={unfoldBar} setUnfold={setUnfoldBar} aim={aim} setAim={setAim} openSpells={showSpells} fireRef={fireAction} pickRef={pickTarget}
         drawArea={(shape, done) => setSpellArea({ ...shape, done })} />
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />

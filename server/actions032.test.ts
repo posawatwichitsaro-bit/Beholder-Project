@@ -5,7 +5,7 @@ import { blankSheet } from '../shared/model.ts'
 import type { Actor, Member, Room, Roll } from '../shared/model.ts'
 import { applyCommand, snapshot } from './commands.ts'
 import { actionBar, actionsFor, actionWarnings, findAction, knownCreatures } from '../shared/actions.ts'
-import { beamsAt, slotChoices } from '../shared/spellActions.ts'
+import { beamsAt, slotChoices, spellTargetCount } from '../shared/spellActions.ts'
 import { monsterActions, statBlockEntries } from '../shared/monsterActions.ts'
 import { serverSpell } from './spellCatalog.ts'
 import { parseSlots } from '../shared/conditions.ts'
@@ -331,4 +331,79 @@ test('QA 0.32: healing with no target from the bar is rolled for the DM; picking
   const self = (run(mira, { type: 'customAction', actorId: 'monk', action: { name: 'Breathe', cost: 'bonus', heal: '5', target: 'self' } }) as { actionId: string }).actionId
   use('monk', { actionId: self })
   assert.equal(paladin.hp, 15, 'a self heal lands')
+})
+
+/** Fireball over both goblins, and Hold Person on the monk: two monster saves and a player's own. */
+function savesWaiting() {
+  const t = table()
+  t.fight('wiz')
+  t.use('wiz', { actionId: 'spell:' + spell('fireball'), area: { kind: 'circle', from: { x: 1.5, y: 2 }, to: { x: 1.5, y: 3 } } })
+  const extra = t.use('wiz', { actionId: 'spell:' + spell('hold-person'), targetIds: ['monk'] })
+  const waiting = t.room.rolls.filter(roll => roll.cast && !roll.cast.resolved)
+  const goblins = waiting.filter(roll => ['g1', 'g2'].includes(roll.cast!.targetId))
+  assert.equal(goblins.length, 2)
+  return { ...t, goblins, own: rollOf(t.room, extra.rollIds.at(-1)!) }
+}
+const pendingOf = (room: Room) => room.rolls.filter(roll => roll.applied === false && !roll.undone)
+const goblin = (room: Room, key: string) => room.actors.find(actor => actor.id === key)!
+
+test('the DM settles the whole queue at once: monster saves, then their damage, each as one undo', () => {
+  const { room, run, goblins, own } = savesWaiting()
+  const saves = [...goblins, own].map(roll => ({ rollId: roll.id }))
+  assert.throws(() => run(mira, { type: 'settleQueue', saves }), 'players cannot')
+  run(dm, { type: 'settleQueue', saves })
+  assert.ok(goblins.every(roll => rollOf(room, roll.id).cast!.resolved))
+  assert.ok(!rollOf(room, own.id).cast!.resolved, 'a character rolls its own save')
+  const hits = pendingOf(room)
+  assert.equal(hits.length, 2)
+  assert.ok(hits[0].batch && hits[0].batch === hits[1].batch, 'thrown together on screen')
+  assert.throws(() => run(dm, { type: 'settleQueue', saves }), /ถูกจัดการไปแล้ว/)
+  assert.equal(pendingOf(room).length, 2, 'no second roll')
+
+  // The DM's own number for one of them counts, and a repeat takes nothing more.
+  const damage = hits.map((roll, index) => ({ rollId: roll.id, amount: index ? roll.total : 7, damageKind: 'fire' }))
+  const lost = Object.fromEntries(hits.map((roll, index) => [roll.targetId!, index ? roll.total : 7]))
+  assert.throws(() => run(mira, { type: 'settleQueue', damage }))
+  run(dm, { type: 'settleQueue', damage })
+  const after = () => ['g1', 'g2'].map(key => 200 - goblin(room, key).hp)
+  assert.deepEqual(after(), [lost.g1, lost.g2])
+  assert.throws(() => run(dm, { type: 'settleQueue', damage }), /ถูกจัดการไปแล้ว/)
+  assert.deepEqual(after(), [lost.g1, lost.g2])
+
+  run(dm, { type: 'undo' })
+  assert.deepEqual(after(), [0, 0])
+  assert.equal(pendingOf(room).length, 2)
+  run(dm, { type: 'redo' })
+  assert.deepEqual(after(), [lost.g1, lost.g2])
+  assert.equal(pendingOf(room).length, 0)
+})
+
+test('one undo takes back the saves rolled together', () => {
+  const { room, run, goblins } = savesWaiting()
+  run(dm, { type: 'settleQueue', saves: goblins.map(roll => ({ rollId: roll.id })) })
+  run(dm, { type: 'undo' })
+  assert.ok(goblins.every(roll => !rollOf(room, roll.id).cast!.resolved))
+  assert.equal(pendingOf(room).length, 0)
+})
+
+test('the autoDamage rule covers damage after a save too', () => {
+  const { room, run, goblins } = savesWaiting()
+  run(dm, { type: 'settings', settings: { autoDamage: true } })
+  run(dm, { type: 'settleQueue', saves: goblins.map(roll => ({ rollId: roll.id })) })
+  assert.equal(pendingOf(room).length, 0)
+  assert.ok(goblin(room, 'g1').hp < 200 && goblin(room, 'g2').hp < 200)
+})
+
+test('one-creature spells take one target; an upcast Hold Person takes more; the rest keep several', () => {
+  const count = (slug: string, level: number) => spellTargetCount(serverSpell(spell(slug))!, level)
+  assert.equal(count('fire-bolt', 0), 1)
+  assert.equal(count('cure-wounds', 3), 1)
+  assert.equal(count('hold-person', 2), 1)
+  assert.equal(count('hold-person', 4), 3)
+  for (const slug of ['bane', 'mass-healing-word', 'beacon-of-hope']) assert.equal(count(slug, 3), undefined)
+  // Every name on the list is a real catalog spell, and none says it reaches several creatures at its own level.
+  const { spells } = JSON.parse(readFileSync(new URL('../public/data/srd-spells.json', import.meta.url), 'utf8')) as { spells: { name: string; level: number; attack?: 'melee'; area?: unknown; description: string; higherLevels?: string }[] }
+  const single = spells.filter(item => !item.attack && spellTargetCount(item, item.level) === 1)
+  assert.equal(single.length, 37)
+  for (const item of single) assert.ok(!item.area && !/^[^.]*(up to \w+ creatures|each creature|any number)/i.test(item.description), item.name)
 })

@@ -8,14 +8,6 @@ import type { SpellLookup } from '../../../shared/spellActions.ts'
 import { scalesCleanly } from '../../../shared/spells.ts'
 import { costMarks } from './costMarks.ts'
 
-/**
- * 0.32: one panel for every choice an action needs before it goes (Context/RELEASE_0.32_PLAN.md 2.2) — the slot,
- * Ritual, how many points, which way, which skill, Prone or push — asked together, with the defaults already
- * picked, so pressing an action is always the same: pick the action, check the panel, confirm (Enter).
- * The bar and the token menu both use it.
- */
-export const asksOptions = (def: ActionDef, fighting: boolean) => Boolean(def.options?.length || (def.spell?.ritual && !fighting))
-
 const slotKey = (slot: Pick<SlotChoice, 'level' | 'pact'>) => (slot.pact ? 'p' : '') + slot.level
 const needsTarget = (def: ActionDef) => def.target === 'enemy' || def.target === 'ally' || def.target === 'creature'
 const signed = (value: number) => (value >= 0 ? '+' : '') + value
@@ -33,6 +25,12 @@ export function stepsText(steps: ActionStep[]) {
   }).filter(Boolean).join(' · ')
 }
 
+/**
+ * 0.32: one panel for every choice an action needs before it goes (Context/RELEASE_0.32_PLAN.md 2.2) — the slot,
+ * Ritual, how many points, which way, which skill, Prone or push — asked together, with the defaults already
+ * picked, so pressing an action is always the same: pick the action, check the panel, confirm (Enter).
+ * The bar and the token menu both use it.
+ */
 export function ActionOptions({ def, actor, fighting, spells, initial, confirm, cancel, floating }: {
   def: ActionDef; actor: Actor; fighting: boolean; spells?: SpellLookup
   /** Already chosen elsewhere (Advantage from the right-click menu). */

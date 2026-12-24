@@ -1,0 +1,16 @@
+import type { ActionDef, UseActionOptions } from '../../../shared/actions.ts'
+
+/** Does pressing this action open the option panel first? */
+export const asksOptions = (def: ActionDef, fighting: boolean) => Boolean(def.spell?.ritual && !fighting) || Boolean(def.options?.length && !onlySlot(def))
+
+/**
+ * The options of a spell with nothing to choose: its slot is the only choice and one kind of slot is left — its own
+ * level, or Pact Magic. A higher slot is never spent without asking, and neither is one that isn't there.
+ */
+export function onlySlot(def: ActionDef): UseActionOptions | undefined {
+  const [option, ...others] = def.options ?? []
+  if (!def.spell || option?.key !== 'slot' || others.length) return undefined
+  const left = option.choices.filter(choice => choice.left > 0)
+  if (left.length !== 1 || !(left[0].pact || left[0].level === def.spell.level)) return undefined
+  return { slotLevel: left[0].level, ...(left[0].pact ? { pact: true } : {}) }
+}

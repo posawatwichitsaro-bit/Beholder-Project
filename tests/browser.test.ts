@@ -2329,9 +2329,8 @@ test('0.32: a wizard casts from the Action Bar: upcast Magic Missile with darts 
   assert.deepEqual([...missileBody.targetIds].sort(), [goblinA.id, goblinA.id, goblinA.id, goblinB.id, goblinB.id].sort())
   await waitInPage(mira, async arg => /L3 1\/2/.test((await (await fetch(arg.path)).json()).actors.find((actor: { id: string }) => actor.id === arg.id).slots), { path, id: lyra.id })
 
-  // Fireball: the slot panel, then its 20-ft sphere is dragged onto the board; the area goes out instead of targets.
+  // Fireball: level 3 is its only slot, so no slot panel; its 20-ft sphere is dragged onto the board and goes out instead of targets.
   await spells.getByRole('button', exact('Fireball')).click()
-  await bar.getByRole('group', exact('ตัวเลือก Fireball')).getByRole('button', exact('วางพื้นที่')).click()
   await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
   const fireball = useActionSent(mira)
   await mira.mouse.move(bAt.x, bAt.y)
@@ -2346,9 +2345,9 @@ test('0.32: a wizard casts from the Action Bar: upcast Magic Missile with darts 
 
   // Hold Person keeps Concentration; the ◎ chip's X ends it through the Action system.
   await spells.getByRole('button', exact('Hold Person')).click()
-  await bar.getByRole('group', exact('ตัวเลือก Hold Person')).getByRole('button', exact('เลือกเป้า')).click()
+  // Level 2 is the only slot left for it: one creature, so the click on it casts.
+  await mira.getByRole('region', exact('เลือกเป้า · Hold Person')).waitFor()
   await mira.mouse.click(aAt.x, aAt.y)
-  await mira.getByRole('region', exact('เลือกเป้า · Hold Person')).getByRole('button', exact('ยืนยัน')).click()
   const end = bar.getByRole('button', exact('จบสมาธิ Hold Person'))
   await end.waitFor()
   const ended = useActionSent(mira)
@@ -2550,10 +2549,6 @@ async function barAttack(page: Page, state: () => Promise<Snapshot>) {
     await page.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(page, 7, 7)
     await page.mouse.click(at.x, at.y)
-    await page.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click({ timeout: 5000 }).catch(async error => {
-      await page.screenshot({ path: process.env.BEHOLDER_SHOTS ? process.env.BEHOLDER_SHOTS + '/bar-attack-failed.png' : 'bar-attack-failed.png' })
-      throw error
-    })
     let fresh: Snapshot['rolls'] = []
     for (let wait = 0; wait < 50 && !fresh.length; wait++) { await page.waitForTimeout(100); fresh = (await state()).rolls.slice(before) }
     if (fresh[0] && fresh[0].outcome !== 'พลาด') return { attack: fresh[0].total, damage: fresh[1].total }
@@ -4460,7 +4455,6 @@ test('0.32.2: the DM Action Bar keeps its size beside the combat panel and the q
     await bar.getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(dm, 6, 7)
     await dm.mouse.click(at.x, at.y)
-    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
     await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
   }
   await queue.first().waitFor()
@@ -4511,7 +4505,6 @@ test('0.32.2: at 1024 px and on small phones the DM Action Bar, the queue and th
     await bar.getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(dm, 6, 7)
     await dm.mouse.click(at.x, at.y)
-    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
     await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
   }
   await queue.first().waitFor()
@@ -5652,4 +5645,67 @@ test('floating panels: the rail brings a covered window to the front, and closes
   assert.equal(await log.count(), 0, 'the second closes it')
   await rail.click()
   assert.ok(await log.evaluate(onTop), 'opened again, it is on top')
+})
+
+test('an attack is two clicks, a habitual Enter keeps the turn, and the DM settles a Fireball on five goblins in two', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, sceneId, galen, ghoul } = await duelTable(browser, 'Fewer clicks', false)
+  const spell = (slug: string) => 'srd-5.2.1:spell:' + slug
+  await command(mira, { type: 'sheet', actorId: galen.id, sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Wizard 5', hp: 40, maxHp: 44, ac: 17, attack: 60, damage: '1d8+50',
+    spellDC: 40, spellAttack: 60, slots: 'L3 2/2', spellbook: [{ id: spell('fireball'), prepared: true }] } })
+  for (const [x, y] of [[13, 6], [14, 6], [13, 7], [14, 7], [13, 8]])
+    await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Goblin ' + x + y, hp: 300, maxHp: 300 }, x, y })
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  const turn = async () => { const fight = (await state()).scenes[0].combat!; return fight.round + ':' + fight.turn }
+  const before = await turn()
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+
+  // Fireball: its only slot needs no panel. Then two clicks settle five saves and five hits.
+  await bar.getByRole('button', exact('Fireball')).click()
+  await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
+  const from = await squareAt(mira, 13, 7)
+  await mira.mouse.move(from.x, from.y)
+  await mira.mouse.down()
+  await mira.mouse.move(from.x + 48, from.y, { steps: 5 })
+  await mira.mouse.up()
+  const queue = dm.getByRole('region', { name: 'ผลรอจัดการ' })
+  const shot = async (page: Page, name: string) => { if (process.env.BEHOLDER_SHOTS) await page.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + name + '.png' }) }
+  const goblins = async () => (await state()).actors.filter(actor => actor.name.startsWith('Goblin'))
+  await queue.getByRole('button', { name: /^ทอยเซฟมอนสเตอร์ทั้งหมด/ }).waitFor()
+  const asked = (await state()).combatQueue!.length
+  assert.equal(asked, 5, 'every goblin is asked')
+  await shot(dm, 'dm-saves')
+  await queue.getByRole('button', exact('ทอยเซฟมอนสเตอร์ทั้งหมด (' + asked + ')')).click()
+  const all = queue.getByRole('button', exact('หัก HP ทั้งหมด (' + asked + ')'))
+  // Five saves and five hits share two throws: the DM waits seconds, not one throw per goblin.
+  await all.waitFor({ timeout: 10000 })
+  assert.ok((await goblins()).every(actor => actor.hp === 300), 'nothing is taken before the DM says so')
+  await shot(dm, 'dm-damage')
+  await dm.setViewportSize({ width: 390, height: 844 })
+  await dm.waitForTimeout(400)
+  await shot(dm, 'dm-damage-phone')
+  await dm.setViewportSize({ width: 1280, height: 800 })
+  await all.click()
+  await queue.waitFor({ state: 'detached', timeout: 15000 })
+  assert.ok((await goblins()).every(actor => actor.hp < 300))
+
+  // The attack: the button, then the Ghoul. Enter right after, as when it had to be confirmed, does not end the turn.
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  await bar.getByRole('button', { name: /Attack/ }).first().click()
+  await mira.getByRole('region', exact('เลือกเป้า · Attack')).waitFor()
+  await shot(mira, 'player-aim')
+  const sent = useActionSent(mira)
+  const at = await squareAt(mira, 7, 7)
+  await mira.mouse.click(at.x, at.y)
+  await mira.keyboard.press('Enter')
+  const body = (await sent).postDataJSON()
+  assert.equal(body.actionId, 'weapon:main')
+  assert.deepEqual(body.targetIds, [ghoul.id])
+  assert.equal(await mira.getByRole('region', exact('เลือกเป้า · Attack')).count(), 0)
+  await mira.waitForTimeout(500)
+  assert.equal(await turn(), before, 'still the same turn')
 })
