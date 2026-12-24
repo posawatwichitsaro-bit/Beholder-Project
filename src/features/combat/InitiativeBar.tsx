@@ -16,6 +16,7 @@ import { MoveHandle, useMovable } from '../../ui/index.ts'
 import { acOf, hasCondition } from '../../../shared/effects.ts'
 import { TurnChips } from './TurnChips.tsx'
 import { downTag } from './downTag.ts'
+import { foesDown } from './foesDown.ts'
 import { econGlyph, econText } from './economyText.ts'
 import { actionCount, attacksPerAction, freshUse } from '../../../shared/economy.ts'
 import { hiddenLayer, layerOf } from '../../../shared/layers.ts'
@@ -25,7 +26,8 @@ import type { Send } from '../../state/useCommand.ts'
  * The turn order across the top of the map while a fight is on.
  * The current combatant is larger with an ember ring; the next one is marked.
  * Clicking a portrait centres the camera for you only. The DM also gets
- * back / next controls. A new round flashes "รอบที่ N" over the map.
+ * back / next controls, and the end of the fight once every foe is down
+ * (an offer: nothing ends by itself). A new round flashes "รอบที่ N" over the map.
  */
 export function InitiativeBar({ scene, room, focus, send }: {
   scene: Scene; room: Snapshot; focus: (actorId: string) => void; send: Send
@@ -65,6 +67,9 @@ export function InitiativeBar({ scene, room, focus, send }: {
   const owned = new Set(room.actors.map(actor => actor.id))
   // HP waits for its moment: `room` is the held one (state/pacing.ts, useHeldRoom in Table).
   const playing = fight.order[fight.turn]?.actorId
+  // The shown HP decides, so the offer never tells a result before this screen's dice rest.
+  const won = dm && scene.id === room.activeSceneId && foesDown(fight, room.actors, room.me.id)
+  const [ending, setEnding] = useState(false)
   // The DM gets every sheet, a player only their own: so each sees the counters of a creature they run.
   const playingSheet = room.actors.find(actor => actor.id === playing)
   const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedAllowance(playingSheet, fight, room.settings?.encumbrance !== false) } : undefined
@@ -76,7 +81,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
   })() : undefined
 
   return <>
-    <aside ref={rail} className="initiative-bar" aria-labelledby="turn-initiative-title" {...movable}>
+    <aside ref={rail} className={'initiative-bar' + (won ? ' won' : '')} aria-labelledby="turn-initiative-title" {...movable}>
       <MoveHandle id="initiative-bar" label="แถบลำดับเทิร์น" />
       <div className="initiative-emblem">
         <CrossedSwordsIcon size={24} />
@@ -123,6 +128,8 @@ export function InitiativeBar({ scene, room, focus, send }: {
       })}</ol>
       {dm && <button type="button" className="initiative-step" aria-label="ไปเทิร์นถัดไป" title="ไปเทิร์นถัดไป"
         onClick={() => void send({ type: 'next', sceneId: scene.id })}><ChevronRight size={18} aria-hidden="true" /></button>}
+      {won && <button type="button" className="initiative-won" disabled={ending}
+        onClick={() => { setEnding(true); void send({ type: 'end' }).finally(() => setEnding(false)) }}>ศัตรูล้มหมดแล้ว · จบการต่อสู้</button>}
     </aside>
     {roundFlash && <div className="round-flash" aria-hidden="true" data-text={'รอบที่ ' + roundFlash} />}
   </>

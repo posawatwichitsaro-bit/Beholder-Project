@@ -47,6 +47,12 @@
 .initiative-entry[aria-current=step] .initiative-name { color: var(--bh-text-strong); font-weight: 600; }
 .initiative-score { font: 700 12px var(--bh-font-display); color: #b3a184; }
 .table .initiative-step { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; flex: none; border-radius: 50%; border-color: var(--bh-line); background: var(--bh-surface-2); color: var(--bh-brass-bright); }
+/* Every foe is down: the DM's offer to end the fight, on its own line under the coins (the panels below step down). */
+.table .initiative-bar.won { padding-bottom: 50px; }
+.table .initiative-won {
+  position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); min-height: 38px; padding: 0 16px;
+  white-space: nowrap; font-weight: 700; color: var(--bh-ink-strong); background: var(--hud-brass);
+}
 @keyframes ember-ring { 0%, 100% { box-shadow: 0 0 0 3px #e0b878, 0 0 14px #ff8a3d88; } 50% { box-shadow: 0 0 0 3px #ffd08a, 0 0 26px #ff8a3dcc; } }
 
 .round-flash { position: absolute; z-index: 4; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; }
