@@ -5905,17 +5905,26 @@ test('loop r2: in a big fight the DM can press next and back turn at every deskt
   await dm.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
   const next = dm.getByRole('button', exact('ไปเทิร์นถัดไป')), back = dm.getByRole('button', exact('ย้อนเทิร์น'))
   const covered: string[] = []
-  for (const docked of [false, true]) {
+  for (const docked of ['', ' combat panel', ' docked']) {
     await dm.setViewportSize({ width: 1366, height: 768 })
-    if (docked) await openPanel(dm, 'ชีตในห้อง')
+    if (docked === ' combat panel') await openPanel(dm, 'การต่อสู้')
+    if (docked === ' docked') { await dm.getByRole('navigation', { name: 'ระบบในห้อง' }).getByRole('button', exact('การต่อสู้')).click(); await openPanel(dm, 'ชีตในห้อง') }
     for (const width of [1024, 1280, 1366, 1440, 1536, 1920]) {
       await dm.setViewportSize({ width, height: 768 })
       await dm.waitForTimeout(250)
-      for (const [name, button] of [['next', next], ['back', back], ['tools', dm.locator('.board-tools button').first()], ['select', dm.locator('.board-tools button:not(.move-handle)').first()]] as const) if (!await button.evaluate(onTop)) covered.push(name + ' ' + width + (docked ? ' docked' : ''))
-      if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/order-' + width + (docked ? '-dock' : '') + '.png', clip: { x: 0, y: 0, width, height: 260 } })
+      for (const [name, button] of [['next', next], ['back', back], ['tools', dm.locator('.board-tools button').first()], ['select', dm.locator('.board-tools button:not(.move-handle)').first()]] as const) if (!await button.evaluate(onTop)) covered.push(name + ' ' + width + docked)
+      if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/order-' + width + docked.replaceAll(' ', '-') + '.png', clip: { x: 0, y: 0, width, height: 260 } })
     }
   }
   assert.deepEqual(covered, [], 'nothing lies over the turn buttons, nor the bar over the board tools')
+  // A short turn order stays in the middle of the board, over the squares it always covered.
+  await dm.getByRole('button', { name: /^ปิด/ }).and(dm.locator('.hud-dock button')).first().click()
+  await dm.setViewportSize({ width: 1366, height: 768 })
+  await command(dm, { type: 'end', sceneId })
+  await command(dm, { type: 'combat', sceneId, participants: [galen.id, ghoul.id] })
+  await dm.waitForFunction(() => document.querySelectorAll('.initiative-entry').length === 2)
+  await dm.waitForTimeout(250)
+  assert.ok(await dm.locator('.initiative-bar').evaluate(element => { const box = element.getBoundingClientRect(); return Math.abs((box.left + box.right) / 2 - innerWidth / 2) < 2 }), 'centred when it fits')
   const turn = async () => (await state()).scenes[0].combat!.turn
   const before = await turn()
   await dm.setViewportSize({ width: 1366, height: 768 })
