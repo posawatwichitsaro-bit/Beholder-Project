@@ -160,7 +160,7 @@ export function connectRoom(roomId: string) {
     const current = request = new AbortController()
     const limit = setTimeout(() => current.abort(), pollTimeoutMs)
     const began = asked = Date.now()
-    let answering = false
+    let answering = false, unchanged = false
     // Doubted or not, the request itself is left to go on: on a slow line it may still answer.
     listen()
     const reached = () => {
@@ -179,8 +179,10 @@ export function connectRoom(roomId: string) {
       const answer = await apiSince<Snapshot>(roomPath(roomId), tag, { signal: current.signal }, reached)
       if (!closed) {
         heard = Date.now()
-        // One quick answer does not make a slow line quick.
-        if (answer.value) pace = Math.max(heard - began, pace * .75)
+        // One quick answer does not make a slow line quick, but a few do (loop r11). "Not changed" is no less a sign: in a room
+        // where nobody moves nothing else comes, and a line remembered as slow would be found dead only after half a minute.
+        unchanged = !answer.value
+        pace = Math.max(heard - began, pace * (unchanged ? .5 : .75))
         tag = answer.tag
         acceptPolled(roomId, answer.value)
         expectPush()
@@ -193,7 +195,8 @@ export function connectRoom(roomId: string) {
       clearTimeout(silent)
       silent = undefined
       if (request === current) request = undefined
-      if (!closed) poll = setTimeout(tick, patience(pollMs, 1, pollMostMs))
+      // One that brought no room held nothing up, so the next need not wait longer.
+      if (!closed) poll = setTimeout(tick, unchanged ? pollMs : patience(pollMs, 1, pollMostMs))
     }
   }
   poll = setTimeout(tick, pollMs)
