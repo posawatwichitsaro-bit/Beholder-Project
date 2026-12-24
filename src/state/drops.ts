@@ -11,9 +11,9 @@ export type Square = { x: number; y: number }
 export type Dropped = { id: string; from: Square; to: Square }
 /**
  * `key`: its command id. `after`: this member's newest drop the screen knew of when it was let go.
- * `revision`: the room the server made of it, once the server has told us.
+ * `revision`: the room the server made of it, once the server has told us. `walk`: for an arrow step, those it belongs to.
  */
-type Drop = { key: string; after?: string; sceneId: string; to: Map<string, Square>; revision?: number }
+type Drop = { key: string; after?: string; sceneId: string; to: Map<string, Square>; revision?: number; walk?: Walk }
 
 /**
  * Drops the server has not confirmed on this screen yet, oldest first. A dropped piece stays where it was let go: the
@@ -72,18 +72,52 @@ export const dropTokens = (sceneId: string, tokens: Dropped[]) =>
 export const dropObject = (sceneId: string, object: Dropped) =>
   drop(sceneId, [object], { type: 'moveObject', sceneId, objectId: object.id, ...object.to })
 
-/** The command names the squares themselves, so the server can take it on any later room and it still ends there. */
-async function drop(sceneId: string, pieces: Dropped[], command: Command): Promise<boolean> {
+/**
+ * A drop's command names the squares themselves, so the server can take it on any later room and it still ends there.
+ * A step's is relative (`walk`): refused, it takes the unanswered steps after it along.
+ */
+async function drop(sceneId: string, pieces: Dropped[], command: Command, walk?: Walk): Promise<boolean> {
   const key = commandId()
   const { revision, landed } = currentRoom()
   useDrops.setState(state => ({ drops: [...state.drops.filter(item => waiting(item, revision)),
-    { key, after: landed?.at(-1), sceneId, to: new Map(pieces.map(piece => [piece.id, piece.to])) }] }))
+    { key, after: landed?.at(-1), sceneId, to: new Map(pieces.map(piece => [piece.id, piece.to])), walk }] }))
+  const failed = () => {
+    if (!walk) { forget(key); return }
+    walk.stopped = true
+    useDrops.setState(state => ({ drops: state.drops.filter(item => item.walk !== walk || item.revision !== undefined) }))
+  }
   let confirmed = false
   const sent = await sendCommand({ ...command, commandId: key }, undefined, receipt => {
     if (typeof receipt.revision !== 'number') return
     confirmed = true
     useDrops.setState(state => ({ drops: state.drops.map(item => item.key === key ? { ...item, revision: receipt.revision as number } : item) }))
-  }, () => forget(key))
-  if (!confirmed) forget(key)
+  }, failed, walk && (() => !walk.stopped && useRoomStore.getState().room?.activeSceneId === sceneId))
+  if (!confirmed) failed()
   return sent
+}
+
+/** Arrow steps shown but not answered yet; a key pressed (or repeating) beyond that is ignored, never saved for later. */
+export const stepLimit = 5
+/** Steps that stand on each other: once one is refused, those after it are not sent. */
+type Walk = { waiting: number; stopped: boolean }
+let walk: Walk = { waiting: 0, stopped: false }
+
+/**
+ * One square with an arrow key, shown at once like a drop. Every square is still its own `stepCharacter`, in order with
+ * whatever else is pressed, so the server counts the walk square by square. False when it was ignored or did not happen.
+ */
+export async function stepToken(sceneId: string, tokenId: string, by: Square): Promise<boolean> {
+  const { room } = useRoomStore.getState()
+  const served = room?.activeSceneId === sceneId && room.scenes.find(scene => scene.id === sceneId)
+  if (!room || !served) return false
+  if (walk.stopped) walk = { waiting: 0, stopped: false }
+  const mine = walk
+  if (mine.waiting >= stepLimit) return false
+  const from = withDrops(served, useDrops.getState().drops, room.revision).tokens.find(token => token.id === tokenId)
+  if (!from) return false
+  mine.waiting++
+  try {
+    return await drop(sceneId, [{ id: tokenId, from, to: { x: from.x + by.x, y: from.y + by.y } }],
+      { type: 'stepCharacter', sceneId, tokenId, dx: by.x, dy: by.y }, mine)
+  } finally { mine.waiting-- }
 }

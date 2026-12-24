@@ -1,6 +1,7 @@
 import { appVersion } from '../../../shared/version.ts'
 import { useHeldRoom } from '../../state/pacing.ts'
 import { dropObject, dropTokens } from '../../state/drops.ts'
+import { useArrowSteps } from './useArrowSteps.ts'
 import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
@@ -80,9 +81,6 @@ import type { Aim } from '../actions/ActionHost.tsx'
 
 type Point = { x: number; y: number }
 type TokenPlacement = { sceneId: string; source: TokenSource; role?: TokenRole }
-const arrowSteps: Record<string, Point> = {
-  ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }
-}
 /** The closest living creature on the other side from whoever's turn it is: the DM's default target. */
 function nearestFoe(room: Snapshot, scene?: Scene) {
   const fight = scene?.combat
@@ -391,32 +389,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     return () => window.removeEventListener('keydown', key)
   }, [])
   const keyboardSceneId = !dm ? scene?.id : undefined
-  useEffect(() => {
-    if (!mainTokenId || !keyboardSceneId) return
-    const queue: Point[] = []
-    let stepping = false
-    let cancelled = false
-    async function step() {
-      stepping = true
-      while (!cancelled && currentRoom().activeSceneId === keyboardSceneId && queue.length) {
-        const direction = queue.shift()!
-        if (!await send({ type: 'stepCharacter', tokenId: mainTokenId, sceneId: keyboardSceneId, dx: direction.x, dy: direction.y })) break
-      }
-      queue.length = 0
-      stepping = false
-    }
-    function key(event: KeyboardEvent) {
-      const direction = arrowSteps[event.key]
-      if (!direction || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-        document.querySelector('.scrim, .context-popover') ||
-        (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, summary, [contenteditable]'))) return
-      event.preventDefault()
-      if (queue.length < 4) queue.push(direction)
-      if (!stepping) void step()
-    }
-    window.addEventListener('keydown', key)
-    return () => { cancelled = true; window.removeEventListener('keydown', key) }
-  }, [mainTokenId, keyboardSceneId])
+  useArrowSteps(mainTokenId, keyboardSceneId)
   function switchView(id: string) {
     setFocusScene(id); setPlacing(undefined); setPlacementPoint(undefined); setCombatTarget('')
     setObjectTarget(undefined); setLootTarget(undefined); setObjectImport(undefined); setObjectPlacement(undefined); setItemPlacement(undefined)
