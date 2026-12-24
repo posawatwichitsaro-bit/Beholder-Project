@@ -3,7 +3,7 @@ import type { Roll } from '../../../shared/model.ts'
 import { usePrefs } from '../../state/prefs.ts'
 import { diceOutcome, dieOf, faceOf } from './diceOutcome.ts'
 import type { DiceOutcome } from './diceOutcome.ts'
-import { playDiceSound } from './sound.ts'
+import { playDiceSound, prepareSound } from './sound.ts'
 import { currentPace } from '../../state/pacing.ts'
 import './dice3d/reveal.css'
 import { diceFor, diceForAll } from './dice3d/plan.ts'
@@ -47,6 +47,7 @@ export function DiceReveal({ rolls }: { rolls: Roll[] }) {
     })
     return () => cancelAnimationFrame(frame)
   }, [dice3d])
+  useEffect(() => sound ? prepareSound() : undefined, [sound])
   const [settled, setSettled] = useState<number>()
   const [failed, setFailed] = useState<number>()
   const [leaving, setLeaving] = useState<number>()

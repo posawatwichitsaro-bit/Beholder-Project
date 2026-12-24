@@ -44,13 +44,19 @@ export function wood(impacts: Impact[], rate: number) {
       amplitude *= fade
     }
   }
-  const delays = reflections(rate)
+  // Written out, not a loop over the delays: it runs for every sample of a throw, before the dice move.
+  // Rounding after each echo keeps the sum the same to the bit.
+  const [d1, d2, d3, d4] = reflections(rate)
+  const echo = .097, round = Math.fround
   let peak = 1.65
   for (let j = 0; j < data.length; j++) {
-    for (const delay of delays) {
-      if (j >= delay) data[j] += .097 * data[j - delay]
-    }
-    peak = Math.max(peak, Math.abs(data[j]))
+    let level = data[j]
+    if (j >= d1) level = round(level + echo * data[j - d1])
+    if (j >= d2) level = round(level + echo * data[j - d2])
+    if (j >= d3) level = round(level + echo * data[j - d3])
+    if (j >= d4) level = round(level + echo * data[j - d4])
+    data[j] = level
+    peak = Math.max(peak, Math.abs(level))
   }
   for (let j = 0; j < data.length; j++) data[j] *= .79 / peak
   return data
