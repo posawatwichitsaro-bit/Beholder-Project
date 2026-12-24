@@ -53,6 +53,11 @@
   position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); min-height: 38px; padding: 0 16px;
   white-space: nowrap; font-weight: 700; color: var(--bh-ink-strong); background: var(--hud-brass);
 }
+/* A sideways phone has no height for that line: it sits in the row, on the far side from ไปเทิร์นถัดไป. */
+@media (max-height: 500px) {
+  .table .initiative-bar.won { padding-bottom: 6px; }
+  .table .initiative-won { position: static; transform: none; flex: none; width: 112px; padding: 4px 8px; white-space: normal; }
+}
 @keyframes ember-ring { 0%, 100% { box-shadow: 0 0 0 3px #e0b878, 0 0 14px #ff8a3d88; } 50% { box-shadow: 0 0 0 3px #ffd08a, 0 0 26px #ff8a3dcc; } }
 
 .round-flash { position: absolute; z-index: 4; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; }

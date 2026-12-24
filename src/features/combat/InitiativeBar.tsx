@@ -89,6 +89,8 @@ export function InitiativeBar({ scene, room, focus, send }: {
         <span className="initiative-label" aria-hidden="true">การต่อสู้</span>
         <span className="initiative-round">รอบ {fight.round}</span>
       </div>
+      {won && <button type="button" className="initiative-won" disabled={ending}
+        onClick={() => { setEnding(true); void send({ type: 'end' }).finally(() => setEnding(false)) }}>ศัตรูล้มหมดแล้ว · จบการต่อสู้</button>}
       {dm && <button type="button" className="initiative-step" aria-label="ย้อนเทิร์น" title="ย้อนเทิร์น"
         onClick={() => void send({ type: 'previousTurn', sceneId: scene.id })}><ChevronLeft size={18} aria-hidden="true" /></button>}
       <ol ref={list}>{fight.order.map(({ actorId, initiative }, index) => {
@@ -128,8 +130,6 @@ export function InitiativeBar({ scene, room, focus, send }: {
       })}</ol>
       {dm && <button type="button" className="initiative-step" aria-label="ไปเทิร์นถัดไป" title="ไปเทิร์นถัดไป"
         onClick={() => void send({ type: 'next', sceneId: scene.id })}><ChevronRight size={18} aria-hidden="true" /></button>}
-      {won && <button type="button" className="initiative-won" disabled={ending}
-        onClick={() => { setEnding(true); void send({ type: 'end' }).finally(() => setEnding(false)) }}>ศัตรูล้มหมดแล้ว · จบการต่อสู้</button>}
     </aside>
     {roundFlash && <div className="round-flash" aria-hidden="true" data-text={'รอบที่ ' + roundFlash} />}
   </>
