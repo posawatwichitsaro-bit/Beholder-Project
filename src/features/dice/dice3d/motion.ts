@@ -297,8 +297,9 @@ function zoom(count: number, aspect: number, inset: number) {
 /** Simulate in table units before the first frame. Fit the camera to the
  * actual scatter, without changing where a die stops or pulling it to a slot.
  * `budget` is the time an attack leaves for its dice: a shorter one is thrown
- * lower and harder instead of playing a long roll in fast motion. */
-function simulate(list: Die[], tray: Tray, budget: number) {
+ * lower and harder instead of playing a long roll in fast motion.
+ * Ends early, with nothing, once it has touched the edges `limit` times. */
+function tumble(list: Die[], tray: Tray, budget: number, limit = Infinity) {
   const aspect = tray.width / tray.height
   const inset = tray.inset ? tray.inset / tray.width : 0
   const large = list.length > 32
@@ -308,7 +309,7 @@ function simulate(list: Die[], tray: Tray, budget: number) {
   const heading = (side > 0 ? 0 : Math.PI) + random(large ? .68 : .52)
   const speed = 13.8 + random(3.2)
   const impacts: Impact[] = []
-  let half = zoom(list.length, aspect, inset)
+  const half = zoom(list.length, aspect, inset)
   const walls: Walls = {
     left: -half * aspect * (1 - 2 * inset) + 1.25, right: half * aspect - 1.25, bottom: -half + 1.4, top: half - 1.4, hits: 0
   }
@@ -344,6 +345,7 @@ function simulate(list: Die[], tray: Tray, budget: number) {
       }
       if (!large) for (const b of bodies) contain(b, walls, time, step, impacts)
     }
+    if (walls.hits >= limit) return
     // Separating overlapping dice in the hand can push a neighbour over the lip.
     if (!step && !large) {
       const advance = Math.max(0, ...bodies.map(b => side * b.x + half * aspect + 1.65))
@@ -360,6 +362,11 @@ function simulate(list: Die[], tray: Tray, budget: number) {
     }
     if (!moving) break
   }
+  return { bodies, impacts, half, aspect, inset, side, large, dt, rebounds: walls.hits }
+}
+
+/** Turn the dice of the chosen throw onto their faces and fit it to its time and the camera. */
+function settle({ bodies, impacts, half, aspect, inset, side, large, dt, rebounds }: NonNullable<ReturnType<typeof tumble>>, budget: number) {
   for (const b of bodies) {
     b.path.samples.length = b.lastMoving + 1
     orient(b)
@@ -387,19 +394,17 @@ function simulate(list: Die[], tray: Tray, budget: number) {
       s.y -= cy
     }
   }
-  return { paths, impacts: impacts.sort((a, b) => a.time - b.time), half, duration: seconds * scale, natural: seconds, rebounds: walls.hits }
+  return { paths, impacts: impacts.sort((a, b) => a.time - b.time), half, duration: seconds * scale, natural: seconds, rebounds }
 }
 
-/** On a wide table there is nothing to rebound from, so take a throw that stays clear of the edges. */
+/** On a wide table there is nothing to rebound from, so take a throw that stays clear of the edges.
+ * A try stops as soon as it cannot beat the best one, and only the throw that is shown gets its faces and last wobble. */
 export function throwPlan(list: Die[], tray: Tray, budget = longest) {
-  let plan = simulate(list, tray, budget)
+  let best = tumble(list, tray, budget)!
   if (tray.width >= 600 && list.length < 7) {
-    for (let i = 0; i < 12 && plan.rebounds; i++) {
-      const next = simulate(list, tray, budget)
-      if (next.rebounds < plan.rebounds) plan = next
-    }
+    for (let i = 0; i < 12 && best.rebounds; i++) best = tumble(list, tray, budget, best.rebounds) ?? best
   }
-  return plan
+  return settle(best, budget)
 }
 
 export function pose(path: Path, time: number, position: Vector3, rotation: Quaternion) {
