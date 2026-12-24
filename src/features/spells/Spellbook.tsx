@@ -8,6 +8,7 @@ import { characterLevel } from '../../../shared/progression.ts'
 import { areaFor, scaledDice, scalesCleanly, spellLimits, spellsInText } from '../../../shared/spells.ts'
 import type { Spell } from '../../../shared/spells.ts'
 import type { Area } from '../../../shared/area.ts'
+import { unsureSlot } from '../../state/useCommand.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { levelName, useSpellCatalog } from './catalog.ts'
 import { SpellDetails, SpellPicker } from './SpellPicker.tsx'
@@ -95,7 +96,11 @@ function CastPanel({ actor, spell, scene, send, targets, targetId, fighting, dra
   const slots = (parseSlots(actor.slots) ?? []).filter(slot => slot.level >= spell.level).map(slot => ({ ...slot, pact: false }))
   const pact = (parseSlots(actor.pactSlots ?? '') ?? []).filter(slot => slot.level >= spell.level).map(slot => ({ ...slot, pact: true }))
   const usable = [...slots, ...pact].filter(slot => slot.left > 0)
-  const [slot, setSlot] = useState(usable[0] ? (usable[0].pact ? 'p' : '') + usable[0].level : '')
+  const [slot, setSlot] = useState(() => {
+    const unsure = unsureSlot(actor.id, spell.id)
+    const first = [...slots, ...pact].find(slot => slot.level === unsure?.level && slot.pact === unsure.pact) ?? usable[0]
+    return first ? (first.pact ? 'p' : '') + first.level : ''
+  })
   const slotLevel = spell.level === 0 ? 0 : Number(slot.replace('p', '')) || spell.level
   const level = characterLevel(actor)
   const onBoard = Boolean(scene?.tokens.some(token => token.actorId === actor.id))

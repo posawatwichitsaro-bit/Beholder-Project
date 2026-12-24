@@ -4,6 +4,8 @@ import { abilities, controlsActor, sizes } from '../../../shared/model.ts'
 import type { Ability, Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { abilityModifier, bonusForCheck, commonSkills } from '../../../shared/characterStats.ts'
 import type { Skill } from '../../../shared/characterStats.ts'
+import { unsureSlot } from '../../state/useCommand.ts'
+import { handSpell } from '../../state/resend.ts'
 import type { Send } from '../../state/useCommand.ts'
 import { HpBar, Tabs } from '../../ui/index.ts'
 import { InventoryPanel } from '../objects/Inventory.tsx'
@@ -88,7 +90,10 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
   const pactLevels = parseSlots(actor.pactSlots ?? '') ?? []
   const [usePact, setUsePact] = useState(false)
   const lowest = (usePact ? pactLevels : slotLevels).find(slot => slot.left > 0)?.level ?? 0
-  const castLevel = slotLevel !== undefined && (slotLevel === 0 || (usePact ? pactLevels : slotLevels).some(slot => slot.level === slotLevel && slot.left > 0)) ? slotLevel : lowest
+  const chosen = slotLevel !== undefined && (slotLevel === 0 || (usePact ? pactLevels : slotLevels).some(slot => slot.level === slotLevel && slot.left > 0)) ? slotLevel : undefined
+  // The last slot of a level went with a cast that got no answer: the form stays on it, so pressed again it is that cast (loop r7).
+  const held = chosen === undefined ? unsureSlot(actor.id, handSpell(spellName)) : undefined
+  const castLevel = chosen ?? held?.level ?? lowest, castPact = held ? held.pact : usePact
   type RollExtra = { ability?: Ability; skill?: Skill; weaponIndex?: number; slotLevel?: number; offHand?: boolean }
   /** A sheet roll. `chosen` comes from the right-click menu; otherwise the Mode toggle, else the conditions decide. */
   function roll(rollType: string, extra: RollExtra = {}, chosen?: RollMode, inspiration = false) {
@@ -271,7 +276,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
         <Spellbook actor={actor} room={room} scene={scene} send={send} targets={targets} targetId={targetId} drawArea={drawArea} />
         <details className="sheet-manual-cast">
           <summary>เวทนอกคลัง (กรอกเอง)</summary>
-        <label className="sheet-slot-pick">ใช้ช่องเวท<select aria-label="ใช้ช่องเวท" value={(usePact ? 'p' : '') + castLevel} onChange={event => {
+        <label className="sheet-slot-pick">ใช้ช่องเวท<select aria-label="ใช้ช่องเวท" value={(castPact ? 'p' : '') + castLevel} onChange={event => {
           const value = event.target.value
           setUsePact(value.startsWith('p'))
           setSlotLevel(Number(value.replace('p', '')))
@@ -284,7 +289,7 @@ export function SheetView({ actor, scene, room, send, edit, copy, openBar, prefe
         <p className="sheet-note">เวทโจมตีที่ไม่มีในคลัง: สร้างเป็น Custom Action ในแท็บ Actions (โบนัส = Spell attack)</p>
         <form className="sheet-cast" onSubmit={event => {
           event.preventDefault()
-          void send({ type: 'castSave', actorId: actor.id, targetId, sceneId: scene?.id, ability: saveAbility, label: spellName, half, formula: spellDamage, slotLevel: castLevel || undefined, ...(usePact && castLevel ? { pact: true } : {}) })
+          void send({ type: 'castSave', actorId: actor.id, targetId, sceneId: scene?.id, ability: saveAbility, label: spellName, half, formula: spellDamage, slotLevel: castLevel || undefined, ...(castPact && castLevel ? { pact: true } : {}) })
         }}>
           <h3>เวทที่ให้เป้าหมายทอย Save</h3>
           <label>ชื่อเวท<input value={spellName} onChange={event => setSpellName(event.target.value)} placeholder="เช่น Fireball" /></label>

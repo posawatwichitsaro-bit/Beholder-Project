@@ -63,6 +63,23 @@ type Props = {
   info: ReactNode; extra?: ReactNode
 }
 
+const hudParts = '.board-tools, .hud-rail, .initiative-bar, .turn-banner, .action-bar, .dice-bar, .combat-panel, .hud-dock, .damage-queue'
+/** The part of the board no HUD piece lies over, in board pixels. */
+export function clearSpace(board: Element): WheelSpace {
+  const frame = board.getBoundingClientRect()
+  const next = { left: 6, top: 6, right: frame.width - 6, bottom: frame.height - 6 }
+  for (const element of board.closest('.table')!.querySelectorAll(hudParts)) {
+    const box = element.getBoundingClientRect()
+    if (!box.height || getComputedStyle(element).visibility === 'hidden') continue
+    if (element.matches('.board-tools, .hud-rail, .dice-bar.edge-right')) {
+      if (box.left < frame.left + frame.width / 2) next.left = Math.max(next.left, box.right - frame.left + 6)
+      else next.right = Math.min(next.right, box.left - frame.left - 6)
+    } else if (element.matches('.initiative-bar, .turn-banner')) next.top = Math.max(next.top, box.bottom - frame.top + 6)
+    else next.bottom = Math.min(next.bottom, box.top - frame.top - 6)
+  }
+  return next
+}
+
 // The phone HUD can change size without resizing the board (e.g. expanding the Action Bar).
 function useWheelSpace(plate: RefObject<HTMLDivElement | null>, phone: boolean, bounds: Props['bounds']) {
   const [space, setSpace] = useState<WheelSpace>()
@@ -70,19 +87,9 @@ function useWheelSpace(plate: RefObject<HTMLDivElement | null>, phone: boolean, 
     if (!phone) return
     const board = plate.current!.closest('.board')!
     const table = board.closest('.table')!
-    const selector = '.board-tools, .hud-rail, .initiative-bar, .turn-banner, .action-bar, .dice-bar, .combat-panel, .hud-dock, .damage-queue'
+    const selector = hudParts
     const measure = () => {
-      const frame = board.getBoundingClientRect()
-      const next = { left: 6, top: 6, right: frame.width - 6, bottom: frame.height - 6 }
-      for (const element of table.querySelectorAll(selector)) {
-        const box = element.getBoundingClientRect()
-        if (!box.height || getComputedStyle(element).visibility === 'hidden') continue
-        if (element.matches('.board-tools, .hud-rail, .dice-bar.edge-right')) {
-          if (box.left < frame.left + frame.width / 2) next.left = Math.max(next.left, box.right - frame.left + 6)
-          else next.right = Math.min(next.right, box.left - frame.left - 6)
-        } else if (element.matches('.initiative-bar, .turn-banner')) next.top = Math.max(next.top, box.bottom - frame.top + 6)
-        else next.bottom = Math.min(next.bottom, box.top - frame.top - 6)
-      }
+      const next = clearSpace(board)
       setSpace(old => old && old.left === next.left && old.right === next.right &&
         old.top === next.top && old.bottom === next.bottom ? old : next)
     }

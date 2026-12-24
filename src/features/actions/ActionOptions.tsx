@@ -6,15 +6,8 @@ import type { ActionDef, ActionStep, SlotChoice, UseActionOptions } from '../../
 import { beamsAt, defaultSlot, spellAction } from '../../../shared/spellActions.ts'
 import type { SpellLookup } from '../../../shared/spellActions.ts'
 import { scalesCleanly } from '../../../shared/spells.ts'
+import { unsureSlot } from '../../state/useCommand.ts'
 import { costMarks } from './costMarks.ts'
-
-/**
- * 0.32: one panel for every choice an action needs before it goes (Context/RELEASE_0.32_PLAN.md 2.2) — the slot,
- * Ritual, how many points, which way, which skill, Prone or push — asked together, with the defaults already
- * picked, so pressing an action is always the same: pick the action, check the panel, confirm (Enter).
- * The bar and the token menu both use it.
- */
-export const asksOptions = (def: ActionDef, fighting: boolean) => Boolean(def.options?.length || (def.spell?.ritual && !fighting))
 
 const slotKey = (slot: Pick<SlotChoice, 'level' | 'pact'>) => (slot.pact ? 'p' : '') + slot.level
 const needsTarget = (def: ActionDef) => def.target === 'enemy' || def.target === 'ally' || def.target === 'creature'
@@ -33,6 +26,12 @@ export function stepsText(steps: ActionStep[]) {
   }).filter(Boolean).join(' · ')
 }
 
+/**
+ * 0.32: one panel for every choice an action needs before it goes (Context/RELEASE_0.32_PLAN.md 2.2) — the slot,
+ * Ritual, how many points, which way, which skill, Prone or push — asked together, with the defaults already
+ * picked, so pressing an action is always the same: pick the action, check the panel, confirm (Enter).
+ * The bar and the token menu both use it.
+ */
 export function ActionOptions({ def, actor, fighting, spells, initial, confirm, cancel, floating }: {
   def: ActionDef; actor: Actor; fighting: boolean; spells?: SpellLookup
   /** Already chosen elsewhere (Advantage from the right-click menu). */
@@ -45,7 +44,11 @@ export function ActionOptions({ def, actor, fighting, spells, initial, confirm, 
     def.options?.find((option): option is Extract<NonNullable<ActionDef['options']>[number], { key: K }> => option.key === key)
   const slotOption = find('slot'), amountOption = find('amount'), modeOption = find('mode'), skillOption = find('skill'), shoveOption = find('shove')
   const spellLevel = def.spell?.level ?? 1
-  const [slot, setSlot] = useState(() => slotOption ? slotKey(defaultSlot(slotOption.choices, spellLevel)) : '')
+  const [slot, setSlot] = useState(() => {
+    if (!slotOption) return ''
+    const unsure = def.spell && unsureSlot(actor.id, def.spell.id)
+    return slotKey(slotOption.choices.find(choice => unsure && slotKey(choice) === slotKey(unsure)) ?? defaultSlot(slotOption.choices, spellLevel))
+  })
   const [ritual, setRitual] = useState(false)
   const [mode, setMode] = useState(modeOption?.choices[0]?.id ?? '')
   const [amount, setAmount] = useState(() => amountOption ? Math.min(amountOption.max, Math.max(amountOption.min, 5)) : 0)

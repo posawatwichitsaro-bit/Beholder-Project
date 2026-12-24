@@ -8,7 +8,9 @@ import { rollMenuProps } from '../../ui/RollMenu.tsx'
 import type { ActionBarModel, CustomAction, UseActionOptions } from '../../../shared/actions.ts'
 import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { BarAction } from './types.ts'
-import { ActionOptions, asksOptions } from './ActionOptions.tsx'
+import { ActionOptions } from './ActionOptions.tsx'
+import { asksOptions, onlySlot } from './slotChoice.ts'
+import { unsureSlot } from '../../state/useCommand.ts'
 import { isSideways, readPref, writePref } from './prefs.ts'
 import { ActionIcon } from '../../ui/ActionIcon.tsx'
 import { costMarks } from './costMarks.ts'
@@ -30,6 +32,8 @@ const spendText = (def: BarAction) => def.consumes.map(item => item.kind === 're
 const detailText = (def: BarAction) => [def.recharge, def.label, def.text && def.text !== def.label ? def.text : '',
   def.spell?.description ? (def.spell.description.length > 280 ? def.spell.description.slice(0, 280) + '…' : def.spell.description) : ''].filter(Boolean).join('\n')
 const rolls = (def: BarAction) => def.steps.some(step => step.kind === 'attack' || step.kind === 'check' || step.kind === 'save')
+/** On a phone the open sheet makes way for these: the board to pick on, and the result. */
+export const foldsSheet = (def: BarAction) => Boolean(needsTarget(def) || def.spell?.area || rolls(def))
 
 /**
  * The Action Bar (0.31): one place for a creature's turn. The header gathers what it can spend
@@ -62,12 +66,14 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
 
   function press(def: BarAction, mode?: RollMode) {
     // 0.32: anything with a choice (slot, Ritual, points, mode, skill, Shove) asks it in the one option panel first.
-    if (asksOptions(def, header.inCombat)) { setPicking({ def, mode }); return }
-    go(def, mode ? { rollMode: mode } : {})
+    const unsure = def.spell && unsureSlot(actor.id, def.spell.id)
+    if (asksOptions(def, header.inCombat, unsure)) { setPicking({ def, mode }); return }
+    go(def, { ...onlySlot(def, unsure), ...(mode ? { rollMode: mode } : {}) })
   }
   function go(def: BarAction, options: UseActionOptions) {
     setPicking(undefined)
-    if (phone && (needsTarget(def) || def.spell?.area)) setCollapsed(true)
+    // Kept, as the bar is drawn anew after the aiming: open again, it would lie over the result.
+    if (phone && foldsSheet(def)) { setCollapsed(true); writePref('collapsed', true) }
     choose(def, options)
   }
 

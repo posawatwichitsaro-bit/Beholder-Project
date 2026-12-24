@@ -297,16 +297,22 @@ export async function createApp(database: Database, assetDirectory: string, dist
   const revisionFree = (command: Command) => command.type === 'stepCharacter' || command.type === 'chat' || command.type === 'beyondUpdate' || isDrop(command)
   const isDrop = (command: Command) => command.type === 'moveObject' || (command.type === 'moveTokens' && command.tokens !== undefined)
   // Which of these drops of yours the server has made, and in which revision. A screen asks when its snapshots may have
-  // skipped past one (another tab of the same member made many more). Only the asking member's receipts are read.
+  // skipped past one (another tab of the same member made many more). The page asks the same about a press that got no
+  // answer (loop r3), and `result` is that answer. Only the asking member's receipts are read.
   app.get('/api/rooms/:id/drops', async (req, res) => {
     const id = await memberId(database.query, req.params.id, req.headers.cookie)
     const ids = String(req.query.ids ?? '').split(',')
     if (ids.length > 50 || ids.some(key => !uuid.test(key))) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
-    const { rows } = await database.query<{ id: string; revision: number }>(
-      `SELECT command_id AS id, (result->>'revision')::int AS revision FROM command_receipts
+    const { rows } = await database.query<{ id: string; revision: number; result: object }>(
+      `SELECT command_id AS id, (result->>'revision')::int AS revision, result FROM command_receipts
        WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])`, [req.params.id, id, ids])
     res.json(rows)
   })
+  const earlierPresses = (value: unknown): string[] => {
+    if (value === undefined) return []
+    if (!Array.isArray(value) || value.length > 20 || value.some(key => typeof key !== 'string' || !uuid.test(key))) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
+    return value
+  }
   app.post('/api/rooms/:id/commands', async (req, res) => {
     const command = req.body as Command
     if (!command || typeof command.commandId !== 'string' || !uuid.test(command.commandId)) throw new Invalid('รหัสคำสั่งไม่ถูกต้อง')
@@ -323,6 +329,15 @@ export async function createApp(database: Database, assetDirectory: string, dist
       if (rows[0]) {
         if (!rows[0].matches) throw new Conflict('รหัสคำสั่งนี้ถูกใช้แล้ว')
         return { receipt: rows[0].result }
+      }
+      // An action, or an attack or a cast from the sheet, pressed again while an earlier press of it got no answer names that one (loop r3). If it was done after
+      // all, its receipt answers and this press does nothing. If not, it never will be: its revision passes with this one.
+      const earlier = ['useAction', 'sheetRoll', 'cast', 'castSave'].includes(String(command.type)) ? earlierPresses(command.replaces) : []
+      if (earlier.length) {
+        // Only by their ids, and only the member's own: whether two casts were on the same creatures is for the page to tell from what
+        // its player is shown. An answer that hung on who is dead here would tell them that (loop r7).
+        const { rows } = await query<{ id: string; result: object }>('SELECT command_id AS id, result FROM command_receipts WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])', [roomId, id, earlier])
+        if (rows[0]) return { receipt: { ...rows[0].result, already: true, first: rows[0].id } }
       }
       if (!revisionFree(command) && command.revision !== room.revision) throw new Conflict('ข้อมูลเปลี่ยนแล้ว กรุณาลองอีกครั้ง')
       const clipboardSecret = command.type === 'pasteBoard' && profileSecret(clipboardCookie, req.headers.cookie)

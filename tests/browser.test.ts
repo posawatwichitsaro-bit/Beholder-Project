@@ -1828,6 +1828,12 @@ test('0.14: the DM drags and deletes walls, sends a handout to one player and pr
     { name: '02.png', mimeType: 'image/png', buffer: await slidePng('#3a6a9a') }, { name: '01.png', mimeType: 'image/png', buffer: await slidePng('#9a3a3a') }])
   await form.getByText('จะเพิ่ม 2 หน้า', { exact: false }).waitFor()
   await form.getByRole('button', exact('สร้าง Cutscene')).click()
+  // The size question opens over the form: Escape closes the question only, and the form keeps what was typed.
+  await dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' }).waitFor()
+  await dm.keyboard.press('Escape')
+  await dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' }).waitFor({ state: 'detached' })
+  assert.equal(await form.getByLabel('หัวข้อ').inputValue(), 'จดหมายจากท่านเคานต์')
+  await form.getByRole('button', exact('สร้าง Cutscene')).click()
   await confirmImageScale(dm)
   await form.waitFor({ state: 'detached' })
   await waitInPage(dm, async url => (await (await fetch(url)).json()).handouts?.[0]?.slides?.length === 2, path)
@@ -2329,9 +2335,8 @@ test('0.32: a wizard casts from the Action Bar: upcast Magic Missile with darts 
   assert.deepEqual([...missileBody.targetIds].sort(), [goblinA.id, goblinA.id, goblinA.id, goblinB.id, goblinB.id].sort())
   await waitInPage(mira, async arg => /L3 1\/2/.test((await (await fetch(arg.path)).json()).actors.find((actor: { id: string }) => actor.id === arg.id).slots), { path, id: lyra.id })
 
-  // Fireball: the slot panel, then its 20-ft sphere is dragged onto the board; the area goes out instead of targets.
+  // Fireball: level 3 is its only slot, so no slot panel; its 20-ft sphere is dragged onto the board and goes out instead of targets.
   await spells.getByRole('button', exact('Fireball')).click()
-  await bar.getByRole('group', exact('ตัวเลือก Fireball')).getByRole('button', exact('วางพื้นที่')).click()
   await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
   const fireball = useActionSent(mira)
   await mira.mouse.move(bAt.x, bAt.y)
@@ -2346,9 +2351,9 @@ test('0.32: a wizard casts from the Action Bar: upcast Magic Missile with darts 
 
   // Hold Person keeps Concentration; the ◎ chip's X ends it through the Action system.
   await spells.getByRole('button', exact('Hold Person')).click()
-  await bar.getByRole('group', exact('ตัวเลือก Hold Person')).getByRole('button', exact('เลือกเป้า')).click()
+  // Level 2 is the only slot left for it: one creature, so the click on it casts.
+  await mira.getByRole('region', exact('เลือกเป้า · Hold Person')).waitFor()
   await mira.mouse.click(aAt.x, aAt.y)
-  await mira.getByRole('region', exact('เลือกเป้า · Hold Person')).getByRole('button', exact('ยืนยัน')).click()
   const end = bar.getByRole('button', exact('จบสมาธิ Hold Person'))
   await end.waitFor()
   const ended = useActionSent(mira)
@@ -2550,10 +2555,6 @@ async function barAttack(page: Page, state: () => Promise<Snapshot>) {
     await page.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(page, 7, 7)
     await page.mouse.click(at.x, at.y)
-    await page.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click({ timeout: 5000 }).catch(async error => {
-      await page.screenshot({ path: process.env.BEHOLDER_SHOTS ? process.env.BEHOLDER_SHOTS + '/bar-attack-failed.png' : 'bar-attack-failed.png' })
-      throw error
-    })
     let fresh: Snapshot['rolls'] = []
     for (let wait = 0; wait < 50 && !fresh.length; wait++) { await page.waitForTimeout(100); fresh = (await state()).rolls.slice(before) }
     if (fresh[0] && fresh[0].outcome !== 'พลาด') return { attack: fresh[0].total, damage: fresh[1].total }
@@ -4137,6 +4138,10 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
     const rolled = dm.waitForResponse(response => response.url().endsWith('/commands') && response.request().postDataJSON()?.type === 'useAction')
     await canvas.click({ position: { x: 36 + (target.x + .5) * 48, y: 36 + (target.y + .5) * 48 }, button: 'right' })
     await dm.locator('.context-popover').getByRole('button', { name: / · ● Attack/ }).first().click()
+    // The two stand apart, so the attack says it is out of reach and waits for a confirm.
+    const ask = dm.getByRole('region', { name: /^เลือกเป้า · / })
+    await ask.getByText(/อยู่นอกระยะ/).waitFor()
+    await ask.getByRole('button', exact('ยืนยัน')).click()
     const response = await rolled
     assert.equal(response.status(), 200)
     if ((await response.json()).rollId) break
@@ -4460,7 +4465,6 @@ test('0.32.2: the DM Action Bar keeps its size beside the combat panel and the q
     await bar.getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(dm, 6, 7)
     await dm.mouse.click(at.x, at.y)
-    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
     await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
   }
   await queue.first().waitFor()
@@ -4511,7 +4515,6 @@ test('0.32.2: at 1024 px and on small phones the DM Action Bar, the queue and th
     await bar.getByRole('button', { name: /Attack/ }).first().click()
     const at = await squareAt(dm, 6, 7)
     await dm.mouse.click(at.x, at.y)
-    await dm.getByRole('region', exact('เลือกเป้า · Attack')).getByRole('button', exact('ยืนยัน')).click()
     await queue.first().waitFor({ timeout: 15000 }).catch(() => undefined)
   }
   await queue.first().waitFor()
@@ -5049,7 +5052,7 @@ test('D&D Beyond: a ticked field the DM changes is unticked with a notice, and a
   const id = await actorId('Galen')
   const galen = async () => (await state()).actors.find(actor => actor.id === id)!
   await command(mira, { type: 'sheet', actorId: id, sheet: { ...clericSheet, hp: 38, calculations: { hp: { classes: [{ die: 8, levels: 5 }], bonus: 0 } } } })
-  await mira.getByRole('article', { name: 'ชีต Owl' }).getByRole('button', exact('อัปเดตจาก PDF')).click()
+  await sheet.getByRole('button', exact('อัปเดตจาก PDF')).click()
   const dialog = mira.getByRole('dialog', { name: 'อัปเดตจาก PDF · Galen' })
   const row = (name: string) => dialog.getByRole('checkbox', { name: new RegExp('^' + name) })
   const confirm = dialog.getByRole('button', { name: /^อัปเดต \d+ ช่อง$/ })
@@ -5146,7 +5149,9 @@ test('small gaps: the turn brings the Action Bar to your creature and opens it o
   assert.equal(await tab.evaluate(onTop), true, 'the sheet tab is free')
   // Folding it and picking Owl again both stay for the rest of the turn.
   await fold.tap()
-  await mira.touchscreen.tap(at.x, at.y)
+  // Her turn brought her own token out from under the turn pieces, so the map has moved.
+  const now = await squareAt(mira, 6, 9)
+  await mira.touchscreen.tap(now.x, now.y)
   await bar('Owl').waitFor()
   await command(dm, { type: 'roll', formula: '1d4' })
   await mira.waitForTimeout(600)
@@ -5394,6 +5399,12 @@ test('small gaps: a phone held sideways plays a turn by taps: dice menu, history
     const at = await squareAt(mira, 7, 3)
     await mira.touchscreen.tap(at.x, at.y)
     await ring.waitFor()
+    // The token and round labels stand under the board tools, not on them, and every tool is on the screen.
+    for (const name of ['ซูมออก', 'พอดีกระดาน', 'ซูมเข้า', 'คำสั่งกระดาน'])
+      assert.ok(await mira.getByRole('button', exact(name)).evaluate(onTop), name + ' can be tapped at ' + width)
+    assert.ok(await mira.locator('.main-token-control').evaluate(onTop), 'and so can the token label')
+    await mira.getByRole('button', exact('ซูมออก')).tap()
+    await mira.getByRole('button', exact('ซูมเข้า')).tap()
     const dice = mira.locator('.dice-bar'), menu = mira.getByRole('dialog', exact('เมนูลูกเต๋า'))
     const history = async () => {
       await dice.getByRole('button', exact('เปิดเมนูลูกเต๋า')).tap()
@@ -5652,4 +5663,1515 @@ test('floating panels: the rail brings a covered window to the front, and closes
   assert.equal(await log.count(), 0, 'the second closes it')
   await rail.click()
   assert.ok(await log.evaluate(onTop), 'opened again, it is on top')
+})
+
+test('an attack is two clicks, a habitual Enter keeps the turn, and the DM settles a Fireball on five goblins in two', { timeout: 120000 }, async t => {
+  const browser = await chromium.launch(process.env.BEHOLDER_BROWSER ? { executablePath: process.env.BEHOLDER_BROWSER } : { channel: 'msedge' })
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, sceneId, galen, ghoul } = await duelTable(browser, 'Fewer clicks', false)
+  const spell = (slug: string) => 'srd-5.2.1:spell:' + slug
+  await command(mira, { type: 'sheet', actorId: galen.id, sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Wizard 5', hp: 40, maxHp: 44, ac: 17, attack: 60, damage: '1d8+50',
+    spellDC: 40, spellAttack: 60, slots: 'L3 2/2', spellbook: [{ id: spell('fireball'), prepared: true }] } })
+  for (const [x, y] of [[13, 6], [14, 6], [13, 7], [14, 7], [13, 8]])
+    await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Goblin ' + x + y, hp: 300, maxHp: 300 }, x, y })
+  for (const page of [dm, mira]) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  }
+  const turn = async () => { const fight = (await state()).scenes[0].combat!; return fight.round + ':' + fight.turn }
+  const before = await turn()
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+
+  // Fireball: its only slot needs no panel. Then two clicks settle five saves and five hits.
+  await bar.getByRole('button', exact('Fireball')).click()
+  await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
+  const from = await squareAt(mira, 13, 7)
+  await mira.mouse.move(from.x, from.y)
+  await mira.mouse.down()
+  await mira.mouse.move(from.x + 48, from.y, { steps: 5 })
+  await mira.mouse.up()
+  const queue = dm.getByRole('region', { name: 'ผลรอจัดการ' })
+  const shot = async (page: Page, name: string) => { if (process.env.BEHOLDER_SHOTS) await page.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + name + '.png' }) }
+  const goblins = async () => (await state()).actors.filter(actor => actor.name.startsWith('Goblin'))
+  await queue.getByRole('button', { name: /^ทอยเซฟมอนสเตอร์ทั้งหมด/ }).waitFor()
+  const asked = (await state()).combatQueue!.length
+  assert.equal(asked, 5, 'every goblin is asked')
+  await shot(dm, 'dm-saves')
+  await queue.getByRole('button', exact('ทอยเซฟมอนสเตอร์ทั้งหมด (' + asked + ')')).click()
+  const all = queue.getByRole('button', exact('หัก HP ทั้งหมด (' + asked + ')'))
+  // Five saves and five hits share two throws: the DM waits seconds, not one throw per goblin.
+  await all.waitFor({ timeout: 10000 })
+  assert.ok((await goblins()).every(actor => actor.hp === 300), 'nothing is taken before the DM says so')
+  await shot(dm, 'dm-damage')
+  await dm.setViewportSize({ width: 390, height: 844 })
+  await dm.waitForTimeout(400)
+  await shot(dm, 'dm-damage-phone')
+  await dm.setViewportSize({ width: 1280, height: 800 })
+  await all.click()
+  await queue.waitFor({ state: 'detached', timeout: 15000 })
+  assert.ok((await goblins()).every(actor => actor.hp < 300))
+
+  // The attack: the button, then the Ghoul. Enter right after, as when it had to be confirmed, does not end the turn.
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  await bar.getByRole('button', { name: /Attack/ }).first().click()
+  await mira.getByRole('region', exact('เลือกเป้า · Attack')).waitFor()
+  await shot(mira, 'player-aim')
+  // Pressing on the Ghoul and dragging moves the map: only a click in place attacks.
+  const camera = () => mira.locator(boardCanvas).getAttribute('data-camera')
+  const start = await camera(), rolled = (await state()).rolls.length
+  let at = await squareAt(mira, 7, 7)
+  await mira.mouse.move(at.x, at.y)
+  await mira.mouse.down()
+  await mira.mouse.move(at.x - 60, at.y - 30, { steps: 5 })
+  await mira.mouse.up()
+  await mira.waitForTimeout(500)
+  assert.notEqual(await camera(), start, 'the drag panned')
+  assert.equal((await state()).rolls.length, rolled, 'and attacked nobody')
+  await mira.getByRole('region', exact('เลือกเป้า · Attack')).waitFor()
+  await mira.keyboard.press('Escape')
+  await mira.getByRole('button', exact('พอดีกระดาน')).click()
+  await bar.getByRole('button', { name: /Attack/ }).first().click()
+  const sent = useActionSent(mira)
+  at = await squareAt(mira, 7, 7)
+  await mira.mouse.click(at.x, at.y)
+  await mira.keyboard.press('Enter')
+  const body = (await sent).postDataJSON()
+  assert.equal(body.actionId, 'weapon:main')
+  assert.deepEqual(body.targetIds, [ghoul.id])
+  assert.equal(await mira.getByRole('region', exact('เลือกเป้า · Attack')).count(), 0)
+  await mira.waitForTimeout(500)
+  assert.equal(await turn(), before, 'still the same turn')
+
+  // From the token menu, a creature out of reach is asked about first.
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const count = (await state()).rolls.length
+  at = await squareAt(mira, 13, 8)
+  await mira.mouse.click(at.x, at.y, { button: 'right' })
+  await mira.locator('.context-popover').getByRole('button', { name: /Attack/ }).first().click()
+  const ask = mira.getByRole('region', exact('เลือกเป้า · Attack'))
+  await ask.getByText(/อยู่นอกระยะ/).waitFor()
+  await mira.waitForTimeout(300)
+  assert.equal((await state()).rolls.length, count, 'nothing sent yet')
+  await ask.getByRole('button', exact('ยืนยัน')).click()
+  await ask.waitFor({ state: 'detached' })
+})
+
+test('the picture size question is readable on every screen: Cancel, the picked size and one-line sizes', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const dm = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  const room: Snapshot = await (await dm.request.post(base + '/api/rooms', { data: { name: 'Picture size', member: 'DM' } })).json()
+  await dm.goto(base + '/room/' + room.id)
+  await openPanel(dm, 'นำเสนอ')
+  await dm.getByRole('button', exact('+ Cutscene')).click()
+  const form = dm.getByRole('dialog', { name: 'Cutscene ใหม่' })
+  await form.getByLabel('หัวข้อ').fill('ภาพ')
+  const picture = await (await import('sharp')).default({ create: { width: 1600, height: 900, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 }, background: '#888' } }).png().toBuffer()
+  await form.getByLabel('เพิ่มภาพสไลด์').setInputFiles([{ name: '1.png', mimeType: 'image/png', buffer: picture }])
+  await form.getByRole('button', exact('สร้าง Cutscene')).click()
+  const dialog = dm.getByRole('dialog', { name: 'เลือกความละเอียดภาพ' })
+  await dialog.getByText(/≈/).first().waitFor()
+  const cancel = dialog.getByRole('button', exact('ยกเลิก')), upload = dialog.getByRole('button', exact('อัปโหลด'))
+  // Contrast of the text with the nearest painted colour behind it (gradients: their first colour).
+  const contrast = (element: Element) => {
+    const parse = (text: string) => (text.match(/rgba?\([^)]+\)/)?.[0].match(/[\d.]+/g) ?? []).map(Number)
+    let behind: number[] = []
+    for (let at: Element | null = element; at && !behind.length; at = at.parentElement) {
+      const style = getComputedStyle(at)
+      for (const found of [parse(style.backgroundImage), parse(style.backgroundColor)]) if (!behind.length && found.length && (found[3] ?? 1) > .6) behind = found
+    }
+    const light = (color: number[]) => { const [r, g, b] = color.map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b }
+    const pair = [light(parse(getComputedStyle(element).color)), light(behind)].sort((a, b) => b - a)
+    return (pair[0] + .05) / (pair[1] + .05)
+  }
+  for (const [width, height] of [[1280, 800], [844, 390], [390, 844]]) {
+    await dm.setViewportSize({ width, height })
+    const at = ' at ' + width
+    await dm.mouse.move(1, 1)
+    await dialog.getByRole('radio').first().check()
+    await dm.waitForTimeout(300)
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/size-' + width + '.png' })
+    assert.ok(await cancel.evaluate(contrast) >= 4.5, 'Cancel reads' + at)
+    assert.ok(await upload.evaluate(contrast) >= 4.5, 'Upload reads' + at)
+    await cancel.scrollIntoViewIfNeeded()
+    await cancel.hover()
+    await dm.waitForTimeout(200)
+    assert.ok(await cancel.evaluate(contrast) >= 4.5, 'and under the pointer' + at)
+    if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/size-hover-' + width + '.png' })
+    const rows = await dialog.locator('.image-scale-option').evaluateAll(list => list.map(row => {
+      const size = row.querySelector('span')!, style = getComputedStyle(row)
+      const range = document.createRange(); range.selectNodeContents(size)
+      return { lines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size, mark: style.boxShadow + style.backgroundColor, checked: row.querySelector('input')!.checked, radio: row.querySelector('input')!.getBoundingClientRect().width }
+    }))
+    assert.deepEqual(rows.map(row => row.lines), [1, 1, 1, 1], 'sizes on one line' + at)
+    assert.ok(rows[0].checked && rows[0].radio >= 10 && rows.slice(1).every(row => !row.checked && row.mark !== rows[0].mark), 'the picked size stands out' + at)
+  }
+  await cancel.click()
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await form.isVisible(), true)
+})
+
+/** Every total and vital on this screen, frame by frame: what the turn banner says of a downed character, with its times. */
+async function watchBanner(page: Page) {
+  await page.evaluate(() => {
+    const list: [number, string][] = []
+    Object.assign(window, { bannerChanges: list })
+    const tick = () => {
+      const pips = document.querySelector('.turn-banner .death-saves')?.getAttribute('aria-label') ?? 'none'
+      const now = pips + ' | ' + (document.querySelector('.turn-banner-text')?.textContent ?? 'none') + ' | ' +
+        (document.querySelector('.initiative-entry[aria-current=step] .bh-meter')?.getAttribute('aria-valuenow') ?? 'none')
+      if (list.at(-1)?.[1] !== now) list.push([performance.now(), now])
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  return () => page.evaluate(() => (window as unknown as { bannerChanges: [number, string][] }).bannerChanges)
+}
+
+test('loop r2: a downed player gets the Death Save on their turn banner, and its result only after their dice', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  for (const [viewport, dice3d] of [[{ width: 1366, height: 768 }, true], [{ width: 390, height: 844 }, false]] as const) {
+    const at = ' at ' + viewport.width
+    const { dm, mira, state, command, url, sceneId, galen } = await duelTable(browser, 'Down' + at, false)
+    await command(dm, { type: 'adjustHp', sceneId, actorId: galen.id, amount: 40, mode: 'damage' })
+    if (!dice3d) await mira.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}'), dice3d: false })))
+    await mira.setViewportSize(viewport)
+    await mira.goto(url)
+    await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    const banner = mira.locator('.turn-banner'), roll = banner.getByRole('button', exact('ทอย Death Save'))
+    await banner.getByText('คุณล้มอยู่, Galen').waitFor({ timeout: 5000 })
+    await mira.waitForTimeout(600)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/down-' + viewport.width + '.png' })
+    assert.ok(await roll.evaluate(onTop), 'the Death Save can be pressed' + at)
+    assert.ok((await roll.boundingBox())!.height >= 40, 'and is a big button' + at)
+    assert.ok(await banner.locator('.turn-banner-end').evaluate(onTop), 'End Turn stays' + at)
+    assert.equal(await banner.locator('.death-saves').getAttribute('aria-label'), 'Death Save · ผ่าน 0/3 · พลาด 0/3')
+    // Beside an open sheet and on a phone held sideways too.
+    if (dice3d) {
+      const cut: string[] = []
+      for (const docked of [false, true]) for (const [width, height] of [[1366, 768], [1024, 768], [844, 390], [667, 375]]) {
+        // Loaded at that size: a sideways phone starts with its Action Bar and menu folded.
+        await mira.setViewportSize({ width, height })
+        await mira.reload()
+        await roll.waitFor()
+        if (docked) await openPanel(mira, 'ชีตในห้อง')
+        await mira.waitForTimeout(600)
+        const name = width + (docked ? ' docked' : '')
+        if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/down-fit-' + name.replace(' ', '-') + '.png' })
+        for (const button of ['.turn-banner-save', '.turn-banner-end']) if (!await banner.locator(button).evaluate(onTop)) cut.push(button + ' ' + name)
+        if (await banner.evaluate(element => { const box = element.getBoundingClientRect(); return [...element.querySelectorAll('button, .death-saves')].some(item => { const own = item.getBoundingClientRect(); return own.width > 0 && (own.right > box.right + 1 || own.left < box.left - 1) }) })) cut.push('spills ' + name)
+      }
+      assert.deepEqual(cut, [])
+      await mira.setViewportSize(viewport)
+      await mira.reload()
+      await roll.waitFor()
+      await mira.waitForTimeout(600)
+    }
+    const watch = await watchResults(mira), changes = await watchBanner(mira)
+    await roll.click()
+    await waitInPage(mira, async id => (await (await fetch('/api/rooms/' + id)).json()).rolls.length === 1, roomIdOf(url)!)
+    const now = await state(), thrown = now.rolls[0], after = now.actors.find(actor => actor.id === galen.id)!
+    assert.match(thrown.label, /Death save/)
+    await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 15000 })
+    await mira.waitForTimeout(300)
+    const done = (await watch.done(thrown.total))!, seen = await changes()
+    const change = seen.find(([, text]) => text !== seen[0][1])
+    t.diagnostic('rolled ' + thrown.total + at + ' ' + JSON.stringify({ done, seen }))
+    assert.ok(done && change, 'the dice played and the banner followed' + at)
+    assert.ok(change![0] >= done - 20, 'nothing told the result before the dice' + at)
+    assert.ok(change![0] < done + 400, 'and it came right after them' + at)
+    if (after.life === 'dying') {
+      assert.equal(await banner.locator('.death-saves').getAttribute('aria-label'), 'Death Save · ผ่าน ' + after.successes + '/3 · พลาด ' + after.failures + '/3')
+      assert.equal(await banner.getByRole('button', exact('ทอย Death Save แล้ว')).isDisabled(), true, 'once a turn' + at)
+    } else await banner.getByText('ถึงเทิร์นของคุณ, Galen').waitFor()
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/down-after-' + viewport.width + '.png' })
+    // Up again: the banner is the usual one, with the Action chips back.
+    await command(dm, { type: 'heal', actorId: galen.id, amount: 5 })
+    await banner.getByText('ถึงเทิร์นของคุณ, Galen').waitFor()
+    await banner.locator('.turn-chips').waitFor()
+    await mira.close()
+    await dm.close()
+  }
+})
+
+test('loop r2: in a big fight the DM can press next and back turn at every desktop width', { timeout: 90000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, sceneId, galen, ghoul } = await duelTable(browser, 'Big fight', false)
+  await mira.close()
+  for (let i = 0; i < 12; i++) await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Skeleton ' + (i + 1), hp: 13, maxHp: 13 }, x: 1 + i, y: 1 })
+  await command(dm, { type: 'end', sceneId })
+  await command(dm, { type: 'combat', sceneId, participants: [galen.id, ghoul.id, ...(await state()).actors.filter(actor => actor.name.startsWith('Skeleton')).map(actor => actor.id)] })
+  await dm.goto(url)
+  await dm.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const next = dm.getByRole('button', exact('ไปเทิร์นถัดไป')), back = dm.getByRole('button', exact('ย้อนเทิร์น'))
+  const covered: string[] = []
+  for (const docked of ['', ' combat panel', ' docked']) {
+    await dm.setViewportSize({ width: 1366, height: 768 })
+    if (docked === ' combat panel') await openPanel(dm, 'การต่อสู้')
+    if (docked === ' docked') { await dm.getByRole('navigation', { name: 'ระบบในห้อง' }).getByRole('button', exact('การต่อสู้')).click(); await openPanel(dm, 'ชีตในห้อง') }
+    for (const width of [1024, 1280, 1366, 1440, 1536, 1920]) {
+      await dm.setViewportSize({ width, height: 768 })
+      await dm.waitForTimeout(250)
+      for (const [name, button] of [['next', next], ['back', back], ['tools', dm.locator('.board-tools button').first()], ['select', dm.locator('.board-tools button:not(.move-handle)').first()]] as const) if (!await button.evaluate(onTop)) covered.push(name + ' ' + width + docked)
+      if (process.env.BEHOLDER_SHOTS) await dm.screenshot({ path: process.env.BEHOLDER_SHOTS + '/order-' + width + docked.replaceAll(' ', '-') + '.png', clip: { x: 0, y: 0, width, height: 260 } })
+    }
+  }
+  assert.deepEqual(covered, [], 'nothing lies over the turn buttons, nor the bar over the board tools')
+  // A short turn order stays in the middle of the board, over the squares it always covered.
+  await dm.getByRole('button', { name: /^ปิด/ }).and(dm.locator('.hud-dock button')).first().click()
+  await dm.setViewportSize({ width: 1366, height: 768 })
+  await command(dm, { type: 'end', sceneId })
+  await command(dm, { type: 'combat', sceneId, participants: [galen.id, ghoul.id] })
+  await dm.waitForFunction(() => document.querySelectorAll('.initiative-entry').length === 2)
+  await dm.waitForTimeout(250)
+  assert.ok(await dm.locator('.initiative-bar').evaluate(element => { const box = element.getBoundingClientRect(); return Math.abs((box.left + box.right) / 2 - innerWidth / 2) < 2 }), 'centred when it fits')
+  const turn = async () => (await state()).scenes[0].combat!.turn
+  const before = await turn()
+  await dm.setViewportSize({ width: 1366, height: 768 })
+  await next.click()
+  await waitInPage(dm, async ([id, was]) => (await (await fetch('/api/rooms/' + id)).json()).scenes[0].combat.turn !== was, [roomIdOf(url)!, before] as const)
+})
+
+test('loop r2: a press that did not get through says so and can be sent again, once; one that crossed another goes out by itself', { timeout: 90000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { dm, mira, state, command, url, path, sceneId, galen } = await duelTable(browser, 'Lost presses', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const card = mira.locator('.action-result'), dodge = mira.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Dodge/ }).first()
+  const used = async () => (await state()).scenes[0].combat!.uses?.[galen.id]?.manualActions ?? 0
+  const sends = path + '/commands'
+  // 1. Someone else's change lands while the press is on its way: it still counts, once.
+  await mira.route(sends, async route => { await command(dm, { type: 'roll', formula: '1d4' }); await route.continue() }, { times: 1 })
+  await dodge.click()
+  await card.getByText('ส่งแล้ว').waitFor()
+  assert.equal(await used(), 1, 'a crossed press is sent again by itself')
+  // 2. The turn moves on meanwhile: it is not sent into another turn, and the card says so.
+  await card.getByRole('button', exact('ปิดการ์ดผล')).click()
+  await mira.route(sends, async route => { await command(dm, { type: 'next', sceneId }); await route.continue() }, { times: 1 })
+  await dodge.click()
+  await card.getByText('Dodge ยังไม่ได้ทำ').waitFor()
+  assert.equal(await card.getByText('ส่งแล้ว').count(), 0)
+  assert.equal((await state()).scenes[0].combat!.uses?.[galen.id]?.reaction ?? false, false)
+  assert.equal(await used(), 1, 'nothing was used')
+  await command(dm, { type: 'previousTurn', sceneId })
+  await card.getByRole('button', exact('ปิดการ์ดผล')).click()
+  // 3. Offline: the card never says it was sent; one press sends it when the line is back.
+  const before = await used()
+  await mira.route(sends, route => route.abort())
+  await dodge.click()
+  await card.getByText('Dodge ยังไม่ได้รับคำตอบ').waitFor()
+  await mira.waitForTimeout(400)
+  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost.png' })
+  assert.equal(await mira.locator('.toast').count(), 0, 'said once, on the card')
+  assert.equal(await card.getByText('ส่งแล้ว').count(), 0)
+  assert.equal(await mira.getByText('Failed to fetch').count(), 0, 'the message is in Thai')
+  await mira.unroute(sends)
+  await card.getByRole('button', exact('ส่งอีกครั้ง')).click()
+  // The Action was spent already, so the answer is the card with its warning.
+  const through = card.locator('.action-result-warn:not(.action-lost)')
+  await through.waitFor()
+  assert.equal(await card.locator('.action-lost').count(), 0)
+  assert.equal(await used(), before + 1)
+  await card.getByRole('button', exact('ปิดการ์ดผล')).click()
+  // 4. The server did it but both answers were lost: sending again must not do it twice.
+  // (Loop r3: the page would ask by itself whether it was done; here that gets no answer either.)
+  await mira.route(path + '/drops?*', route => route.abort())
+  await mira.route(sends, async route => { await route.fetch(); await route.abort() })
+  await dodge.click()
+  await card.getByText('Dodge ยังไม่ได้รับคำตอบ').waitFor()
+  assert.equal(await used(), before + 2)
+  await mira.unroute(sends)
+  await command(dm, { type: 'roll', formula: '1d4' })
+  await card.getByRole('button', exact('ส่งอีกครั้ง')).click()
+  await through.waitFor()
+  assert.equal(await used(), before + 2, 'the server answered from its receipt')
+})
+
+test('loop r3: an attack whose answer was lost is not made twice by pressing Attack again; a wanted extra attack is one press away', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, state, url, path } = await duelTable(browser, 'Lost answer', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const card = mira.locator('.action-result'), again = card.getByRole('button', exact('ใช้อีกครั้ง'))
+  const attacks = async () => (await state()).rolls.filter(roll => roll.outcome).length
+  const attack = async () => {
+    await mira.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(mira, 7, 7)
+    await mira.mouse.click(at.x, at.y)
+  }
+  const reached = async (count: number) => { for (let i = 0; i < 60 && await attacks() < count; i++) await mira.waitForTimeout(100); assert.equal(await attacks(), count) }
+  const calm = () => mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  // The server does everything, and no answer gets back.
+  const cut = async () => {
+    await mira.route(path + '/commands', async route => { await route.fetch(); await route.abort() })
+    await mira.route(path + '/drops?*', route => route.abort())
+  }
+  const mend = async () => { await mira.unroute(path + '/commands'); await mira.unroute(path + '/drops?*') }
+
+  // 1. Pressed again on the bar before anything is known: the first attack's result, and nothing new.
+  await cut()
+  await attack()
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  await reached(1)
+  // The line comes back, but the page has not asked yet: the press goes out first.
+  await mira.unroute(path + '/commands')
+  await attack()
+  await mira.waitForTimeout(1500)
+  assert.equal(await attacks(), 1, 'pressed again, not attacked again')
+  await card.getByText('ครั้งนี้ยังไม่ได้ส่ง').waitFor()
+  await calm()
+  for (const [width, height] of [[390, 844], [1366, 768], [1280, 800]]) {
+    await mira.setViewportSize({ width, height })
+    await mira.waitForTimeout(400)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost-answer-' + width + '.png' })
+    for (const button of [again, card.getByRole('button', exact('ปิดการ์ดผล'))]) assert.ok(await button.evaluate(onTop), 'the card\'s buttons can be pressed at ' + width)
+  }
+  await mira.waitForTimeout(500)
+  assert.equal(await attacks(), 1, 'the second press did not attack again')
+  const first = (await state()).rolls.find(roll => roll.outcome)!
+  assert.equal(await card.locator('.action-result-total').first().textContent(), String(first.total), 'the card shows what the first one did')
+  assert.equal(await card.locator('.action-lost').count(), 0)
+  // 2. The extra attack was meant: one press sends it, once.
+  await again.click()
+  await reached(2)
+  await calm()
+  assert.equal(await again.count(), 0)
+  // 3. With nothing lost, attack after attack goes out as always.
+  await attack()
+  await reached(3)
+  await calm()
+  // 4. The page asks by itself: the card turns into the result, and the next Attack is a new one.
+  await cut()
+  await attack()
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  await reached(4)
+  await mend()
+  await card.locator('.action-lost').waitFor({ state: 'detached', timeout: 10000 })
+  await calm()
+  assert.equal(await card.locator('.action-result-total').first().textContent(), String((await state()).rolls.filter(roll => roll.outcome)[3].total))
+  await attack()
+  await reached(5)
+  await mira.waitForTimeout(500)
+  assert.equal(await attacks(), 5)
+})
+
+test('loop r3: HP the DM takes from the queue drops at once where the dice are done, and never before a screen\'s own dice', { timeout: 180000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { dm, mira, state, command, join, url, sceneId, galen, ghoul } = await duelTable(browser, 'Queue HP', false)
+  const flat = await seat(browser, { viewport: { width: 1280, height: 800 } })
+  await flat.addInitScript(() => localStorage.setItem('beholder.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('beholder.prefs') ?? '{}'), dice3d: false })))
+  await join(flat, 'Flat')
+  const seats = { dm, mira, flat }
+  const token = (await state()).scenes[0].tokens.find(item => item.actorId === ghoul.id)!.id
+  const watch: Record<string, Awaited<ReturnType<typeof watchResults>>> = {}, vitals: Record<string, Awaited<ReturnType<typeof watchVitals>>> = {}
+  for (const [name, page] of Object.entries(seats)) {
+    await page.goto(url)
+    await page.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+    watch[name] = await watchResults(page)
+    vitals[name] = await watchVitals(page, token, 'Ghoul')
+  }
+  const calm = async () => { for (const page of Object.values(seats)) await page.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 }) }
+  const hit = async () => {
+    for (let tries = 0; tries < 10; tries++) {
+      await calm()
+      for (const page of Object.values(seats)) await page.evaluate(() => { const marks = (window as unknown as { resultMarks: Record<string, number> }).resultMarks; for (const key of Object.keys(marks)) delete marks[key] })
+      const before = (await state()).rolls.length
+      await command(mira, { type: 'sheetRoll', rollType: 'attack', sceneId, actorId: galen.id, targetId: ghoul.id })
+      const fresh = (await state()).rolls.slice(before)
+      if (fresh.length === 2) return fresh[1]
+    }
+    throw new Error('no hit in 10 tries')
+  }
+  const drops = async (name: string) => (await vitals[name]()).board
+  // 1. The dice rested long ago; the DM presses "หัก HP".
+  await hit()
+  await calm()
+  const was = Object.fromEntries(await Promise.all(Object.keys(seats).map(async name => [name, (await drops(name)).length] as const)))
+  const now = () => Promise.all(Object.values(seats).map(page => page.evaluate(() => performance.now())))
+  const pressed = await now()
+  await dm.getByRole('region', exact('ผลรอจัดการ')).getByRole('button', exact('หัก HP')).click()
+  await dm.waitForTimeout(3500)
+  const wait: Record<string, number> = {}
+  for (const [index, name] of Object.keys(seats).entries()) {
+    const list = await drops(name)
+    assert.equal(list.length, was[name] + 1, name + ': the board HP dropped once')
+    wait[name] = Math.round(list.at(-1)![0] - pressed[index])
+  }
+  t.diagnostic('HP drop after the DM pressed (ms) ' + JSON.stringify(wait))
+  // 2. Settled while every screen's dice still roll: each waits for its own, then drops right away.
+  const roll = await hit()
+  await command(dm, { type: 'damage', sceneId, rollId: roll.id, actorId: ghoul.id, amount: roll.total, damageKind: 'untyped' })
+  await calm()
+  await dm.waitForTimeout(2600)
+  const own: Record<string, number> = {}
+  for (const name of Object.keys(seats)) {
+    const list = await drops(name), marks = await watch[name].marks(), done = (await watch[name].done(roll.total))!
+    assert.equal(list.length, was[name] + 2, name + ': one more drop')
+    own[name] = Math.round(list.at(-1)![0] - done)
+    assert.ok(marks['label ' + roll.total] >= done - 20, name + ': the total too waits for the dice')
+  }
+  t.diagnostic('HP drop after this screen\'s damage dice (ms) ' + JSON.stringify(own))
+  for (const [name, value] of Object.entries(own)) assert.ok(value >= -20 && value < 400, name + ': after its own dice, and right after: ' + value)
+  for (const [name, value] of Object.entries(wait)) assert.ok(value < 700, name + ': no dead wait after the press: ' + value)
+  // 3. HP the DM types in by hand keeps its paced moment.
+  const typed = await now()
+  await command(dm, { type: 'adjustHp', sceneId, actorId: ghoul.id, amount: 90, mode: 'damage' })
+  await dm.waitForTimeout(3000)
+  for (const [index, name] of Object.keys(seats).entries()) {
+    const after = Math.round((await drops(name)).at(-1)![0] - typed[index])
+    assert.ok(after > 2200 && after < 2900, name + ': by hand at the paced moment: ' + after)
+  }
+})
+
+/** Commands reach the server and are done, but no answer comes back; `mend` brings the line back. */
+async function cutAnswers(page: Page, path: string) {
+  await page.route(path + '/commands', async route => { await route.fetch(); await route.abort() })
+  await page.route(path + '/drops?*', route => route.abort())
+  return async () => { await page.unroute(path + '/commands'); await page.unroute(path + '/drops?*') }
+}
+
+test('loop r4: two answers lost in a row: once the line is back the card shows the attack that was made, and one press makes the extra one', { timeout: 90000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, state, url, path } = await duelTable(browser, 'Lost twice', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const card = mira.locator('.action-result'), again = card.getByRole('button', exact('ใช้อีกครั้ง'))
+  const attacks = async () => (await state()).rolls.filter(roll => roll.outcome)
+  const attack = async () => {
+    await mira.getByRole('region', exact('Action Bar ของ Galen')).getByRole('button', { name: /Attack/ }).first().click()
+    const at = await squareAt(mira, 7, 7)
+    await mira.mouse.click(at.x, at.y)
+  }
+  const mend = await cutAnswers(mira, path)
+  await attack()
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  const refused = mira.waitForEvent('requestfailed', request => request.url().endsWith('/commands') && Boolean(request.postDataJSON().replaces))
+  await attack()
+  await refused
+  await card.getByText('Attack ยังไม่ได้รับคำตอบ').waitFor()
+  assert.equal(await again.count(), 0, 'nothing is known yet, and nothing is claimed')
+  await mend()
+  await card.locator('.action-lost').waitFor({ state: 'detached', timeout: 10000 })
+  await again.waitFor()
+  await mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const made = await attacks()
+  assert.equal(made.length, 1, 'pressed twice, made once')
+  assert.equal(await card.locator('.action-result-total').first().textContent(), String(made[0].total))
+  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/lost-twice.png' })
+  await again.click()
+  await again.waitFor({ state: 'detached' })
+  for (let i = 0; i < 40 && (await attacks()).length < 2; i++) await mira.waitForTimeout(100)
+  await mira.waitForTimeout(500)
+  assert.equal((await attacks()).length, 2)
+})
+
+test('loop r4: an attack by key and damage from the sheet are not made twice after a lost answer; an extra one is one more press', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, state, url, path } = await duelTable(browser, 'Lost on the sheet', false)
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  const count = async (what: 'attack' | 'damage') => (await state()).rolls.filter(roll => what === 'attack' ? roll.outcome : roll.label.startsWith('Damage · Galen')).length
+  const reached = async (what: 'attack' | 'damage', wanted: number) => {
+    for (let i = 0; i < 60 && await count(what) < wanted; i++) await mira.waitForTimeout(100)
+    await mira.waitForTimeout(400)
+    assert.equal(await count(what), wanted)
+  }
+  const toast = mira.locator('.toast'), warned = () => mira.locator('.toast[role=alert]').waitFor()
+  const calm = () => mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const key = async (name: string) => { await mira.locator(boardCanvas).focus(); await mira.keyboard.press(name) }
+  await key('Tab')
+  await mira.getByText('เป้าหมาย: Ghoul').first().waitFor()
+  // 1. Pressed again before the page has found out: told, and not attacked again. Then the extra one goes out.
+  let mend = await cutAnswers(mira, path)
+  await key('1')
+  await warned()
+  await reached('attack', 1)
+  await mira.unroute(path + '/commands')
+  await key('1')
+  await toast.getByText('ครั้งนี้ยังไม่ได้ส่ง').waitFor()
+  await reached('attack', 1)
+  await mend()
+  await key('1')
+  await reached('attack', 2)
+  await calm()
+  // 2. With nothing lost, two presses are two attacks.
+  await key('1')
+  await key('1')
+  await reached('attack', 4)
+  await calm()
+  // 3. Damage from the open sheet. The page finds out by itself: the warning goes, and the next press is a new roll at once.
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.locator('.actor-item').getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('tab', exact('Actions')).click()
+  const damage = sheet.getByRole('button', exact('Damage การโจมตีหลัก'))
+  for (const [index, [width, height]] of [[1280, 800], [390, 844]].entries()) {
+    await mira.setViewportSize({ width, height })
+    const before = index * 2
+    mend = await cutAnswers(mira, path)
+    await damage.click()
+    await warned()
+    await reached('damage', before + 1)
+    await mend()
+    await toast.getByText('ทำไปแล้ว 1 ครั้ง').waitFor({ timeout: 10000 })
+    assert.equal(await mira.locator('.toast[role=alert]').count(), 0)
+    if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/sheet-' + width + '.png' })
+    assert.ok(await toast.evaluate(onTop), 'the notice is not under the sheet at ' + width)
+    await calm()
+    await damage.click()
+    await reached('damage', before + 2)
+    await calm()
+  }
+})
+
+test('loop r5: a spell cast from the sheet again after a lost answer is cast once, for one slot; the extra cast and a higher slot are casts of their own', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { dm, mira, state, url, path, command, galen } = await duelTable(browser, 'Lost cast', false)
+  const spell = (slug: string) => 'srd-5.2.1:spell:' + slug
+  await command(dm, { type: 'sheet', actorId: galen.id, kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Cleric 5', hp: 1, maxHp: 400, ac: 17, spellAttack: 15, spellDC: 15,
+    slots: 'L1 9/9, L2 3/3', spellbook: [{ id: spell('guiding-bolt'), prepared: true }, { id: spell('cure-wounds'), prepared: true }] } })
+  const casts = async () => { const now = await state(); return [now.actors.find(actor => actor.id === galen.id)!.slots, now.rolls.filter(roll => roll.outcome).length] }
+  const reached = async (slots: string, attacks: number) => {
+    for (let i = 0; i < 60 && (await casts())[0] !== slots; i++) await mira.waitForTimeout(100)
+    await mira.waitForTimeout(400)
+    assert.deepEqual(await casts(), [slots, attacks])
+  }
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.locator('.actor-item').getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('tab', exact('Spells')).click()
+  const toast = mira.locator('.toast'), warned = () => mira.locator('.toast[role=alert]').waitFor()
+  const calm = () => mira.locator('.dice-reveal').waitFor({ state: 'detached', timeout: 20000 })
+  const panel = (name: string) => sheet.getByRole('group', exact('ร่าย ' + name))
+  const open = async (name: string, target: string) => {
+    if (!await panel(name).count()) await sheet.getByRole('button', exact('ร่าย ' + name)).click()
+    for (const box of await panel(name).getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck()
+    await panel(name).getByRole('checkbox', { name: target }).check()
+  }
+  const cast = (name: string) => panel(name).getByRole('button', { name: 'ร่าย ' + name + ' · ช่องระดับ' }).click()
+
+  // 1. Pressed again before the page has found out: told, not cast again. Then the extra one goes out.
+  await open('Guiding Bolt', 'Ghoul')
+  let mend = await cutAnswers(mira, path)
+  await cast('Guiding Bolt')
+  await warned()
+  await reached('L1 8/9, L2 3/3', 1)
+  await mira.unroute(path + '/commands')
+  await cast('Guiding Bolt')
+  await toast.getByText('ครั้งนี้ยังไม่ได้ส่ง').waitFor()
+  await reached('L1 8/9, L2 3/3', 1)
+  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/cast-again.png' })
+  await mend()
+  await calm()
+  await open('Guiding Bolt', 'Ghoul')
+  await cast('Guiding Bolt')
+  await reached('L1 7/9, L2 3/3', 2)
+  await calm()
+
+  // 2. Lost, then a higher slot for the same target: that is another cast.
+  await open('Guiding Bolt', 'Ghoul')
+  mend = await cutAnswers(mira, path)
+  await cast('Guiding Bolt')
+  await warned()
+  await reached('L1 6/9, L2 3/3', 3)
+  await mira.unroute(path + '/commands')
+  await panel('Guiding Bolt').getByLabel('ช่องเวทสำหรับ Guiding Bolt').selectOption('2')
+  await cast('Guiding Bolt')
+  await reached('L1 6/9, L2 2/3', 4)
+  await mend()
+  await calm()
+
+  // 3. On a phone the page finds out by itself: the warning goes, the notice is not under the sheet, and the next press casts at once.
+  await mira.setViewportSize({ width: 390, height: 844 })
+  await open('Cure Wounds', 'Galen')
+  mend = await cutAnswers(mira, path)
+  await cast('Cure Wounds')
+  await warned()
+  await reached('L1 5/9, L2 2/3', 4)
+  await mend()
+  await toast.getByText('ทำไปแล้ว 1 ครั้ง').waitFor({ timeout: 10000 })
+  assert.equal(await mira.locator('.toast[role=alert]').count(), 0)
+  if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/cast-390.png' })
+  assert.ok(await toast.evaluate(onTop), 'the notice is not under the sheet')
+  await calm()
+  await cast('Cure Wounds')
+  await reached('L1 4/9, L2 2/3', 4)
+})
+
+/** A duel seen from Galen's sheet, with A1 and A2 two squares apart for a Fireball, and what the server has done so far (loop r6). */
+async function lostTable(browser: Browser, name: string, tab: string) {
+  const table = await duelTable(browser, name, false), { dm, mira, state, url, path, command, galen, sceneId } = table
+  const spell = (slug: string) => ({ id: 'srd-5.2.1:spell:' + slug, prepared: true })
+  await command(dm, { type: 'sheet', actorId: galen.id, kind: 'pc', sheet: { ...blankSheet(), name: 'Galen', classLevel: 'Wizard 9', hp: 40, maxHp: 44, ac: 17, spellAttack: 15, spellDC: 15,
+    damage: '1d8+50', slots: 'L1 1/9, L2 3/3, L3 9/9', spellbook: [spell('guiding-bolt'), spell('fireball')] } })
+  for (const [who, x] of [['A1', 13], ['A2', 15]] as const)
+    await command(dm, { type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: who, hp: 900, maxHp: 900, ac: 10 }, x, y: 3 })
+  await mira.setViewportSize({ width: 1600, height: 1000 })
+  await mira.goto(url)
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await openPanel(mira, 'ชีตในห้อง')
+  await mira.locator('.actor-item').getByRole('button', exact('Galen')).click()
+  const sheet = mira.getByRole('article', { name: 'ชีต Galen' })
+  await sheet.getByRole('tab', exact(tab)).click()
+  const panel = (spell: string) => sheet.getByRole('group', exact('ร่าย ' + spell)), open = (spell: string) => sheet.getByRole('button', exact('ร่าย ' + spell)).click()
+  /** Slots left, Damage rolls, and creatures asked for a save. */
+  const done = async () => { const now = await state(); return [now.actors.find(actor => actor.id === galen.id)!.slots, now.rolls.filter(roll => roll.label.startsWith('Damage · ')).length, now.rolls.filter(roll => roll.cast).length] }
+  return { ...table, sheet, panel, open,
+    notSent: mira.locator('.toast').getByText('ครั้งนี้ยังไม่ได้ส่ง'),
+    shot: async (file: string) => { if (process.env.BEHOLDER_SHOTS) await mira.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + file + '.png' }) },
+    reached: async (...want: unknown[]) => {
+      for (let i = 0; i < 60 && JSON.stringify((await done()).slice(0, want.length)) !== JSON.stringify(want); i++) await mira.waitForTimeout(100)
+      await mira.waitForTimeout(400)
+      assert.deepEqual((await done()).slice(0, want.length), want)
+    },
+    /** Do this and lose its answer; commands get through again after it, the page's questions only after `mend`. */
+    lose: async (act: () => Promise<void>) => {
+      const mend = await cutAnswers(mira, path)
+      await act()
+      await mira.locator('.toast[role=alert]').waitFor()
+      await mira.unroute(path + '/commands')
+      return mend
+    },
+    tick: async (spell: string, ...targets: string[]) => {
+      if (!await panel(spell).count()) await open(spell)
+      for (const box of await panel(spell).getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck()
+      for (const target of targets) await panel(spell).getByRole('checkbox', { name: target }).check()
+    },
+    cast: (spell: string) => panel(spell).getByRole('button', { name: 'ร่าย ' + spell + ' · ช่องระดับ' }).click(),
+    draw: async () => {
+      if (!await panel('Fireball').count()) await open('Fireball')
+      await panel('Fireball').getByRole('button', exact('วางพื้นที่บนกระดาน')).click()
+      await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
+      const from = await squareAt(mira, 14, 3), to = await squareAt(mira, 15, 3)
+      await mira.mouse.move(from.x, from.y)
+      await mira.mouse.down()
+      await mira.mouse.move(to.x, to.y, { steps: 5 })
+      await mira.mouse.up()
+    } }
+}
+
+test('loop r6: "not sent" after a lost Damage on the sheet goes when the wanted roll goes out', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { sheet, lose, reached, notSent, shot } = await lostTable(browser, 'Lost damage', 'Actions')
+  const damage = sheet.getByRole('button', exact('Damage การโจมตีหลัก')), slots = 'L1 1/9, L2 3/3, L3 9/9'
+  await lose(() => damage.click())
+  await damage.click()
+  await notSent.waitFor()
+  await reached(slots, 1, 0)
+  await damage.click()
+  await reached(slots, 2, 0)
+  await shot('damage-went-out')
+  assert.equal(await notSent.count(), 0)
+})
+
+test('loop r6: Fireball drawn and lost, then the same creatures ticked by hand, is one cast; one of them alone is another', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { lose, reached, notSent, shot, draw, tick, cast } = await lostTable(browser, 'Lost area', 'Spells')
+  let mend = await lose(draw)
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  await tick('Fireball', 'A1', 'A2')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  await notSent.waitFor()
+  await shot('area-then-ticked')
+  // Wanted once more: it goes out, and the notice with it.
+  await tick('Fireball', 'A1', 'A2')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 7/9', 0, 4)
+  assert.equal(await notSent.count(), 0)
+  await mend()
+  mend = await lose(draw)
+  await reached('L1 1/9, L2 3/3, L3 6/9', 0, 6)
+  await tick('Fireball', 'A1')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 5/9', 0, 7)
+  await mend()
+})
+
+test('loop r6: the last slot of a level lost: a panel opened anew stays on it, on the sheet and the Action Bar; a higher one is there to pick', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, panel, open, lose, reached, notSent, shot, tick, cast } = await lostTable(browser, 'Lost last slot', 'Spells')
+  const level = panel('Guiding Bolt').getByLabel('ช่องเวทสำหรับ Guiding Bolt')
+  const reopen = async () => { await open('Guiding Bolt'); await panel('Guiding Bolt').waitFor({ state: 'detached' }); await tick('Guiding Bolt', 'A1') }
+  await tick('Guiding Bolt', 'A1')
+  const mend = await lose(() => cast('Guiding Bolt'))
+  await reached('L1 0/9, L2 3/3, L3 9/9')
+  await reopen()
+  assert.equal(await level.inputValue(), '1')
+  await shot('slot-reopened')
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+  await bar.getByRole('group', exact('เวท')).getByRole('button', { name: /Guiding Bolt/ }).click()
+  assert.match((await bar.getByRole('radiogroup', exact('ช่องเวท')).getByRole('radio', { checked: true }).textContent())!, /L1 · เหลือ 0\/9/)
+  await shot('slot-on-the-bar')
+  await mira.keyboard.press('Escape')
+  await cast('Guiding Bolt')
+  await notSent.waitFor()
+  await reached('L1 0/9, L2 3/3, L3 9/9')
+  // Its fate is known now: the next slot up, as before.
+  await tick('Guiding Bolt', 'A1')
+  assert.equal(await level.inputValue(), '2')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 2/3, L3 9/9')
+  await mend()
+  // Lost again, then a higher slot picked on purpose: a cast of its own.
+  await tick('Guiding Bolt', 'A1')
+  await lose(() => cast('Guiding Bolt'))
+  await reached('L1 0/9, L2 1/3, L3 9/9')
+  await reopen()
+  assert.equal(await level.inputValue(), '2')
+  await level.selectOption('3')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 1/3, L3 8/9')
+})
+
+test('loop r6: a level 3 slot picked for a cast that never reached the server is not offered for the casts after it', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, path, panel, open, reached, shot, tick, cast } = await lostTable(browser, 'Never arrived', 'Spells')
+  const level = panel('Guiding Bolt').getByLabel('ช่องเวทสำหรับ Guiding Bolt')
+  await tick('Guiding Bolt', 'A1')
+  await level.selectOption('3')
+  for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort())
+  await cast('Guiding Bolt')
+  await mira.locator('.toast[role=alert]').waitFor()
+  await reached('L1 1/9, L2 3/3, L3 9/9')
+  assert.equal(await level.inputValue(), '3', 'the open panel stays as the player set it')
+  for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url)
+  await open('Guiding Bolt')
+  await panel('Guiding Bolt').waitFor({ state: 'detached' })
+  await tick('Guiding Bolt', 'A2')
+  await shot('never-arrived-next-target')
+  assert.equal(await level.inputValue(), '1')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 3/3, L3 9/9')
+  await tick('Guiding Bolt', 'A2')
+  assert.equal(await level.inputValue(), '2', 'the lowest left, as ever')
+  await level.selectOption('3')
+  await cast('Guiding Bolt')
+  await reached('L1 0/9, L2 3/3, L3 8/9')
+  await tick('Guiding Bolt', 'A2')
+  assert.equal(await level.inputValue(), '2')
+})
+
+test('loop r7: a spell filled in by hand and lost is one cast when sent again, also for the last slot; another target or level is another', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { sheet, lose, reached, notSent, shot } = await lostTable(browser, 'Lost by hand', 'Spells')
+  await sheet.getByText('เวทนอกคลัง (กรอกเอง)').click()
+  await sheet.getByLabel('ชื่อเวท').fill('Acid Rain')
+  const slot = sheet.getByLabel('ใช้ช่องเวท', { exact: true }), target = sheet.getByLabel('เป้าหมายการโจมตี')
+  const ask = () => sheet.getByRole('button', { name: /^ขอ DEX Save/ }).click()
+  await target.selectOption({ label: await target.locator('option', { hasText: 'A1' }).first().textContent() ?? '' })
+  assert.equal(await slot.inputValue(), '1')
+  // Sent again before the page has found out: told, not cast again. Then the wanted one goes out.
+  await slot.selectOption('3')
+  let mend = await lose(ask)
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 1)
+  await ask()
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 1)
+  await notSent.waitFor()
+  await shot('by-hand-again')
+  await ask()
+  await reached('L1 1/9, L2 3/3, L3 7/9', 0, 2)
+  assert.equal(await notSent.count(), 0)
+  await mend()
+  // The last level 1 slot: the form stays on it, and sent again it is the first cast. Then the lowest slot left, as ever.
+  await slot.selectOption('1')
+  mend = await lose(ask)
+  await reached('L1 0/9, L2 3/3, L3 7/9', 0, 3)
+  assert.equal(await slot.inputValue(), '1')
+  await ask()
+  await notSent.waitFor()
+  await reached('L1 0/9, L2 3/3, L3 7/9', 0, 3)
+  assert.equal(await slot.inputValue(), '2')
+  await ask()
+  await reached('L1 0/9, L2 2/3, L3 7/9', 0, 4)
+  await mend()
+  // Lost, then another level, then another target.
+  mend = await lose(ask)
+  await reached('L1 0/9, L2 1/3, L3 7/9', 0, 5)
+  await slot.selectOption('3')
+  await ask()
+  await reached('L1 0/9, L2 1/3, L3 6/9', 0, 6)
+  await slot.selectOption('2')
+  await target.selectOption({ label: await target.locator('option', { hasText: 'A2' }).first().textContent() ?? '' })
+  await ask()
+  await reached('L1 0/9, L2 0/3, L3 6/9', 0, 7)
+  await mend()
+})
+
+/** Fireball from the Action Bar around A1 and A2. */
+async function barFireball(mira: Page) {
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+  await bar.getByRole('group', exact('เวท')).getByRole('button', { name: /Fireball/ }).click()
+  const place = bar.getByRole('button', { name: /วางพื้นที่|เลือกตำแหน่ง/ })
+  if (await place.count()) await place.first().click()
+  await mira.getByText(/ลากเพื่อวาง Fireball/).waitFor()
+  const from = await squareAt(mira, 14, 3), to = await squareAt(mira, 15, 3)
+  await mira.mouse.move(from.x, from.y)
+  await mira.mouse.down()
+  await mira.mouse.move(to.x, to.y, { steps: 5 })
+  await mira.mouse.up()
+}
+
+test('loop r7: the Action Bar\'s card stops offering a spell that was then cast from the sheet', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, path, reached, shot, tick, cast } = await lostTable(browser, 'Stale card', 'Spells')
+  const card = mira.locator('.action-result'), again = card.getByRole('button', exact('ใช้อีกครั้ง')), resend = card.getByRole('button', exact('ส่งอีกครั้ง'))
+  // Done with its answer lost, pressed again: the card offers the extra one. It is cast from the sheet instead.
+  const mend = await cutAnswers(mira, path)
+  await barFireball(mira)
+  await resend.waitFor()
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  await mira.unroute(path + '/commands')
+  await barFireball(mira)
+  await again.waitFor()
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  await tick('Fireball', 'A1', 'A2')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 7/9', 0, 4)
+  await shot('card-after-the-sheet')
+  assert.equal(await again.count(), 0)
+  await mend()
+  // Never arrived, then cast from the sheet: that is the one cast, and the card does not ask to send it again.
+  for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort())
+  await barFireball(mira)
+  await resend.waitFor()
+  for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url)
+  await tick('Fireball', 'A1', 'A2')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 6/9', 0, 6)
+  assert.equal(await resend.count(), 0)
+  // The bar itself is as ever: pressed again, that is another cast.
+  await barFireball(mira)
+  await reached('L1 1/9, L2 3/3, L3 5/9', 0, 8)
+})
+
+/** Bram, someone else's character, between A1 and A2: at 0 HP, and dead or only dying, which Mira's screen is not told. */
+async function fallen({ dm, state, command, sceneId }: Awaited<ReturnType<typeof lostTable>>, life: 'dying' | 'dead') {
+  await command(dm, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Bram', hp: 10, maxHp: 10, ac: 10 } })
+  const find = async () => (await state()).actors.find(actor => actor.name === 'Bram')!
+  const { id } = await find()
+  const place = () => command(dm, { type: 'place', sceneId, actorId: id, role: 'character', x: 14, y: 4 })
+  const hurt = (amount: number) => command(dm, { type: 'adjustHp', sceneId, actorId: id, mode: 'damage', amount })
+  await place()
+  await hurt(life === 'dead' ? 200 : 10)
+  assert.equal((await find()).life, life)
+  return { place, kill: () => hurt(200), revive: () => command(dm, { type: 'heal', actorId: id, amount: 5 }),
+    remove: async () => command(dm, { type: 'removeToken', sceneId, tokenId: (await state()).scenes[0].tokens.find(token => token.actorId === id)!.id }) }
+}
+
+test('loop r7: Fireball lost over someone else\'s character at 0 HP, then the others ticked by hand, is one cast, dying or dead alike', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await lostTable(browser, 'Fallen friend', 'Spells'), { lose, reached, notSent, shot, draw, tick, cast } = table
+  const bram = await fallen(table, 'dying')
+  let left = 9, saves = 0
+  const one = async (hit: number) => reached('L1 1/9, L2 3/3, L3 ' + left + '/9', 0, saves += hit)
+  for (const life of ['dying', 'dead']) {
+    if (life === 'dead') await bram.kill()
+    let mend = await lose(draw)
+    left--
+    await one(life === 'dying' ? 3 : 2)
+    await tick('Fireball', 'A1', 'A2')
+    await cast('Fireball')
+    await notSent.waitFor()
+    await one(0)
+    if (life === 'dead') await shot('dead-friend')
+    // Wanted: one more press.
+    await tick('Fireball', 'A1', 'A2')
+    await cast('Fireball')
+    left--
+    await one(2)
+    assert.equal(await notSent.count(), 0)
+    await mend()
+    // Someone still standing left out: a cast of its own at once.
+    mend = await lose(draw)
+    left--
+    await one(life === 'dying' ? 3 : 2)
+    await tick('Fireball', 'A1')
+    await cast('Fireball')
+    left--
+    await one(1)
+    assert.equal(await notSent.count(), 0)
+    await mend()
+    await table.mira.locator('.toast').getByText('ทำไปแล้ว 1 ครั้ง').waitFor({ timeout: 10000 })
+  }
+})
+
+test('loop r7: a Fireball from the bar that never arrived, then cast from the sheet, is not cast again though the DM removes the body or revives it', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await lostTable(browser, 'Late button', 'Spells'), { mira, path, reached, shot, tick, cast, notSent } = table
+  const bram = await fallen(table, 'dead')
+  const card = mira.locator('.action-result'), resend = card.getByRole('button', exact('ส่งอีกครั้ง')), again = card.getByRole('button', exact('ใช้อีกครั้ง'))
+  const cut = async () => { for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort()) }
+  const mend = async () => { for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url) }
+  // Only the bar's press is lost: the sheet's cast takes its place, and the card with its button is gone.
+  await cut()
+  await barFireball(mira)
+  await resend.waitFor()
+  await mend()
+  await tick('Fireball', 'A1', 'A2')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 2)
+  assert.equal(await resend.count(), 0)
+  await shot('card-settled')
+
+  // The sheet's answer is lost as well, so the card is still there when the DM changes the table.
+  let left = 8, saves = 2
+  for (const change of [bram.remove, bram.revive]) {
+    if (change === bram.revive) { await bram.place(); await mira.waitForTimeout(300) }
+    await cut()
+    await barFireball(mira)
+    await resend.waitFor()
+    await mira.unroute(path + '/commands')
+    await mira.route(path + '/commands', async route => { await route.fetch(); await route.abort() })
+    await tick('Fireball', 'A1', 'A2')
+    await cast('Fireball')
+    await mira.locator('.toast[role=alert]').waitFor()
+    const now = ['L1 1/9, L2 3/3, L3 ' + --left + '/9', 0, saves += 2]
+    await reached(...now)
+    await change()
+    await mira.unroute(path + '/commands')
+    // The sheet lies over the card at this size: pressed all the same.
+    await resend.dispatchEvent('click')
+    await again.waitFor()
+    await reached(...now)
+    await mend()
+    await card.getByRole('button', exact('ปิดการ์ดผล')).dispatchEvent('click')
+  }
+  assert.equal(await notSent.count(), 0)
+})
+
+test('loop r7: a press that never arrived says so once the table has moved on, and can still be made on purpose', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const { mira, path, reached, shot, tick, cast } = await lostTable(browser, 'Never arrived card', 'Spells')
+  const card = mira.locator('.action-result'), resend = card.getByRole('button', exact('ส่งอีกครั้ง'))
+  for (const url of ['/commands', '/drops?*']) await mira.route(path + url, route => route.abort())
+  await barFireball(mira)
+  await card.getByText('Fireball ยังไม่ได้รับคำตอบ').waitFor()
+  for (const url of ['/commands', '/drops?*']) await mira.unroute(path + url)
+  // Another target from the sheet is another cast: the lost one is not done by it, and no longer in doubt.
+  await tick('Fireball', 'Ghoul')
+  await cast('Fireball')
+  await reached('L1 1/9, L2 3/3, L3 8/9', 0, 1)
+  await card.getByText('Fireball ยังไม่ได้ทำ').waitFor({ timeout: 10000 })
+  assert.equal(await card.getByText('ไม่นับสองครั้ง').count(), 0)
+  await shot('card-never')
+  await resend.dispatchEvent('click')
+  await reached('L1 1/9, L2 3/3, L3 7/9', 0, 3)
+  assert.equal(await resend.count(), 0)
+})
+
+const shotOf = (page: Page) => async (name: string) => { if (process.env.BEHOLDER_SHOTS) await page.screenshot({ path: process.env.BEHOLDER_SHOTS + '/' + name + '.png' }) }
+
+test('loop r8: a token pressed and dragged opens no wheel, before or after; a plain click still does', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Light grab'), { mira, hero } = table
+  await table.open(mira)
+  const wheel = mira.locator('.action-wheel'), shot = shotOf(mira)
+  await table.grab(mira, 3, 4)
+  await mira.waitForTimeout(600)
+  assert.equal(await wheel.count(), 0, 'pressed')
+  await table.carry(mira, 6, 6)
+  await mira.mouse.up()
+  // Picked all the same: its Action Bar is there.
+  await mira.getByRole('region', exact('Action Bar ของ Hero')).waitFor()
+  await mira.waitForTimeout(400)
+  assert.deepEqual([await table.at(hero.id), await wheel.count()], ['6,6', 0])
+  await shot('after-a-drag')
+  const spot = await squareAt(mira, 6, 6)
+  await mira.mouse.click(spot.x, spot.y)
+  await wheel.waitFor()
+  // Open, it goes away for a drag and stays away.
+  await table.grab(mira, 6, 6)
+  await table.carry(mira, 8, 6)
+  await mira.mouse.up()
+  await mira.waitForTimeout(400)
+  assert.deepEqual([await table.at(hero.id), await wheel.count()], ['8,6', 0])
+  // Let go of and picked again, by a click on the empty board between.
+  const empty = await squareAt(mira, 12, 4), now = await squareAt(mira, 8, 6)
+  await mira.mouse.click(empty.x, empty.y)
+  await mira.mouse.click(now.x, now.y)
+  await wheel.waitFor()
+})
+
+test('loop r8: on a phone your turn shows your own token, and the sheet stays folded over what you rolled', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await sheetTable(browser, 'Phone turn', phoneSeat), { dm, mira, command, state, sceneId, actorId } = table
+  const shot = shotOf(mira)
+  await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+  const galen = await actorId('Galen'), token = async (id: string) => (await state()).scenes[0].tokens.find(item => item.actorId === id)!
+  const go = async (id: string, x: number, y: number) => command(dm, { type: 'move', sceneId, tokenId: (await token(id)).id, x, y })
+  await command(dm, { type: 'combat', sceneId, participants: [galen, await actorId('Ghoul')] })
+  await turnTo(table, 'Ghoul')
+  // Whoever began, the map may have moved to her token by now: take it out of view.
+  await go(galen, 14, 9)
+  await go(await actorId('Ghoul'), 15, 10)
+  await mira.waitForTimeout(400)
+  // The own square is off this screen until the turn comes.
+  assert.ok((await squareAt(mira, 14, 9)).x > 390)
+  await turnTo(table, 'Galen')
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen')), fold = bar.getByRole('button', exact('ย่อ Action Bar'))
+  await fold.waitFor()
+  await mira.waitForTimeout(700)
+  const seen = async () => { const at = await squareAt(mira, 14, 9); return mira.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('board-canvas') ?? false, [at.x, at.y]) }
+  assert.equal(await seen(), true, 'the own token is in view as the turn starts')
+  await shot('phone-turn')
+  // Picked by mistake: called off, the sheet is back.
+  await bar.getByRole('button', exact('Grapple')).tap()
+  assert.equal(await seen(), true, 'and while aiming')
+  await mira.locator('.aim-hud').getByRole('button', exact('ยกเลิก')).tap()
+  await fold.waitFor()
+  await bar.getByRole('button', exact('Grapple')).tap()
+  const pick = mira.locator('.ab-panel-actions .primary')
+  if (await pick.count()) await pick.tap()
+  await mira.locator('.aim-hud').waitFor()
+  const foe = await squareAt(mira, 15, 10)
+  await mira.touchscreen.tap(foe.x, foe.y)
+  await mira.locator('.action-result').waitFor()
+  await mira.waitForTimeout(600)
+  assert.equal(await fold.count(), 0, 'the sheet does not come back over the result')
+  await bar.getByRole('button', exact('เปิด Action Bar')).waitFor()
+  await shot('phone-result')
+  // A token in view is left where it is.
+  const camera = () => mira.locator(boardCanvas).getAttribute('data-camera')
+  await turnTo(table, 'Ghoul')
+  const before = await camera()
+  await turnTo(table, 'Galen')
+  await fold.waitFor()
+  await mira.waitForTimeout(500)
+  assert.equal(await camera(), before)
+})
+
+test('loop r8: on a phone held sideways your turn never puts your own token under the turn banner', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  for (const [width, height] of [[667, 375], [844, 390]]) {
+    const table = await sheetTable(browser, 'Sideways turn ' + width, { ...phoneSeat, viewport: { width, height }, reducedMotion: 'reduce' }), { dm, mira, command, state, sceneId, actorId } = table
+    await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+    const list = mira.getByRole('button', exact('ปิด ชีตในห้อง'))
+    if (await list.count()) await list.tap()
+    const galen = await actorId('Galen'), token = async () => (await state()).scenes[0].tokens.find(item => item.actorId === galen)!
+    const go = async (x: number, y: number) => command(dm, { type: 'move', sceneId, tokenId: (await token()).id, x, y })
+    await command(dm, { type: 'combat', sceneId, participants: [galen, await actorId('Ghoul')] })
+    await turnTo(table, 'Ghoul')
+    const seen = async () => { const { x, y } = await token(), at = await squareAt(mira, x, y); return mira.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('board-canvas') ?? false, [at.x, at.y]) }
+    const camera = () => mira.locator(boardCanvas).getAttribute('data-camera')
+    // Out of view: the turn brings it, to a spot no HUD covers.
+    await go(19, 13)
+    await mira.waitForTimeout(400)
+    assert.equal(await seen(), false, width + ': out of view before the turn')
+    await turnTo(table, 'Galen')
+    await mira.waitForTimeout(900)
+    assert.equal(await seen(), true, width + ': the turn brings it into view')
+    await shotOf(mira)('sideways-turn-' + width)
+    // In view: the map stays as it was.
+    await turnTo(table, 'Ghoul')
+    await mira.waitForTimeout(400)
+    assert.equal(await seen(), true, width + ': still in view on the turn after')
+    const before = await camera()
+    await turnTo(table, 'Galen')
+    await mira.waitForTimeout(900)
+    assert.deepEqual([await camera(), await seen()], [before, true], width + ': in view, it is left alone')
+    await mira.context().close()
+    await dm.context().close()
+  }
+})
+
+test('loop r8: a line that goes silent is said and replaced, and the action pressed on it is done once', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Silent line'), { dm, mira, hero, state, command, sceneId } = table
+  let dead = false, sockets = 0
+  await mira.routeWebSocket(/\/socket$/, async socket => {
+    const mine = ++sockets
+    // Long enough to read what the page says meanwhile.
+    if (mine > 1) await new Promise(resolve => setTimeout(resolve, 700))
+    const server = socket.connectToServer()
+    server.onMessage(message => { if (!dead || mine > 1) socket.send(message) })
+  })
+  await table.open(mira)
+  const net = mira.locator('.hud-identity')
+  await net.getByText('สด').waitFor()
+  await command(dm, { type: 'combat', sceneId, participants: [hero.actorId] })
+  const dodge = mira.locator('.action-bar').getByRole('button', exact('Dodge'))
+  await dodge.waitFor()
+  // From here the old connections say nothing: this page's socket, its poll and its first command.
+  dead = true
+  const path = base + '/api/rooms/' + roomIdOf(mira.url()), ids: string[] = []
+  let polls = 0
+  await mira.route(path, route => polls++ ? route.continue() : undefined)
+  await mira.route(path + '/commands', route => { ids.push(route.request().postDataJSON().commandId); return ids.length === 1 ? undefined : route.continue() })
+  await dodge.click()
+  await net.getByText('กำลังเชื่อมต่อ').waitFor({ timeout: 15000 })
+  await shotOf(mira)('silent-line')
+  await net.getByText('สด').waitFor()
+  await mira.locator('.action-result').getByText('ส่งแล้ว').waitFor({ timeout: 10000 })
+  assert.equal(new Set(ids).size, 1, 'one request, sent again')
+  assert.equal((await state()).scenes[0].combat!.uses![hero.actorId].manualActions, 1)
+  // The new socket brings the table's news.
+  await command(dm, { type: 'move', sceneId, tokenId: table.scout.id, x: 9, y: 9 })
+  assert.equal(sockets, 2)
+})
+
+test('loop r9: a dragged token keeps its wheel closed while another is pressed, the map is panned or pinched', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Quiet wheel'), { mira, hero, scout } = table
+  await table.open(mira)
+  const wheel = mira.locator('.action-wheel')
+  const dragHero = async (from: number, to: number) => {
+    await table.grab(mira, from, 4)
+    await table.carry(mira, to, 4)
+    await mira.mouse.up()
+    await mira.getByRole('region', exact('Action Bar ของ Hero')).waitFor()
+  }
+  const shut = async (when: string) => { await mira.waitForTimeout(400); assert.equal(await wheel.count(), 0, when) }
+  await dragHero(3, 5)
+  const other = (await table.at(scout.id)).split(',').map(Number)
+  await table.grab(mira, other[0], other[1])
+  await shut('another token pressed')
+  await mira.mouse.up()
+  await dragHero(5, 6)
+  const empty = await squareAt(mira, 12, 6)
+  for (const button of ['left', 'middle'] as const) {
+    await mira.mouse.move(empty.x, empty.y)
+    await mira.mouse.down({ button })
+    await mira.mouse.move(empty.x - 40, empty.y - 10, { steps: 4 })
+    await mira.mouse.up({ button })
+    await shut('panned with the ' + button + ' button')
+  }
+  // Two fingers on the empty board, apart and back, so the token ends where it was on the screen.
+  const touch = await mira.context().newCDPSession(mira)
+  const fingers = (type: 'touchStart' | 'touchMove' | 'touchEnd', spread?: number) => touch.send('Input.dispatchTouchEvent', { type,
+    touchPoints: spread === undefined ? [] : [{ x: empty.x - spread, y: empty.y, id: 0 }, { x: empty.x + spread, y: empty.y, id: 1 }] })
+  await fingers('touchStart', 20)
+  await fingers('touchMove', 30)
+  await fingers('touchMove', 40)
+  await shut('pinching')
+  await fingers('touchMove', 20)
+  await fingers('touchEnd')
+  await shut('pinched')
+  await shotOf(mira)('quiet-wheel')
+  assert.equal(await table.at(hero.id), '6,4')
+  const now = await squareAt(mira, 6, 4)
+  await mira.mouse.click(now.x, now.y)
+  await wheel.waitFor()
+})
+
+test('loop r9: a slow line that lives keeps its socket, and an action done on it is told though the refresh hangs', { timeout: 90000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await moveTable(browser, 'Slow line'), { dm, mira, hero, state, command, sceneId } = table
+  let slow = false, sockets = 0
+  // From `slow` on everything the server says takes 10 s, a socket's first word too. In order, as on one line.
+  await mira.routeWebSocket(/\/socket$/, socket => {
+    sockets++
+    const server = socket.connectToServer()
+    server.onMessage(message => { if (slow) setTimeout(() => { try { socket.send(message) } catch { /* let go */ } }, 10000); else socket.send(message) })
+  })
+  await table.open(mira)
+  const net = mira.locator('.hud-identity')
+  await net.getByText('สด').waitFor()
+  await command(dm, { type: 'combat', sceneId, participants: [hero.actorId] })
+  const dodge = mira.locator('.action-bar').getByRole('button', exact('Dodge'))
+  await dodge.waitFor()
+  await mira.evaluate(() => {
+    const seen = (window as unknown as { offlineMs: number }); seen.offlineMs = 0
+    setInterval(() => { if (document.querySelector('.hud-identity')?.textContent?.includes('กำลังเชื่อมต่อ')) seen.offlineMs += 100 }, 100)
+  })
+  const path = base + '/api/rooms/' + roomIdOf(mira.url())
+  slow = true
+  await mira.route(path, async route => { await new Promise(resolve => setTimeout(resolve, 10000)); await route.continue().catch(() => {}) })
+  await command(dm, { type: 'move', sceneId, tokenId: table.scout.id, x: 9, y: 9 })
+  await mira.waitForTimeout(40000)
+  const offlineMs = await mira.evaluate(() => (window as unknown as { offlineMs: number }).offlineMs)
+  assert.ok(offlineMs < 4000, 'said offline for ' + offlineMs + ' ms')
+  assert.ok(sockets <= 2, sockets + ' sockets')
+  // Quick again, but the browser hands the refresh a connection that died: the socket's push is enough.
+  slow = false
+  await mira.unroute(path)
+  await mira.route(path, () => {})
+  await net.getByText('สด').waitFor()
+  await dodge.click()
+  await mira.locator('.action-result').getByText('ส่งแล้ว').waitFor({ timeout: 3000 })
+  assert.equal((await state()).scenes[0].combat!.uses![hero.actorId].manualActions, 1)
+})
+
+/** Loop r10: a small phone in a fight, with Mira's Galen in view and it is the Ghoul's turn. */
+async function smallPhoneFight(browser: Browser, name: string) {
+  const table = await sheetTable(browser, name, { ...phoneSeat, viewport: { width: 360, height: 640 } }), { dm, mira, command, state, sceneId, actorId } = table
+  await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+  const bar = mira.getByRole('region', exact('Action Bar ของ Galen'))
+  const fold = bar.getByRole('button', exact('ย่อ Action Bar')), open = bar.getByRole('button', exact('เปิด Action Bar'))
+  const go = async (who: string, x: number, y: number) => {
+    const id = await actorId(who), token = (await state()).scenes[0].tokens.find(item => item.actorId === id)!
+    if (token.x !== x || token.y !== y) await command(dm, { type: 'move', sceneId, tokenId: token.id, x, y })
+    await mira.waitForTimeout(350)
+  }
+  const free = async (x: number, y: number) => {
+    const at = await squareAt(mira, x, y)
+    return await mira.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('board-canvas') ?? false, [at.x, at.y]) ? at : undefined
+  }
+  const foeAt = async (squares: [number, number][]) => {
+    for (const [x, y] of squares) if (await free(x, y)) { await go('Ghoul', x, y); if (await free(x, y)) return [x, y] as const }
+    throw new Error('no free square for the Ghoul')
+  }
+  const around: [number, number][] = [[7, 9], [5, 9], [6, 10], [6, 8], [7, 10], [5, 10], [7, 8], [5, 8]]
+  /** Grapple from the open bar, up to the targeting HUD. */
+  const aim = async () => {
+    await bar.getByRole('button', exact('Grapple')).tap()
+    const pick = mira.locator('.ab-panel-actions .primary')
+    if (await pick.count()) await pick.tap()
+    await mira.locator('.aim-hud').waitFor()
+    await mira.waitForTimeout(300)
+  }
+  const tapFoe = async () => { const [x, y] = await foeAt(around), at = await squareAt(mira, x, y); await mira.touchscreen.tap(at.x, at.y) }
+  /** The result shows and the sheet is folded, and stays so; a tap still opens it. */
+  const resultInView = async (shot: string) => {
+    await mira.locator('.action-result').waitFor()
+    await mira.waitForTimeout(700)
+    await shotOf(mira)(shot)
+    assert.deepEqual([await fold.count(), await open.count()], [0, 1], 'the sheet is folded under the result')
+    await open.tap()
+    await fold.waitFor()
+    await mira.waitForTimeout(400)
+    assert.equal(await fold.count(), 1, 'opened by hand it stays open')
+  }
+  await go('Galen', 6, 9)
+  await go('Ghoul', 16, 1)
+  await command(dm, { type: 'combat', sceneId, participants: [await actorId('Galen'), await actorId('Ghoul')] })
+  await turnTo(table, 'Ghoul')
+  await mira.waitForTimeout(500)
+  return { ...table, fold, open, foeAt, aim, tapFoe, resultInView }
+}
+
+test('loop r10: on a phone, a turn that comes while a target is picked does not open the sheet over the result', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await smallPhoneFight(browser, 'Aim before turn'), { mira, open, fold, aim, tapFoe, resultInView } = table
+  if (!await open.count()) { const own = await squareAt(mira, 6, 9); await mira.touchscreen.tap(own.x, own.y) }
+  await open.tap()
+  await aim()
+  await turnTo(table, 'Galen')
+  await mira.locator('.turn-banner').waitFor()
+  await mira.waitForTimeout(700)
+  await tapFoe()
+  await resultInView('r10-aiming')
+  // Called off instead, the sheet is back to pick another action.
+  await aim()
+  await mira.locator('.aim-hud').getByRole('button', exact('ยกเลิก')).tap()
+  await fold.waitFor()
+})
+
+type HeldRoom = { on: boolean; events: { socket: WebSocket; data: string }[] }
+/** Loop r11: from its next load, this page keeps what its room socket brings while `heldRoom.on`. */
+const holdRoom = (page: Page) => page.addInitScript(() => {
+  const held: HeldRoom = { on: false, events: [] }
+  Object.assign(window, { heldRoom: held })
+  window.WebSocket = class extends WebSocket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols)
+      // Added first, so it runs before the page's own handler. What the test hands on itself is not trusted.
+      this.addEventListener('message', event => {
+        if (!held.on || !event.isTrusted) return
+        event.stopImmediatePropagation()
+        held.events.push({ socket: this, data: event.data })
+      })
+    }
+  }
+})
+/**
+ * A creature's turn comes and goes with nothing between: the page is given the turn, and as soon as the bar is in the
+ * document for it, before that bar can do anything, whatever came after. False if the page had moved on by itself (its poll).
+ */
+async function passTurn(table: Awaited<ReturnType<typeof sheetTable>>, name: string) {
+  const { dm, mira, command, sceneId } = table, turn = { actorId: await table.actorId(name), sceneId, bar: 'Action Bar ของ ' + name }
+  assert.equal(await mira.getByRole('region', exact(turn.bar)).count(), 0, 'no bar before the turn')
+  await mira.evaluate(() => { Object.assign((window as unknown as { heldRoom: HeldRoom }).heldRoom, { on: true, events: [] }) })
+  await turnTo(table, name)
+  await command(dm, { type: 'next', sceneId })
+  const { revision } = await table.state()
+  await mira.waitForFunction(last => (window as unknown as { heldRoom: HeldRoom }).heldRoom.events.some(event => JSON.parse(event.data).revision >= last), revision)
+  return mira.evaluate(({ actorId, sceneId, bar }) => new Promise<boolean>(resolve => {
+    const held = (window as unknown as { heldRoom: HeldRoom }).heldRoom, events = held.events.splice(0)
+    const give = (list: typeof events) => { for (const { socket, data } of list) socket.dispatchEvent(new MessageEvent('message', { data })) }
+    const starts = events.findIndex(event => {
+      const fight = (JSON.parse(event.data) as Snapshot).scenes.find(scene => scene.id === sceneId)!.combat!
+      return fight.order[fight.turn].actorId === actorId
+    })
+    const done = (seen: boolean) => { clearTimeout(limit); watch.disconnect(); held.on = false; give(events.splice(starts + 1)); resolve(seen) }
+    const watch = new MutationObserver(() => { if (document.querySelector('.action-bar')?.getAttribute('aria-label') === bar) done(true) })
+    const limit = setTimeout(() => done(false), 2000)
+    watch.observe(document.body, { childList: true, subtree: true })
+    give(events.slice(0, starts + 1))
+  }), turn)
+}
+
+test('loop r10: on a phone, turns passed over quickly leave nothing that opens the sheet over a later result', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await smallPhoneFight(browser, 'Quick turns'), { mira, fold, open, aim, tapFoe, resultInView } = table
+  await holdRoom(mira)
+  await mira.reload()
+  await mira.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await mira.locator('.initiative-bar').waitFor()
+  let passed = false
+  for (let tries = 0; tries < 4 && !passed; tries++) passed = await passTurn(table, 'Galen')
+  assert.equal(passed, true, 'the page saw a turn that was over at once')
+  await mira.waitForTimeout(300)
+  assert.deepEqual([await fold.count(), await open.count()], [0, 0], 'and shows no bar after it')
+  await turnTo(table, 'Galen')
+  await fold.waitFor()
+  await mira.waitForTimeout(700)
+  await aim()
+  await tapFoe()
+  await resultInView('r10-quick')
+})
+
+test('loop r10: on a phone, an action from a token\'s menu folds the open sheet for its result', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await smallPhoneFight(browser, 'Menu over sheet'), { mira, command, actorId, fold, foeAt, resultInView } = table
+  await command(mira, { type: 'customAction', actorId: await actorId('Galen'), action: { name: 'Javelin', cost: 'action', attack: { bonus: 3 }, target: 'enemy' } })
+  await turnTo(table, 'Galen')
+  await fold.waitFor()
+  await mira.waitForTimeout(700)
+  // Only a strip of the board is left above the open sheet: two squares from Galen.
+  const [x, y] = await foeAt([[6, 7], [7, 7], [5, 7], [8, 7], [4, 7]])
+  // It goes out at once, with the sheet open all the while.
+  await longPress(mira, x, y)
+  await mira.locator('.context-popover').getByRole('button', { name: /Javelin/ }).tap()
+  await resultInView('r10-menu')
+  // From the ring now around the Ghoul. Too far for a Grapple: that waits for a confirm. The sheet was opened by hand, and called off it is back.
+  const grapple = async () => {
+    await mira.locator('.action-wheel').getByRole('button', { name: /Grapple/ }).tap()
+    const pick = mira.locator('.ab-panel-actions .primary')
+    await pick.or(mira.locator('.aim-hud')).first().waitFor()
+    if (await pick.count()) await pick.tap()
+    await mira.locator('.aim-hud').waitFor()
+  }
+  await mira.locator('.action-result').getByRole('button').first().tap()
+  await grapple()
+  await mira.locator('.aim-hud').getByRole('button', exact('ยกเลิก')).tap()
+  await fold.waitFor()
+  await grapple()
+  await mira.locator('.aim-hud').getByRole('button', { name: 'ยืนยัน' }).tap()
+  await resultInView('r10-menu-confirm')
+})
+
+test('loop r11: on a DM\'s phone with the combat panel open, the folded sheet can be opened and the queue settled, at every size', { timeout: 120000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  const table = await sheetTable(browser, 'DM tab', phoneSeat), { dm, command, state, sceneId, actorId, url } = table
+  const ghoul = await actorId('Ghoul'), galen = await actorId('Galen')
+  const put = async (id: string, x: number, y: number) => command(dm, { type: 'move', sceneId, tokenId: (await state()).scenes[0].tokens.find(token => token.actorId === id)!.id, x, y })
+  const waiting = async () => (await state()).combatQueue?.length ?? 0
+  await command(dm, { type: 'sheet', actorId: ghoul, sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 900, maxHp: 900, attack: 60, damage: '1d4+2' } })
+  await put(ghoul, 6, 8)
+  await command(dm, { type: 'combat', sceneId, participants: [galen, ghoul] })
+  await turnTo(table, 'Galen')
+  const phone = await seat(browser, phoneSeat)
+  phone.setDefaultTimeout(10000)
+  await phone.context().addCookies(await dm.context().cookies())
+  await phone.goto(url)
+  await phone.locator(boardCanvas + '[data-renderer=pixi]').waitFor()
+  await phone.locator('.board-status button').last().tap()
+  await phone.locator('.combat-panel').waitFor()
+  const open = phone.getByRole('button', exact('เปิด Action Bar')), fold = phone.getByRole('button', exact('ย่อ Action Bar'))
+  /** A square with a point of the bare board on screen, well inside it, and that point from its centre. */
+  const freeSquare = async () => {
+    const origin = await squareAt(phone, 0, 0), size = (await squareAt(phone, 1, 0)).x - origin.x
+    return phone.evaluate(({ origin, size }) => {
+      for (let y = 1; y < 16; y++) for (let x = 2; x < 16; x++) for (const dy of [0, .25, -.25]) for (const dx of [0, .25, -.25]) {
+        const at = document.elementFromPoint(origin.x + (x + dx) * size, origin.y + (y + dy) * size)
+        if (at?.classList.contains('board-canvas')) return { x, y, dx: dx * size, dy: dy * size }
+      }
+    }, { origin, size })
+  }
+  const failures: string[] = []
+  /** The tab on top and clear of its neighbours, and the card's first total (the roll to hit) in view. */
+  const look = async (label: string, withCard = false) => {
+    for (const [width, height] of [[360, 640], [360, 740], [390, 667], [390, 844], [412, 915]]) {
+      await phone.setViewportSize({ width, height })
+      await phone.waitForTimeout(300)
+      const wrong = await phone.evaluate(withCard => {
+        const box = (selector: string) => [...document.querySelectorAll(selector)].map(element => element.getBoundingClientRect()).find(item => item.width && item.height)
+        const toggle = document.querySelector('.action-bar.collapsed .action-bar-toggle'), at = toggle?.getBoundingClientRect()
+        const tab = box('.action-bar.collapsed'), card = box('.action-result'), total = box('.action-result-total')
+        return [
+          !(at && toggle!.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2))) && 'the tab is covered',
+          ...['.damage-queue', '.action-result', '.initiative-bar', '.board-status button', '.combat-panel'].map(selector => {
+            const other = box(selector)
+            return tab && other && tab.left < other.right - 1 && other.left < tab.right - 1 && tab.top < other.bottom - 1 && other.top < tab.bottom - 1 && 'the tab meets ' + selector
+          }),
+          withCard && !(card && total) && 'no result card',
+          card && total && (total.bottom > card.bottom || total.top < card.top) && 'the total is cut off'
+        ].filter(Boolean)
+      }, withCard)
+      if (process.env.BEHOLDER_SHOTS) await phone.screenshot({ path: process.env.BEHOLDER_SHOTS + '/r11-' + label + '-' + width + 'x' + height + '.png' })
+      if (wrong.length) failures.push(label + ' ' + width + 'x' + height + ': ' + wrong.join(', '))
+    }
+    await phone.setViewportSize({ width: 390, height: 844 })
+  }
+  if (await fold.count()) await fold.tap()
+  await open.waitFor()
+  await look('idle')
+  // The monster's turn brings its token into view.
+  await turnTo(table, 'Ghoul')
+  await fold.waitFor()
+  await phone.waitForTimeout(900)
+  // A hit from the bar: its card and the queue show together. A natural 1 misses, so again until one lands.
+  for (let tries = 0; tries < 5 && !await waiting(); tries++) {
+    if (await open.count()) await open.tap()
+    await phone.locator('.action-bar').getByRole('button', exact('Attack')).tap()
+    await phone.locator('.aim-hud').waitFor()
+    await phone.waitForTimeout(300)
+    // Little of the board shows here while aiming: the target stands on a square in view, the monster beside it.
+    const spot = await freeSquare()
+    if (!spot) await shotOf(phone)('r11-no-square')
+    assert.ok(spot, 'a square of the board in view')
+    await put(ghoul, spot.x - 1, spot.y)
+    await put(galen, spot.x, spot.y)
+    await phone.waitForTimeout(500)
+    const corner = await squareAt(phone, spot.x, spot.y), target = { x: corner.x + spot.dx, y: corner.y + spot.dy }
+    await phone.touchscreen.tap(target.x, target.y)
+    await phone.locator('.action-result-total').first().waitFor()
+  }
+  const settle = phone.locator('.damage-queue-list .queue-item').first().getByRole('button', exact('หัก HP'))
+  await settle.waitFor()
+  await look('one', true)
+  // On the smallest one: the queue settles that hit, and the tab opens the sheet.
+  await phone.setViewportSize({ width: 360, height: 640 })
+  await phone.locator('.action-result').getByRole('button', exact('ปิดการ์ดผล')).tap()
+  for (let tries = 0; tries < 12 && await waiting() < 3; tries++) await command(dm, { type: 'useAction', sceneId, actorId: ghoul, actionId: 'weapon:main', targetIds: [galen] })
+  assert.equal(await waiting(), 3)
+  // The button counts a hit once its dice lie still.
+  try { await phone.getByRole('button', { name: 'หัก HP ทั้งหมด (3)' }).waitFor({ timeout: 30000 }) } catch (error) { await shotOf(phone)('r11-no-three'); throw error }
+  await look('three')
+  await phone.setViewportSize({ width: 360, height: 640 })
+  await settle.tap()
+  await waitInPage(phone, async url => ((await (await fetch(url)).json()).combatQueue?.length ?? 0) === 2, base + '/api/rooms/' + url.split('/').at(-1))
+  assert.deepEqual(failures, [])
+  await open.tap()
+  await fold.waitFor()
 })

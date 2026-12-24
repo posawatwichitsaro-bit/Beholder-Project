@@ -2,11 +2,11 @@ import { Footprints } from 'lucide-react'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
 import { feetMoved } from '../../../shared/movement.ts'
 import { speedAllowance } from '../../../shared/actions.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
-import { ChevronLeft, ChevronRight, Star } from 'lucide-react'
+import { ChevronLeft, ChevronRight, HeartPulse, Star } from 'lucide-react'
 import { nextLivingTurn } from '../../../shared/model.ts'
-import type { Scene, Snapshot } from '../../../shared/model.ts'
+import type { Actor, Scene, Snapshot } from '../../../shared/model.ts'
 import { CrossedSwordsIcon, HpBar } from '../../ui/index.ts'
 import { tokenInitials } from '../board/tokenAppearance.ts'
 import { ConditionBadges } from './ConditionBadges.tsx'
@@ -16,16 +16,25 @@ import { MoveHandle, useMovable } from '../../ui/index.ts'
 import { acOf, hasCondition } from '../../../shared/effects.ts'
 import { TurnChips } from './TurnChips.tsx'
 import { downTag } from './downTag.ts'
+import { foesDown } from './foesDown.ts'
 import { econGlyph, econText } from './economyText.ts'
 import { actionCount, attacksPerAction, freshUse } from '../../../shared/economy.ts'
 import { hiddenLayer, layerOf } from '../../../shared/layers.ts'
 import type { Send } from '../../state/useCommand.ts'
+import { isSideways } from '../actions/prefs.ts'
+
+const onTurnedPhone = (told: () => void) => {
+  const query = matchMedia('(max-height: 500px) and (orientation: landscape)')
+  query.addEventListener('change', told)
+  return () => query.removeEventListener('change', told)
+}
 
 /**
  * The turn order across the top of the map while a fight is on.
  * The current combatant is larger with an ember ring; the next one is marked.
  * Clicking a portrait centres the camera for you only. The DM also gets
- * back / next controls. A new round flashes "รอบที่ N" over the map.
+ * back / next controls, and the end of the fight once every foe is down
+ * (an offer: nothing ends by itself). A new round flashes "รอบที่ N" over the map.
  */
 export function InitiativeBar({ scene, room, focus, send }: {
   scene: Scene; room: Snapshot; focus: (actorId: string) => void; send: Send
@@ -65,6 +74,14 @@ export function InitiativeBar({ scene, room, focus, send }: {
   const owned = new Set(room.actors.map(actor => actor.id))
   // HP waits for its moment: `room` is the held one (state/pacing.ts, useHeldRoom in Table).
   const playing = fight.order[fight.turn]?.actorId
+  // The shown HP decides, so the offer never tells a result before this screen's dice rest.
+  const won = dm && scene.id === room.activeSceneId && foesDown(fight, room.actors, room.me.id)
+  const [ending, setEnding] = useState(false)
+  // One press ends the fight, so the button never comes up where another one was: under the coins, or on a sideways
+  // phone, whose bar has no room for that, on the board beside the board tools. No button of the bar moves.
+  const short = useSyncExternalStore(onTurnedPhone, isSideways)
+  const endOffer = won && <button type="button" className={'initiative-won' + (short ? ' apart' : '')} disabled={ending}
+    onClick={() => { setEnding(true); void send({ type: 'end' }).finally(() => setEnding(false)) }}><span>ศัตรูล้มหมดแล้ว ·</span> <span>จบการต่อสู้</span></button>
   // The DM gets every sheet, a player only their own: so each sees the counters of a creature they run.
   const playingSheet = room.actors.find(actor => actor.id === playing)
   const moved = playingSheet && playing ? { used: feetMoved(scene, playing), speed: speedAllowance(playingSheet, fight, room.settings?.encumbrance !== false) } : undefined
@@ -76,7 +93,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
   })() : undefined
 
   return <>
-    <aside ref={rail} className="initiative-bar" aria-labelledby="turn-initiative-title" {...movable}>
+    <aside ref={rail} className={'initiative-bar' + (won && !short ? ' won' : '')} aria-labelledby="turn-initiative-title" {...movable}>
       <MoveHandle id="initiative-bar" label="แถบลำดับเทิร์น" />
       <div className="initiative-emblem">
         <CrossedSwordsIcon size={24} />
@@ -84,6 +101,7 @@ export function InitiativeBar({ scene, room, focus, send }: {
         <span className="initiative-label" aria-hidden="true">การต่อสู้</span>
         <span className="initiative-round">รอบ {fight.round}</span>
       </div>
+      {!short && endOffer}
       {dm && <button type="button" className="initiative-step" aria-label="ย้อนเทิร์น" title="ย้อนเทิร์น"
         onClick={() => void send({ type: 'previousTurn', sceneId: scene.id })}><ChevronLeft size={18} aria-hidden="true" /></button>}
       <ol ref={list}>{fight.order.map(({ actorId, initiative }, index) => {
@@ -124,8 +142,24 @@ export function InitiativeBar({ scene, room, focus, send }: {
       {dm && <button type="button" className="initiative-step" aria-label="ไปเทิร์นถัดไป" title="ไปเทิร์นถัดไป"
         onClick={() => void send({ type: 'next', sceneId: scene.id })}><ChevronRight size={18} aria-hidden="true" /></button>}
     </aside>
+    {short && endOffer}
     {roundFlash && <div className="round-flash" aria-hidden="true" data-text={'รอบที่ ' + roundFlash} />}
   </>
+}
+
+const downText: Record<Actor['life'], string> = { active: 'ถึงเทิร์นของคุณ', dying: 'คุณล้มอยู่', stable: 'คุณหมดสติ อาการคงที่', dead: 'เสียชีวิตแล้ว' }
+
+/** In place of the Action chips while dying: the Death Save of this turn, and how many passed and failed so far. */
+function DeathSave({ actor, rolled, roll }: { actor: Actor; rolled: boolean; roll: () => Promise<boolean> }) {
+  const [sending, setSending] = useState(false)
+  const pips = (kind: 'pass' | 'fail', count: number) => <span className={'death-pips ' + kind}>{kind === 'pass' ? 'ผ่าน' : 'พลาด'}
+    {[1, 2, 3].map(index => <i key={index} data-on={index <= count || undefined} />)}</span>
+  return <span className="turn-banner-down">
+    <button type="button" className="turn-banner-save" disabled={rolled || sending}
+      onClick={() => { setSending(true); void roll().finally(() => setSending(false)) }}>{rolled ? 'ทอย Death Save แล้ว' : 'ทอย Death Save'}</button>
+    <span className="death-saves" role="img" aria-label={'Death Save · ผ่าน ' + actor.successes + '/3 · พลาด ' + actor.failures + '/3'}>
+      {pips('pass', actor.successes)}{pips('fail', actor.failures)}</span>
+  </span>
 }
 
 /** "ถึงเทิร์นของคุณ" for the player whose character is up, with their own End Turn button. */
@@ -146,11 +180,15 @@ export function TurnBanner({ scene, room, send }: { scene: Scene; room: Snapshot
   }, [turnKey])
   const banner = useHudHeight<HTMLDivElement>('--banner-height', Boolean(mine))
   if (!mine) return null
+  // `room` is the held one: a Death Save's outcome shows here once its dice are done on this screen.
+  const Icon = mine.life === 'active' ? Star : HeartPulse
   return <div ref={banner} className="turn-banner" role="status" {...bannerMovable}>
     <MoveHandle id="turn-banner" label="ป้ายถึงเทิร์น" />
-    <Star className="turn-banner-star" size={16} aria-hidden="true" />
-    <span className="turn-banner-text">ถึงเทิร์นของคุณ, {mine.name}</span>
-    <TurnChips actor={mine} scene={scene} command={command => send({ ...command, sceneId: scene.id })} compact />
+    <Icon className="turn-banner-star" size={16} aria-hidden="true" />
+    <span className="turn-banner-text">{downText[mine.life]}, {mine.name}</span>
+    {mine.life === 'active' && <TurnChips actor={mine} scene={scene} command={command => send({ ...command, sceneId: scene.id })} compact />}
+    {mine.life === 'dying' && <DeathSave actor={mine} rolled={fight.deathSaveAt === fight.round + ':' + mine.id}
+      roll={() => send({ type: 'sheetRoll', rollType: 'death', sceneId: scene.id, actorId: mine.id })} />}
     <button type="button" className="turn-banner-end" onClick={() => void send({ type: 'endTurn', sceneId: scene.id, actorId: mine.id })}>จบเทิร์น</button>
   </div>
 }

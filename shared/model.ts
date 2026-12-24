@@ -249,6 +249,8 @@ export type Scene = {
   /** Sent to a player only: what their tokens see on this scene right now, as "x,y" cells. */
   view?: { visible: string[]; dimmed: string[]; darkvision: string[]; explored: string[] }
 }
+/** The label of a Death Save, by which a screen knows whose fate waits for these dice (state/pacing.ts). */
+export const deathSaveLabel = (name: string) => 'Death save · ' + name
 export type Roll = {
   id: string; name: string; label: string; formula: string; faces: number[]
   total: number; modifier: number; outcome?: string; targetId?: string; applied?: boolean
@@ -270,6 +272,8 @@ export type Roll = {
   at?: number
   /** The DM took this roll back (0.12 undo): it stays in the log, struck through. */
   undone?: boolean
+  /** Rolls made together for several creatures (an area's saves, the DM's "all"): their dice are thrown once on screen. */
+  batch?: string
   /** 0.32: an ability check by this creature (against `dc` when known), for Tactical Mind; `tactical` once it was used. */
   check?: { actorId: string; dc?: number; tactical?: boolean }
 }

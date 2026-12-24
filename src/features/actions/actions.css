@@ -79,6 +79,9 @@
   .table:not(.with-combat):has(.action-bar.sheet:not(.collapsed)) .dice-bar:not(.open) { z-index: 4; bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
   /* The room menu, while open, still goes over them. */
   .table:has(.action-bar.sheet:not(.collapsed)):not(:has(.dice-bar.open)) .hud-rail { z-index: 4; }
+  /* The open sheet lists what is left of the turn itself: the banner keeps the name and End Turn, and the board gets the room. */
+  .table:has(.action-bar.sheet:not(.collapsed)) .turn-banner .turn-chip:not(.surge, .stand-up) { display: none; }
+  .table:has(.action-bar.sheet:not(.collapsed)) .turn-banner .turn-chips:not(:has(.surge, .stand-up)) { display: none; }
   .action-bar.sheet .action-bar-top { flex-wrap: wrap; }
   .action-bar.sheet .action-bar-groups { display: grid; overflow: visible; gap: 8px; }
   .action-bar.sheet .ab-group + .ab-group { padding-left: 0; border-left: 0; padding-top: 6px; border-top: 1px solid var(--bh-line-strong); }
@@ -125,6 +128,11 @@
 .action-result-total { font: 800 1.6rem/1 var(--bh-font-display); }
 .action-result-label, .action-result-wait, .action-result-note { font-size: var(--bh-text-xs); color: var(--bh-ink-muted); }
 .table .action-result-more { justify-self: start; display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--bh-ink); font-size: var(--bh-text-sm); text-decoration: underline; }
+.action-lost + .action-lost { margin-top: 4px; }
+.action-extra { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.action-extra p { display: grid; margin: 0; }
+.table :is(.action-lost, .action-extra) button { justify-self: start; min-height: 36px; margin-top: 4px; padding: 4px 14px; border: 1px solid var(--hud-edge); border-radius: 999px; background: var(--hud-brass); color: var(--bh-ink-strong); font-weight: 700; }
+.table .action-extra button { flex: none; margin-top: 0; }
 .action-result-breakdown { margin: 0; display: grid; gap: 2px; font-size: var(--bh-text-xs); }
 .action-result-breakdown dt { font-weight: 700; }
 .action-result-breakdown dd { margin: 0; }
@@ -285,6 +293,20 @@
   .table.with-combat .workspace .action-bar.sheet.sheet:not(.collapsed) {
     max-height: min(60%, max(110px, calc(100% - 12px - var(--queue-height, 0px) - var(--result-height, 0px))));
   }
+  /* Loop r11: folded, the sheet's tab waits in the strip under the dice bar, right of the turn's label: at 140px it lay
+     under the turn order and the queue. The card stops above it, its header low so that the total still shows. */
+  .table.with-combat .workspace .action-bar.sheet.collapsed { left: auto; right: 8px; bottom: 4px; max-width: calc(50% - 8px); padding: 0 1px 0 12px; }
+  .table.with-combat:has(.action-bar.sheet.collapsed) .workspace .board-status { right: calc(50% + 4px); }
+  .table.with-combat:has(.action-bar.sheet.collapsed) .workspace .action-result {
+    max-height: max(40px, calc(100% - 20px - var(--queue-height, 0px) - var(--ab-height, 40px))); gap: 2px; padding: 5px 10px 6px;
+  }
+  .table.with-combat:has(.action-bar.sheet.collapsed) .workspace .action-result header { min-height: 0; padding: 0 48px 0 0; border: 0; line-height: 1.3; }
+  .table.with-combat:has(.action-bar.sheet.collapsed) .workspace .action-result header button { position: absolute; top: 6px; right: 6px; }
+  .table.with-combat:has(.action-bar.sheet.collapsed) .workspace .action-result-roll > p:first-child { padding-right: 48px; }
+  /* A tucked character sheet has its own tab in that corner: this one stands beside it, without the name. */
+  .table.with-combat:has(> .sheet-tab) .workspace .action-bar.sheet.collapsed { right: 118px; padding-left: 1px; }
+  .table.with-combat:has(> .sheet-tab) .workspace .action-bar.sheet.collapsed .action-bar-who { display: none; }
+  .table.with-combat:has(> .sheet-tab):has(.action-bar.sheet.collapsed) .workspace .board-status { right: 166px; }
 }
 
 /* ---------- A phone held sideways: the turn pieces fill the height, so what you open goes over them ----------

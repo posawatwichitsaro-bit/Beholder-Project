@@ -125,3 +125,67 @@ test('HP bars change band at half and a quarter, and keep friend and foe apart a
   assert.equal(hpPercent(-3, 24), 0)
   assert.equal(hpPercent(7, 10), 70)
 })
+
+/** Loop r8: requests on a line that died without closing. `silent` ones never answer unless told to. */
+const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve() }
+test('a command with no answer in 8 s goes out again as the very same request, and the first answer counts', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let late!: (response: Response) => void
+  const posts = () => calls.filter(call => call.url.endsWith('/commands'))
+  respond(call => !call.url.endsWith('/commands') ? ok(room(6)) : posts().length === 1 ? new Promise(resolve => { late = resolve }) : ok({ rollIds: ['second'] }))
+  let receipt: Record<string, unknown> | undefined
+  const sending = sendCommand({ type: 'roll', formula: '1d20' }, undefined, value => { receipt = value })
+  await settle()
+  t.mock.timers.tick(7999); await settle()
+  assert.equal(posts().length, 1)
+  t.mock.timers.tick(1)
+  assert.equal(await sending, true)
+  assert.deepEqual(posts()[1].body, posts()[0].body)
+  assert.deepEqual(receipt, { rollIds: ['second'] })
+  late(ok({ rollIds: ['first'] })); await settle()
+  assert.deepEqual([posts().length, receipt], [2, { rollIds: ['second'] }])
+})
+
+test('a resend that meets another dead connection is dropped for a new one; a line that is simply gone is still said at once', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const posts = () => calls.filter(call => call.url.endsWith('/commands'))
+  respond(call => !call.url.endsWith('/commands') ? ok(room(6)) : posts().length < 4 ? new Promise(() => {}) : ok({}))
+  const sending = sendCommand({ type: 'roll', formula: '1d20' })
+  await settle()
+  for (const ms of [8000, 2000, 2000]) { t.mock.timers.tick(ms); await settle() }
+  assert.equal(await sending, true)
+  assert.deepEqual([posts().length, new Set(posts().map(call => call.body?.commandId)).size], [4, 1])
+  calls = []
+  respond(call => { if (call.url.endsWith('/commands')) throw new TypeError('Failed to fetch'); return ok(room(6)) })
+  assert.equal(await sendCommand({ type: 'roll', formula: '1d20' }), false)
+  assert.equal(posts().length, 2)
+})
+
+test('a slow line that answers after 12 s is still heard; one that never does gives up at 20 s and lets the next command go', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const waiting: ((response: Response) => void)[] = []
+  respond(call => call.url.endsWith('/commands') && call.body?.type !== 'next' ? new Promise(resolve => { waiting.push(resolve) }) : ok(room(6)))
+  const slow = sendCommand({ type: 'chat', text: 'a' })
+  await settle()
+  t.mock.timers.tick(12000); await settle()
+  waiting[0](ok({}))
+  assert.equal(await slow, true)
+  let again = false
+  const dead = sendCommand({ type: 'chat', text: 'b' }, undefined, undefined, refusal => { again = Boolean(refusal.again) })
+  const next = sendCommand({ type: 'next' })
+  await settle()
+  t.mock.timers.tick(20000)
+  assert.equal(await dead, false)
+  assert.equal(again, true, 'it may have been done: the same request can be sent again')
+  assert.equal(await next, true)
+  assert.equal(useRoomStore.getState().pending, 0)
+})
+
+test('a snapshot that never comes after a command does not hold the next one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  respond(call => call.url.endsWith('/commands') ? ok({}) : new Promise(() => {}))
+  const first = sendCommand({ type: 'roll', formula: '1d4' })
+  await settle()
+  t.mock.timers.tick(8000)
+  assert.equal(await first, true)
+})

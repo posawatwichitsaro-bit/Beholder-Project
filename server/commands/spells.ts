@@ -1,5 +1,5 @@
 import { abilities, damageKinds } from '../../shared/model.ts'
-import type { Ability, Actor, DamageKind, KnownSpell, Scene, Token } from '../../shared/model.ts'
+import type { Ability, Actor, DamageKind, KnownSpell, Roll, Scene, Token } from '../../shared/model.ts'
 import { areaContains, areaLabels, areaOutline, validArea } from '../../shared/area.ts'
 import type { Area } from '../../shared/area.ts'
 import { d20, die, heal, Invalid, parseDice, rollDice } from '../rules.ts'
@@ -100,42 +100,49 @@ export function spellCommand(ctx: CommandContext): unknown {
     case 'spellSave': {
       const target = active()
       const roll = get(room.rolls, command.rollId)
-      if (!roll.cast || roll.cast.resolved || (roll.sceneId && roll.sceneId !== target.id)) throw new Conflict('คำขอ Save นี้ใช้ไม่ได้ในฉากนี้')
-      const victim = get(room.actors, roll.cast.targetId)
-      owns(member, victim)
-      if (!target.tokens.some(token => token.actorId === victim.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
-      const proficient = command.proficient === true ? victim.proficiency : 0
-      const bonusFor = (ability: Ability) => {
-        const saved = victim.savingThrows?.[ability]
-        return saved ? bonusForCheck(victim, saved) : modifier(victim.abilities[ability]) + proficient
-      }
-      // 0.30: Grapple and Shove let the target use its better save (STR or DEX).
-      const ability = roll.cast.bestOf?.length ? roll.cast.bestOf.reduce((best, item) => bonusFor(item) > bonusFor(best) ? item : best) : roll.cast.ability
-      const bonus = bonusFor(ability)
-      const saveOdds = rollOdds(victim, 'save', ability)
-      const decided = chooseMode(saveOdds, chosenMode(command))
-      const result = inspired(victim, d20(bonus + d20Penalty(victim), decided.mode === 'advantage', decided.mode === 'disadvantage'))
-      const passed = !saveOdds.autoFail && result.total >= roll.cast.dc
-      roll.cast.resolved = true
-      const context = { sceneId: target.id, sourceId: roll.sourceId, targetId: victim.id }
-      // A failed save against a spell that gives a condition offers a button to apply it (never automatic, Q6).
-      const offer = !passed && roll.cast.condition && roll.sourceId
-        ? { condition: roll.cast.condition, targetId: victim.id, sourceId: roll.sourceId, label: roll.cast.spell ?? roll.cast.condition, ...(roll.cast.concentration ? { concentration: true } : {}) }
-        : undefined
-      const saveLabel = ['Topple', 'Grapple', 'Shove'].includes(roll.cast.spell ?? '') ? roll.cast.spell + ' Save' : 'Spell Save'
-      if (!passed && roll.cast.spell === 'Shove' && !roll.cast.condition) addLog(room, { kind: 'combat', sceneId: target.id, text: victim.name + ' ถูกผลัก 5 ft · ลาก Token ได้เลย' })
-      const saveReceipt = saveRoll(saveLabel + ' ' + ability + ' · ' + victim.name + (decided.note ? ' · ' + decided.note : ''), result,
-        { ...context, outcome: saveOdds.autoFail ? 'พลาดอัตโนมัติ (' + saveOdds.autoFail + ')' : passed ? 'ผ่าน' : 'พลาด', ...(offer ? { offer } : {}) })
-      if (roll.cast.damage && (!passed || roll.cast.half)) {
-        const damage = rollDice(roll.cast.damage)
-        return saveRoll('Spell Damage · ' + victim.name, {
-          ...damage, total: passed ? Math.floor(damage.total / 2) : damage.total
-        }, { ...context, applied: false, damageKind: roll.cast.damageKind })
-      }
-      return saveReceipt
+      if (roll.cast && !roll.cast.resolved) owns(member, get(room.actors, roll.cast.targetId))
+      return resolveSave(ctx, target, roll, command.proficient === true)
     }
   }
   return unhandled
+}
+
+/** One save asked for by a spell or an action: rolled for its target, then its damage (`spellSave` and the DM's `settleQueue`). */
+export function resolveSave(ctx: CommandContext, target: Scene, roll: Roll, trained: boolean) {
+  const { room, command, inspired, saveRoll, pendingDamage } = ctx
+  if (!roll.cast || roll.cast.resolved || (roll.sceneId && roll.sceneId !== target.id)) throw new Conflict('คำขอ Save นี้ใช้ไม่ได้ในฉากนี้')
+  const victim = get(room.actors, roll.cast.targetId)
+  if (!target.tokens.some(token => token.actorId === victim.id)) throw new Invalid('เป้าหมายต้องอยู่ในฉาก')
+  const proficient = trained ? victim.proficiency : 0
+  const bonusFor = (ability: Ability) => {
+    const saved = victim.savingThrows?.[ability]
+    return saved ? bonusForCheck(victim, saved) : modifier(victim.abilities[ability]) + proficient
+  }
+  // 0.30: Grapple and Shove let the target use its better save (STR or DEX).
+  const ability = roll.cast.bestOf?.length ? roll.cast.bestOf.reduce((best, item) => bonusFor(item) > bonusFor(best) ? item : best) : roll.cast.ability
+  const bonus = bonusFor(ability)
+  const saveOdds = rollOdds(victim, 'save', ability)
+  const decided = chooseMode(saveOdds, chosenMode(command))
+  const result = inspired(victim, d20(bonus + d20Penalty(victim), decided.mode === 'advantage', decided.mode === 'disadvantage'))
+  const passed = !saveOdds.autoFail && result.total >= roll.cast.dc
+  roll.cast.resolved = true
+  const context = { sceneId: target.id, sourceId: roll.sourceId, targetId: victim.id }
+  // A failed save against a spell that gives a condition offers a button to apply it (never automatic, Q6).
+  const offer = !passed && roll.cast.condition && roll.sourceId
+    ? { condition: roll.cast.condition, targetId: victim.id, sourceId: roll.sourceId, label: roll.cast.spell ?? roll.cast.condition, ...(roll.cast.concentration ? { concentration: true } : {}) }
+    : undefined
+  const saveLabel = ['Topple', 'Grapple', 'Shove'].includes(roll.cast.spell ?? '') ? roll.cast.spell + ' Save' : 'Spell Save'
+  if (!passed && roll.cast.spell === 'Shove' && !roll.cast.condition) addLog(room, { kind: 'combat', sceneId: target.id, text: victim.name + ' ถูกผลัก 5 ft · ลาก Token ได้เลย' })
+  const saveReceipt = saveRoll(saveLabel + ' ' + ability + ' · ' + victim.name + (decided.note ? ' · ' + decided.note : ''), result,
+    { ...context, outcome: saveOdds.autoFail ? 'พลาดอัตโนมัติ (' + saveOdds.autoFail + ')' : passed ? 'ผ่าน' : 'พลาด', ...(offer ? { offer } : {}) })
+  if (roll.cast.damage && (!passed || roll.cast.half)) {
+    const damage = rollDice(roll.cast.damage)
+    // Pending Damage like a hit's: the table's autoDamage rule covers it too.
+    return pendingDamage(target, victim, 'Spell Damage · ' + victim.name, {
+      ...damage, total: passed ? Math.floor(damage.total / 2) : damage.total
+    }, { ...context, damageKind: roll.cast.damageKind })
+  }
+  return saveReceipt
 }
 
 /**
@@ -203,9 +210,10 @@ export function castSpell(ctx: CommandContext, caster: Actor, spell: Spell, how:
   }
   if (spell.save && where) {
     let receipt = {}
+    const batch = targets.length > 1 ? { batch: id() } : {}
     for (const victim of targets) {
       receipt = saveRoll('Spell · ' + label, { total: caster.spellDC, faces: [], formula: spell.save + ' Save DC', modifier: 0 }, {
-        sceneId: where.id, sourceId: caster.id, targetId: victim.id,
+        sceneId: where.id, sourceId: caster.id, targetId: victim.id, ...batch,
         cast: { ability: spell.save, dc: caster.spellDC, targetId: victim.id, damage, half: spell.half === true, spell: spell.name,
           ...(spell.condition ? { condition: spell.condition } : {}), ...(spell.concentration ? { concentration: true } : {}), ...(damageKind ? { damageKind } : {}) }
       })

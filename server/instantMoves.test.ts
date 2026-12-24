@@ -148,3 +148,219 @@ test('a drop counts feet from where the token stands now, and a group is all or 
   applyCommand(room, dm, { type: 'moveObject', sceneId: 's', objectId: 'o1', x: 1.2 + 1, y: 3 })
   assert.equal(room.scenes[0].objects![0].x, 2.2)
 })
+
+test('loop r3: an action pressed again names the press that got no answer: done once if it was, never late if it was not', { timeout: 30000 }, async t => {
+  const base = await server(t)
+  const opened = await fetch(base + '/api/rooms', post({ member: 'DM', name: 'Lost' }))
+  const dm = opened.headers.get('set-cookie')!.split(';')[0]
+  const room: Snapshot = await opened.json()
+  const path = base + '/api/rooms/' + room.id
+  const mira = (await fetch(base + '/api/join', post({ invite: room.invite, name: 'Mira', role: 'player' }))).headers.get('set-cookie')!.split(';')[0]
+  const state = async () => (await fetch(path, { headers: { Cookie: dm } })).json() as Promise<Snapshot>
+  const send = (body: object, cookie = mira) => fetch(path + '/commands', post(body, cookie))
+  const run = async (body: object, cookie = dm) => { const reply = await send({ commandId: randomUUID(), ...body, revision: (await state()).revision }, cookie); assert.equal(reply.status, 200, await reply.text()) }
+  await run({ type: 'scene', name: 'Field', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await run({ type: 'activate', sceneId })
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Hero', attack: 5, damage: '1d6' } }, mira)
+  const hero = (await state()).actors[0].id
+  await run({ type: 'place', sceneId, actorId: hero, role: 'character', x: 1, y: 1 }, mira)
+  await run({ type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name: 'Ghoul', hp: 99, maxHp: 99 }, x: 2, y: 1 })
+  const ghoul = (await state()).actors.find(actor => actor.name === 'Ghoul')!.id
+  const attack = async (extra: object = {}) => ({ type: 'useAction', sceneId, actorId: hero, actionId: 'weapon:main', targetIds: [ghoul], commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  const attacks = async () => (await state()).rolls.filter(roll => roll.outcome).length
+
+  // Done, but the answer was lost. Pressed again, at any revision: that attack's receipt, and no other attack.
+  const first = await attack()
+  const made = await (await send(first)).json() as { rollIds: string[] }
+  assert.equal(await attacks(), 1)
+  for (const revision of [first.revision, (await state()).revision]) {
+    const again = await send(await attack({ replaces: [randomUUID(), first.commandId], revision }))
+    assert.deepEqual(await again.json(), { ...made, already: true, first: first.commandId })
+  }
+  assert.equal(await attacks(), 1)
+  // The page can ask for that receipt; nobody else can, nor press on it.
+  const ask = async (cookie: string) => (await (await fetch(path + '/drops?ids=' + first.commandId, { headers: { Cookie: cookie } })).json()) as { result: object }[]
+  assert.deepEqual((await ask(mira)).map(item => item.result), [made])
+  assert.deepEqual(await ask(dm), [])
+  assert.equal((await (await send(await attack({ replaces: [first.commandId] }), dm)).json() as { already?: boolean }).already, undefined)
+  assert.equal(await attacks(), 2)
+  // The extra attack that was wanted names nothing.
+  assert.equal((await send(await attack())).status, 200)
+  assert.equal(await attacks(), 3)
+
+  // It had not arrived: the new press goes through, and the old one coming in late does nothing.
+  const late = await attack()
+  assert.equal((await send(await attack({ replaces: [late.commandId] }))).status, 200)
+  assert.equal((await send(late)).status, 409)
+  assert.equal(await attacks(), 4)
+  // Both at once, in whichever order they get there: one attack.
+  for (let i = 0; i < 6; i++) {
+    const before = await attacks(), old = await attack(), next = await attack({ replaces: [old.commandId] })
+    await Promise.all(i % 2 ? [send(old), send(next)] : [send(next), send(old)])
+    assert.equal(await attacks(), before + 1)
+  }
+  // Loop r4: the same from the sheet, and between the sheet and the bar.
+  const fromSheet = async (extra: object = {}) => ({ type: 'sheetRoll', rollType: 'attack', sceneId, actorId: hero, targetId: ghoul, commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  for (const [press, repeat] of [[fromSheet, fromSheet], [attack, fromSheet], [fromSheet, attack]]) {
+    const before = await attacks(), lost = await press()
+    const done = await (await send(lost)).json() as { rollIds: string[] }
+    assert.deepEqual(await (await send(await repeat({ replaces: [lost.commandId] }))).json(), { ...done, already: true, first: lost.commandId })
+    assert.equal(await attacks(), before + 1)
+    assert.equal((await send(await repeat())).status, 200)
+    assert.equal(await attacks(), before + 2, 'the extra attack that was wanted')
+    const never = await press()
+    assert.equal((await send(await repeat({ replaces: [never.commandId] }))).status, 200)
+    assert.equal((await send(never)).status, 409)
+    assert.equal(await attacks(), before + 3)
+  }
+  for (const replaces of ['x', [1], ['x'], Array.from({ length: 21 }, () => randomUUID())]) assert.equal((await send(await attack({ replaces }))).status, 400)
+})
+
+test('loop r5: a spell cast from the sheet again after a lost answer spends one slot; another cast is another cast', { timeout: 30000 }, async t => {
+  const base = await server(t)
+  const opened = await fetch(base + '/api/rooms', post({ member: 'DM', name: 'Lost cast' }))
+  const dm = opened.headers.get('set-cookie')!.split(';')[0]
+  const room: Snapshot = await opened.json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await fetch(path, { headers: { Cookie: dm } })).json() as Promise<Snapshot>
+  const send = (body: object) => fetch(path + '/commands', post(body, dm))
+  const run = async (body: object) => { const reply = await send({ commandId: randomUUID(), ...body, revision: (await state()).revision }); assert.equal(reply.status, 200, await reply.text()) }
+  const spellId = 'srd-5.2.1:spell:cure-wounds'
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra', hp: 1, maxHp: 99, slots: 'L1 9/9, L2 3/3', spellbook: [{ id: spellId, prepared: true }] } })
+  const lyra = (await state()).actors[0].id
+  const cast = async (extra: object = {}) => ({ type: 'cast', actorId: lyra, spellId, slotLevel: 1, targetIds: [lyra], commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  const spent = async () => { const now = await state(); return [now.actors[0].slots, now.rolls.length] }
+
+  // Done, but the answer was lost: named by the next press, it answers with its receipt and nothing more is spent.
+  const first = await cast()
+  const made = await (await send(first)).json()
+  assert.deepEqual(await spent(), ['L1 8/9, L2 3/3', 1])
+  assert.deepEqual(await (await send(await cast({ replaces: [first.commandId] }))).json(), { ...made, already: true, first: first.commandId })
+  assert.deepEqual(await spent(), ['L1 8/9, L2 3/3', 1])
+  // Never arrived: the new press is the one cast, and the old one coming in late does nothing.
+  const late = await cast()
+  assert.equal((await send(await cast({ replaces: [late.commandId] }))).status, 200)
+  assert.equal((await send(late)).status, 409)
+  assert.deepEqual(await spent(), ['L1 7/9, L2 3/3', 2])
+  // Both at once, in whichever order they get there: one cast.
+  for (let i = 0; i < 4; i++) {
+    const old = await cast(), next = await cast({ replaces: [old.commandId] })
+    await Promise.all(i % 2 ? [send(old), send(next)] : [send(next), send(old)])
+    assert.deepEqual(await spent(), ['L1 ' + (6 - i) + '/9, L2 3/3', 3 + i])
+  }
+  // A cast that was wanted names nothing.
+  assert.equal((await send(await cast())).status, 200)
+  assert.equal((await send(await cast({ slotLevel: 2 }))).status, 200)
+  assert.deepEqual(await spent(), ['L1 2/9, L2 2/3', 8])
+  assert.equal((await send(await cast({ replaces: 'x' }))).status, 400)
+})
+
+/** A table where Mira's wizard stands by A1, A2 and Bram, someone else's character. */
+async function blastTable(t: Parameters<typeof server>[0]) {
+  const base = await server(t)
+  const opened = await fetch(base + '/api/rooms', post({ member: 'DM', name: 'Blast' }))
+  const dm = opened.headers.get('set-cookie')!.split(';')[0]
+  const room: Snapshot = await opened.json()
+  const path = base + '/api/rooms/' + room.id
+  const join = async (name: string) => (await fetch(base + '/api/join', post({ invite: room.invite, name, role: 'player' }))).headers.get('set-cookie')!.split(';')[0]
+  const mira = await join('Mira'), bo = await join('Bo')
+  const state = async (cookie = dm) => (await fetch(path, { headers: { Cookie: cookie } })).json() as Promise<Snapshot>
+  const send = (body: object, cookie = mira) => fetch(path + '/commands', post(body, cookie))
+  const run = async (body: object, cookie = dm) => { const reply = await send({ commandId: randomUUID(), ...body, revision: (await state()).revision }, cookie); assert.equal(reply.status, 200, await reply.text()) }
+  await run({ type: 'scene', name: 'Field', cell: 48, originX: 0, originY: 0 })
+  const sceneId = (await state()).scenes[0].id
+  await run({ type: 'activate', sceneId })
+  const spellId = 'srd-5.2.1:spell:fireball'
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra', slots: 'L1 9/9, L3 9/9', spellbook: [{ id: spellId, prepared: true }] } }, mira)
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Bram', hp: 9, maxHp: 9 } }, bo)
+  const id = async (name: string) => (await state()).actors.find(actor => actor.name === name)!.id
+  const lyra = await id('Lyra'), bram = await id('Bram')
+  await run({ type: 'place', sceneId, actorId: lyra, role: 'character', x: 20, y: 20 }, mira)
+  await run({ type: 'place', sceneId, actorId: bram, role: 'character', x: 5, y: 6 }, bo)
+  for (const [name, x] of [['A1', 4], ['A2', 6]] as const) await run({ type: 'place', sceneId, kind: 'monster', sheet: { ...blankSheet('monster'), name, hp: 99, maxHp: 99 }, x, y: 5 })
+  const a1 = await id('A1'), a2 = await id('A2')
+  const press = async (extra: object) => ({ type: 'cast', sceneId, actorId: lyra, spellId, slotLevel: 3, commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  const drawn = { area: { kind: 'circle', from: { x: 5.5, y: 5.5 }, to: { x: 9.5, y: 5.5 } } }
+  return { dm, bo, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spellId,
+    /** Slots left, and how many creatures were asked for a save. */
+    spent: async () => { const now = await state(); return [now.actors.find(actor => actor.id === lyra)!.slots, now.rolls.filter(roll => roll.cast).length] } }
+}
+
+test('loop r7: no retry tells a player whether someone else is dying or dead, on the scene shown or on one that is not', { timeout: 30000 }, async t => {
+  const { dm, bo, state, send, run, sceneId, lyra, bram, a1, a2, press, drawn, spent } = await blastTable(t)
+  // Another scene, with Bram's token too, that only the DM has open.
+  await run({ type: 'scene', name: 'Vault', cell: 48, originX: 0, originY: 0 })
+  const hidden = (await state()).scenes.find(scene => scene.name === 'Vault')!.id
+  await run({ type: 'place', sceneId: hidden, actorId: bram, role: 'character', x: 5, y: 6 })
+  assert.ok(!JSON.stringify(await state(bo)).includes('Vault'))
+  const own = await press(drawn), never = randomUUID()
+  assert.equal((await send(own)).status, 200)
+  const theirs = { type: 'chat', text: 'hello', commandId: randomUUID() }
+  assert.equal((await send(theirs, bo)).status, 200)
+
+  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 9 })
+  const life = async () => (await state()).actors.find(actor => actor.id === bram)!.life
+  /** What a hand-written retry is answered, none of which may be spent on. The revision is an old one, as a retry's may be. */
+  const probes = async () => {
+    const before = await spent(), said: unknown[] = []
+    for (const scene of [sceneId, hidden]) for (const aim of [drawn, { targetIds: [a1, a2] }, { targetIds: [bram] }])
+      for (const replaces of [[{ id: own.commandId, dead: [bram] }], [{ id: own.commandId, dead: [] }], [own.commandId], [never], [theirs.commandId]]) {
+        const reply = await send(await press({ ...aim, sceneId: scene, replaces, revision: 1 }))
+        said.push([reply.status, await reply.json()])
+      }
+    assert.deepEqual(await spent(), before)
+    return said
+  }
+  const dying = await probes()
+  assert.equal(await life(), 'dying')
+  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
+  assert.equal(await life(), 'dead')
+  assert.deepEqual(await probes(), dying)
+  // Only the member's own press answers, by its id; the rest is refused.
+  assert.deepEqual(dying.map(item => (item as [number, { already?: boolean }])).map(([status, body]) => body.already ? 'own' : status),
+    Array.from({ length: 6 }, () => [400, 400, 'own', 409, 409]).flat())
+  assert.ok(!/"(life|dead)"/.test(JSON.stringify(dying)))
+  // Nor do the answers of real casts: an area over the body, its receipt asked for again, and the page's question.
+  const over = await press(drawn)
+  for (let i = 0; i < 2; i++) assert.ok(!/"(life|dead)"/.test(await (await send(over)).text()))
+  assert.equal((await state()).actors.find(actor => actor.id === lyra)!.slots, 'L1 9/9, L3 7/9')
+  assert.equal((await (await send(await press({ ...drawn, replaces: [over.commandId] }), dm)).json() as { already?: boolean }).already, undefined, 'not even the DM presses on another\'s')
+})
+
+test('loop r7: a retry after one lost answer spends nothing and hits nobody again, though the DM has removed or revived someone since', { timeout: 30000 }, async t => {
+  const { send, run, state, sceneId, bram, a1, a2, press, drawn, spent } = await blastTable(t)
+  await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
+  let left = 9, saves = 0
+  for (const [first, again] of [[drawn, { targetIds: [a1, a2] }], [{ targetIds: [a1, a2] }, drawn]]) for (const change of [
+    async () => run({ type: 'heal', actorId: bram, amount: 5 }),
+    async () => run({ type: 'removeToken', sceneId, tokenId: (await state()).scenes[0].tokens.find(token => token.actorId === bram)!.id })
+  ]) {
+    const lost = await press(first)
+    const made = await (await send(lost)).json()
+    const now = ['L1 9/9, L3 ' + --left + '/9', saves += 2]
+    assert.deepEqual(await spent(), now)
+    await change()
+    assert.deepEqual(await (await send(await press({ ...again, replaces: [lost.commandId] }))).json(), { ...made, already: true, first: lost.commandId })
+    assert.deepEqual(await spent(), now)
+    // As it was, for the next one.
+    if (!(await state()).scenes[0].tokens.some(token => token.actorId === bram)) await run({ type: 'place', sceneId, actorId: bram, role: 'character', x: 5, y: 6 })
+    if ((await state()).actors.find(actor => actor.id === bram)!.life !== 'dead') await run({ type: 'adjustHp', sceneId, actorId: bram, mode: 'damage', amount: 200 })
+  }
+})
+
+test('loop r7: a spell filled in by hand, pressed again after a lost answer, asks for one save and spends one slot', { timeout: 30000 }, async t => {
+  const { send, press, a1, a2, spent } = await blastTable(t)
+  const form = (extra: object = {}) => press({ type: 'castSave', spellId: undefined, targetId: a1, ability: 'DEX', label: 'Acid Rain', half: true, formula: '3d6', slotLevel: 1, ...extra })
+  const lost = await form()
+  const made = await (await send(lost)).json()
+  assert.deepEqual(await spent(), ['L1 8/9, L3 9/9', 1])
+  assert.deepEqual(await (await send(await form({ replaces: [lost.commandId] }))).json(), { ...made, already: true, first: lost.commandId })
+  assert.deepEqual(await spent(), ['L1 8/9, L3 9/9', 1])
+  for (const extra of [{}, { targetId: a2 }, { slotLevel: 3 }]) assert.equal((await send(await form(extra))).status, 200)
+  assert.deepEqual(await spent(), ['L1 6/9, L3 8/9', 4])
+  const never = await form()
+  assert.equal((await send(await form({ replaces: [never.commandId] }))).status, 200)
+  assert.equal((await send(never)).status, 409)
+  assert.deepEqual(await spent(), ['L1 5/9, L3 8/9', 5])
+})

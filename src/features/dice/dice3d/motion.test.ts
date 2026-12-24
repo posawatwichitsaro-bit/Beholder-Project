@@ -189,3 +189,16 @@ test('fresh handfuls enter beyond either edge and never repeat the same release'
     }
   }
 })
+
+test('a pool that tries many throws only finishes the one it shows', t => {
+  seed(t)
+  // Finishing turns every die once per sample. The tries that are thrown away must not pay for that.
+  const turns = t.mock.method(Quaternion.prototype, 'setFromAxisAngle')
+  const dice = diceFor({ formula: '6d6', faces: [1, 2, 3, 4, 5, 6] })!
+  for (let trial = 0; trial < 20; trial++) {
+    turns.mock.resetCalls()
+    const { paths } = throwPlan(dice, desk(dice.length))
+    const shown = paths.reduce((sum, path) => sum + path.samples.length, 0)
+    assert.ok(turns.mock.callCount() < 2 * shown, turns.mock.callCount() + ' turns for ' + shown + ' samples')
+  }
+})

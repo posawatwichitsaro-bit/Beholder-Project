@@ -30,7 +30,7 @@ export function TurnChips({ actor, scene, command, compact = false }: { actor: A
     {mine && chip(econText.bonus(1 - use.bonus), use.bonus >= 1, use.bonus > 1, () => set('bonus', use.bonus ? 0 : 1), 'Bonus Action ในเทิร์นนี้', econGlyph.bonus)}
     {chip(econText.reaction(Boolean(use.reaction)), use.reaction, false, () => set('reaction', !use.reaction), 'คืนเมื่อเริ่มเทิร์นของตัวเอง', econGlyph.reaction)}
     {mine && chip('Disengage', use.disengaged, false, () => set('disengage', !use.disengaged), 'เดินออกจากระยะเอื้อมโดยไม่โดน Opportunity Attack')}
-    {hasCondition(actor, 'Prone') && <button type="button" className="turn-chip" disabled={!command} title="ใช้ระยะเดินครึ่งหนึ่งของ Speed"
+    {hasCondition(actor, 'Prone') && <button type="button" className="turn-chip stand-up" disabled={!command} title="ใช้ระยะเดินครึ่งหนึ่งของ Speed"
       onClick={() => void command?.({ type: 'standUp', actorId: actor.id })}>ลุกขึ้น</button>}
     {mine && surge && surge.used < surge.max && <button type="button" className="turn-chip surge" disabled={!command}
       onClick={() => set('surge', true)}>Action Surge</button>}

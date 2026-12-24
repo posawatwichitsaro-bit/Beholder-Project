@@ -283,8 +283,33 @@
   }
   .table.table:has(> .hud-dock:not([hidden])) .turn-banner .turn-chips { display: none; }
   .table.table:has(> .hud-dock:not([hidden])) .turn-banner-text { flex: 0 1 auto; min-width: 0; max-width: none; }
+  /* Down, there is room for the two buttons only; the open sheet counts the saves. */
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner:has(.turn-banner-down) :is(.turn-banner-text, .death-saves) { display: none; }
+  .table.table:has(> .hud-dock:not([hidden])) .turn-banner button.turn-banner-save { padding: 0 8px; }
   .table.table:has(> .hud-dock:not([hidden])) .action-bar.collapsed { left: 76px; right: auto; }
   .table.table > .sheet-tab.sheet-tab { z-index: 4; top: calc(var(--header-height) + 8px); bottom: auto; right: var(--_side); height: 36px; min-height: 0; max-width: 104px; padding: 0 10px; }
   .table.table.with-combat > .sheet-tab.sheet-tab { right: calc(var(--combat-width) + var(--_side)); }
   .table > .sheet-tab :is(.sheet-tab-word, .sheet-tab-name + svg) { display: none; }
+}
+
+/* The board tools ran off the bottom of a sideways phone, with the token and round labels over them. The left edge is one
+   column there: the tools two by two, then the labels under them, left of the dice bar. The turn banner starts beside it. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .table { --_tools: 108px; }
+  .table.table.table .workspace .board-tools.board-tools {
+    top: 8px; width: var(--_tools); max-height: none; overflow: visible; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  }
+  .table .board-tools :is(.move-handle, .board-tools-sep) { grid-column: 1 / -1; justify-self: stretch; }
+  .table .board-tools .move-handle.move-handle { rotate: none; height: 14px; }
+  .table.table.table .board-status.board-status {
+    left: 12px; right: auto; bottom: 8px; width: var(--_tools); flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 4px;
+  }
+  .table .board-status button { max-width: 100%; height: 30px; min-height: 0; padding: 0 8px; text-align: left; }
+  .table .board-status .main-token-control > span { overflow: hidden; text-overflow: ellipsis; }
+  .table .board-status .main-token-control kbd { display: none; }
+}
+@media (max-height: 500px) and (max-width: 760px) and (orientation: landscape) {
+  .table.table.table .board-status.board-status { width: 88px; }
+  .table .board-tools.board-tools button:not(.move-handle) { min-height: 36px; }
+  .table.table:not(:has(> .hud-dock:not([hidden]))) .turn-banner { left: calc(var(--_tools) + 20px); right: var(--_side); }
 }

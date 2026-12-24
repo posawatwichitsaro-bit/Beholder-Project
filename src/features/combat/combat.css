@@ -8,6 +8,15 @@
   background: #1f1612f2; border: 1px solid #8a5a2a; border-radius: 14px;
   box-shadow: 0 8px 24px #000a, inset 0 1px 0 #e0b87833;
 }
+/* A long turn order ran under the rail, and ไปเทิร์นถัดไป with it. It stays in the middle while it fits there, moves
+   left only as far as it must, and scrolls before it reaches the board tools. (In a transform, 100% is its own width.) */
+@media (min-width: 761px) {
+  .table:has(.hud-rail:not([hidden])) .initiative-bar { max-width: calc(100% - 76px - var(--hud-rail) - 2 * var(--hud-gap)); }
+  .table:has(.hud-rail:not([hidden])):not(:has(> .hud-dock:not([hidden]))) .initiative-bar {
+    --_board: 100vw; transform: translateX(min(-50%, var(--_board) / 2 - var(--hud-rail) - var(--hud-gap) - 100%));
+  }
+  .table.with-combat:has(.hud-rail:not([hidden])):not(:has(> .hud-dock:not([hidden]))) .initiative-bar { --_board: calc(100vw - var(--combat-width)); }
+}
 .table:has(> .hud-dock:not([hidden])) .initiative-bar {
   left: calc((100% - var(--hud-rail) - var(--hud-dock-width) - 2 * var(--hud-gap)) / 2);
   max-width: calc(100% - var(--hud-rail) - var(--hud-dock-width) - 4 * var(--hud-gap));
@@ -38,6 +47,21 @@
 .initiative-entry[aria-current=step] .initiative-name { color: var(--bh-text-strong); font-weight: 600; }
 .initiative-score { font: 700 12px var(--bh-font-display); color: #b3a184; }
 .table .initiative-step { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; flex: none; border-radius: 50%; border-color: var(--bh-line); background: var(--bh-surface-2); color: var(--bh-brass-bright); }
+/* Every foe is down: the DM's offer to end the fight, on its own line under the coins (the panels below step down). */
+.table .initiative-bar.won { padding-bottom: 50px; }
+.table .initiative-won {
+  position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); min-height: 38px; padding: 0 16px;
+  white-space: nowrap; font-weight: 700; color: var(--bh-ink-strong); background: var(--hud-brass);
+}
+/* On a sideways phone: on the board under the turn order, right of the board tools. An unfolded Action Bar fills that
+   strip, so the offer waits in the corner under it, left of the dice. */
+.table .initiative-won.apart {
+  z-index: 3; top: calc(var(--initiative-height, 112px) + 8px); bottom: auto; left: 132px; transform: none;
+  width: 128px; padding: 4px 8px; white-space: normal;
+  border: 1px solid var(--hud-edge); border-radius: var(--hud-radius); box-shadow: var(--hud-float);
+}
+.table:has(.action-bar:not(.collapsed)) .initiative-won.apart { top: auto; bottom: 8px; }
+.initiative-won span { display: inline-block; white-space: nowrap; }
 @keyframes ember-ring { 0%, 100% { box-shadow: 0 0 0 3px #e0b878, 0 0 14px #ff8a3d88; } 50% { box-shadow: 0 0 0 3px #ffd08a, 0 0 26px #ff8a3dcc; } }
 
 .round-flash { position: absolute; z-index: 4; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; }
@@ -81,6 +105,8 @@
 .queue-rolling { opacity: .72; }
 .queue-rolling .queue-line { font-style: italic; }
 .queue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.queue-all { padding: 8px 12px; border-bottom: 1px solid var(--bh-parchment-line); }
+.queue-all button { flex: 1 1 auto; }
 .queue-actions select, .queue-actions input { flex: 1 1 90px; background: #f8efdc; border-color: var(--bh-parchment-line); color: var(--bh-ink); min-height: 32px; }
 .table .damage-queue button:not(.primary) { background: transparent; border-color: var(--bh-parchment-line); color: var(--bh-ink); }
 .table .damage-queue button:not(.primary):hover { background: var(--bh-ink); color: var(--bh-text-strong); }

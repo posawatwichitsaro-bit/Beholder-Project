@@ -3,6 +3,31 @@ import type { Die } from './dice3d/plan.ts'
 let context: AudioContext | undefined
 const audio = () => (context ??= new AudioContext())
 
+/**
+ * Opening the audio device blocks the page once, for a tenth of a second or so. Do it in a quiet moment after the
+ * first press, not in the middle of the first throw. A sound that comes sooner still opens it itself.
+ * Before a press the browser would keep it silent, so wait for one. Returns a way to call it off.
+ */
+export function prepareSound() {
+  let idle: number | undefined
+  const open = () => {
+    if (context || navigator.userActivation?.hasBeenActive === false) return
+    stop()
+    const work = () => { try { audio() } catch { /* audio unavailable */ } }
+    idle = window.requestIdleCallback ? window.requestIdleCallback(work) : window.setTimeout(work, 200)
+  }
+  const stop = () => {
+    window.removeEventListener('pointerup', open)
+    window.removeEventListener('keyup', open)
+    if (idle !== undefined) (window.cancelIdleCallback ?? window.clearTimeout)(idle)
+  }
+  if (context) return stop
+  window.addEventListener('pointerup', open)
+  window.addEventListener('keyup', open)
+  if (navigator.userActivation?.hasBeenActive) open()
+  return stop
+}
+
 /** One woody knock: a short pitched thump with a little filtered noise on top. */
 function knock(ctx: AudioContext, at: number, loudness: number, pitch: number) {
   const body = ctx.createOscillator()

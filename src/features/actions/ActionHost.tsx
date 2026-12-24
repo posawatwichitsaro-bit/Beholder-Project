@@ -8,19 +8,23 @@ import type { SpellLookup } from '../../../shared/spellActions.ts'
 import type { Area } from '../../../shared/area.ts'
 import type { DrawArea } from '../spells/Spellbook.tsx'
 import { useSpellLookup } from '../spells/catalog.ts'
-import { ActionOptions, asksOptions } from './ActionOptions.tsx'
+import { ActionOptions } from './ActionOptions.tsx'
+import { asksOptions, onlySlot } from './slotChoice.ts'
 import { attackOdds, oddsMode, withinReach } from '../../../shared/advantage.ts'
 import type { RollMode } from '../../../shared/advantage.ts'
 import { acOf } from '../../../shared/effects.ts'
-import { sendCommand } from '../../state/useCommand.ts'
-import { ActionBar, costMarks } from './ActionBar.tsx'
+import { checkMs, pressNews, sendCommand, unsureSlot } from '../../state/useCommand.ts'
+import type { PressNews } from '../../state/useCommand.ts'
+import { sameAction } from '../../state/resend.ts'
+import { useRoomStore } from '../../state/roomStore.ts'
+import { ActionBar, costMarks, foldsSheet } from './ActionBar.tsx'
 import { CustomActionForm } from './CustomActionForm.tsx'
 import type { BarAction } from './types.ts'
-import { isSideways } from './prefs.ts'
+import { isSideways, writePref } from './prefs.ts'
 import { useEncumbrance } from './useEncumbrance.ts'
 import { useWaiting } from '../dice/dice3d/waiting.ts'
 import { useHudHeight } from '../../ui/useHudHeight.ts'
-import { aimPick, maxTargets, needsTarget, withOptions } from './aim.ts'
+import { aimPick, maxTargets, needsTarget, pickWarnings, sendsOnPick, withOptions } from './aim.ts'
 import type { Aim } from './aim.ts'
 
 export { aimPick, maxTargets, withOptions }
@@ -30,7 +34,15 @@ const inFight = (scene: Scene | undefined, actorId: string) => Boolean(scene?.co
 
 /** Every action whose list needs the spell catalog: a creature with spells in its book. */
 export const hasSpells = (actor: Actor | undefined) => Boolean(actor?.spellbook?.length)
-type Result = { actorId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean }
+type Result = { actorId: string; actionId: string; name: string; at: number; rollIds: string[]; warnings: ActionWarning[]; targetIds: string[]; open?: 'spells'; untargeted?: boolean
+  /** The server has answered. Until then the card says it is on its way, not that it was sent. */
+  answered?: boolean
+  /** An earlier press of this action, which had no answer, was done after all: the card shows that one, and this sends the new one. */
+  extra?: () => void }
+/** A press that did not go through: kept on the card until it is sent again or the card is closed. */
+type Lost = { at: number; id?: string; actorId: string; actionId: string; name: string; message: string; unsure: boolean; retry?: () => void
+  /** Asks whether it was done after all, and turns this into its result if so. */
+  check?: () => Promise<void> }
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
@@ -38,15 +50,19 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
  * The 0.31 Action flow around the board: the Action Bar for the creature you run, the targeting
  * HUD while you pick, and one result card afterwards. Everything goes out as one `useAction`.
  */
-export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, aim, setAim, openSpells, fireRef, drawArea }: {
+export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, showToken, aim, setAim, openSpells, fireRef, pickRef, drawArea }: {
   room: Snapshot; scene?: Scene; selectedId?: string; clearSelected: () => void
   /** The creature the sheet's button brought here; it goes before the token picked on the board, until the next pick. */
   barPick?: string
   /** The creature whose bar is to open in full (the sheet's button asks through it too). */
   unfold?: string; setUnfold: (actorId: string | undefined) => void
+  /** Bring this creature's token into view if it is off the screen or covered. */
+  showToken: (actorId: string) => void
   aim?: Aim; setAim: (aim: Aim | undefined) => void
   /** Filled in here: the token menu fires an action at a token through it. */
   fireRef: { current?: (aim: Aim) => void }
+  /** Filled in here: a click on a token while an action waits for its targets. */
+  pickRef: { current?: (actorId: string) => void }
   /** basic:magic: open the acting creature's spells. */
   openSpells: (actorId: string) => void
   /** 0.32 area spells: the board's template placement (the sheet's Fireball flow); the cast goes out once placed. */
@@ -70,10 +86,13 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   useEffect(() => {
     if (seenTurn.current === turnKey) return
     seenTurn.current = turnKey
-    if (!mineUp || !barActor(room, scene, mineUp.id)) return
+    // The turn went on before the bar could open for it: that request is over. Left there, it would open the bar at some later moment.
+    if (!mineUp || !barActor(room, scene, mineUp.id)) { setUnfold(undefined); return }
     const sideways = isSideways()
     if ([barPick, selectedId].some(id => (phone || sideways || id !== mineUp.id) && barActor(room, scene, id))) clearSelected()
     if (phone && !sideways) setUnfold(mineUp.id)
+    // A phone shows a small part of the map: a turn that starts with your own token out of it is played blind.
+    if (phone || sideways) showToken(mineUp.id)
   }, [turnKey])
   // An open Custom Action form keeps its character, like an open targeting step: the bar moves on when it closes.
   const [editing, setEditing] = useState<{ actorId: string; action: CustomAction | 'new' }>()
@@ -86,20 +105,75 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   const spells = useSpellLookup(hasSpells(actor))
   const model = useMemo(() => actor ? actionBar(actor, { scene, encumbrance, spells, actors: knownCreatures(room) }) : undefined, [actor, scene, encumbrance, spells, room.actors, room.publicActors])
   const [result, setResult] = useState<Result>()
+  /** Counts the times a sent action folded the sheet: the bar is drawn anew, folded. */
+  const [folds, setFolds] = useState(0)
+  const [lost, setLost] = useState<Lost[]>([])
+  // Loop r7: what happens on the sheet, with a key or by a drop. The same action used there takes the place of one this card
+  // still offers to send, whatever its target (as on the bar). One nobody answered stays until it is known to be done or never.
+  useEffect(() => {
+    const hear = (news: PressNews) => {
+      if ('never' in news) { setLost(list => list.filter(item => !item.id || !news.never.includes(item.id))); return }
+      const same = (item: { actorId: string; actionId: string }) => item.actorId === news.actorId && sameAction(item.actionId) === news.action
+      setResult(shown => shown?.extra && same(shown) ? { ...shown, extra: undefined } : shown)
+      setLost(list => list.filter(item => item.unsure || !same(item)))
+    }
+    pressNews.add(hear)
+    return () => { pressNews.delete(hear) }
+  }, [])
   // An action fired from the token menu that has an option (Shove, Search's skill…): the same choice as the bar, asked first.
   const [asking, setAsking] = useState<Aim>()
+  // A press nobody answered may have been done: ask until it is known, and show its result as if it had just come.
+  // Not while the next action is being aimed: its press then says the same (`extra`), where the player sees it.
+  const unsure = lost.filter(item => item.check)
+  const checking = !aim && !asking && unsure.length > 0
+  const checks = useRef(unsure)
+  checks.current = checking ? unsure : []
+  useEffect(() => {
+    if (!checking) return
+    const ask = () => { for (const item of checks.current) void item.check!().catch(() => {}) }
+    ask()
+    const timer = setInterval(ask, checkMs)
+    return () => clearInterval(timer)
+  }, [checking])
 
   function send(actorId: string, def: BarAction, options: UseActionOptions, targetIds: string[], area?: Area) {
     const at = Date.now()
     // Used on no one although it takes a target: nothing lands by itself, the DM rules on what happens.
     const untargeted = !targetIds.length && needsTarget(def)
-    setResult({ actorId, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted })
+    const waiting: Result = { actorId, actionId: def.id, name: def.name, at, rollIds: [], warnings: [], targetIds, untargeted }
+    setResult(waiting)
+    // A bar still asked to open (the turn came while aiming) would come back open, over this result on a phone.
+    setUnfold(undefined)
+    // Sent from a token's menu, the sheet may still be open: it folds as it does for its own buttons.
+    if (phone && foldsSheet(def)) { writePref('collapsed', true); setFolds(count => count + 1) }
+    // Pressed again: this press takes the place of the one that was lost.
+    setLost(list => list.filter(item => item.actorId !== actorId || sameAction(item.actionId) !== sameAction(def.id)))
+    const show = (receipt: Record<string, unknown>) => setResult({ ...waiting, answered: true, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
+      warnings: (receipt.warnings as ActionWarning[] | undefined) ?? [], open: receipt.open as 'spells' | undefined,
+      ...(receipt.already ? { untargeted: false, extra: () => send(actorId, def, options, targetIds, area) } : {}) })
     void sendCommand({ type: 'useAction', sceneId: scene?.id, actorId, actionId: def.id, ...(targetIds.length ? { targetIds } : {}),
       ...(area ? { area } : {}), ...(Object.keys(options).length ? { options } : {}) },
       undefined, receipt => {
-        setResult({ actorId, name: def.name, at, targetIds, untargeted, rollIds: (receipt.rollIds as string[] | undefined) ?? [],
-          warnings: (receipt.warnings as ActionWarning[] | undefined) ?? [], open: receipt.open as 'spells' | undefined })
+        show(receipt)
         if (receipt.open === 'spells') openSpells(actorId)
+      }, ({ message, status, id, again, made }) => {
+        setResult(shown => shown?.at === at ? undefined : shown)
+        // The card tells it, with the button; the toast would say the same over the Action Bar.
+        useRoomStore.getState().setError('')
+        // Turned away by the rules (400, 403): the same press would be again, so the card only says why.
+        const retry = again ? () => { setResult(waiting); void again() } : status === 409 || status === 429 ? () => send(actorId, def, options, targetIds, area) : undefined
+        setLost(list => [...list.filter(item => item.at !== at), { at, id, actorId, actionId: def.id, name: def.name, message, unsure: Boolean(again),
+          retry: retry && (() => { setLost(rest => rest.filter(item => item.at !== at)); retry() }),
+          check: made && (async () => {
+            const done = await made()
+            // Sure to have done nothing: said so. Its button still sends that press, which knows what was done in its place.
+            if (done === 'never') { setLost(rest => rest.map(item => item.at === at ? { ...item, unsure: false, check: undefined, message: 'ไปไม่ถึงเซิร์ฟเวอร์ จึงยังไม่มีอะไรเกิดขึ้น' } : item)); return }
+            // Pressed, aimed or closed meanwhile: the player would not see it here.
+            if (!done || !checks.current.some(item => item.at === at)) return
+            done.seen()
+            setLost(rest => rest.filter(item => item.at !== at))
+            show(done.receipt)
+          }) }])
       })
   }
   /**
@@ -117,23 +191,43 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       return
     }
     if (needsTarget(def) && !fromMenu) { setAim({ ...next, def, picked: [] }); return }
+    // From the token menu too, a target that brings a warning (out of range) waits in the HUD for a confirm.
+    const attacker = room.actors.find(item => item.id === next.actorId)
+    if (needsTarget(def) && attacker && pickWarnings({ ...next, def }, { actor: attacker, scene, encumbrance, actors: room.publicActors }).length) { setAim({ ...next, def }); return }
     // From the token menu: every dart or strike at that creature (unpick in the HUD is for the bar's flow).
     const picked = fromMenu && def.repeatTargets && next.picked.length === 1 ? Array.from({ length: maxTargets(def) }, () => next.picked[0]) : next.picked
     send(next.actorId, def, next.options, def.target === 'self' && !picked.length ? [next.actorId] : picked)
   }
+  /** The phone's sheet folds for an action picked on it. Called off, it is back to pick another. */
+  const fromBar = useRef(false)
+  const cancelAim = () => { if (phone && fromBar.current && !isSideways()) setUnfold(aim?.actorId); setAim(undefined) }
   function choose(def: BarAction, options: UseActionOptions) {
     if (!actor) return
+    fromBar.current = true
     proceed({ actorId: actor.id, def, options, picked: [] }, false)
   }
 
   fireRef.current = next => {
-    if (asksOptions(next.def, inFight(scene, next.actorId)) && !next.asked) { setAsking(next); return }
-    proceed(next, true)
+    fromBar.current = false
+    const unsure = next.def.spell && unsureSlot(next.actorId, next.def.spell.id)
+    if (asksOptions(next.def, inFight(scene, next.actorId), unsure) && !next.asked) { setAsking(next); return }
+    proceed({ ...next, options: { ...onlySlot(next.def, unsure), ...next.options } }, true)
   }
   const answer = (options: UseActionOptions) => {
     if (!asking) return
     setAsking(undefined)
     proceed({ ...asking, options: { ...asking.options, ...options }, asked: true }, true)
+  }
+  /** The aim a click already sent: a second click of a double-click must not send it again. */
+  const sent = useRef<{ aim?: Aim; at: number }>({ at: 0 })
+  pickRef.current = actorId => {
+    if (!aim || sent.current.aim === aim) return
+    const next = aimPick(aim, actorId)
+    const attacker = room.actors.find(item => item.id === aim.actorId)
+    if (!attacker || !sendsOnPick(next, { actor: attacker, scene, encumbrance, actors: room.publicActors })) { setAim(next); return }
+    sent.current = { aim, at: Date.now() }
+    setAim(undefined)
+    send(next.actorId, next.def, next.options, next.picked)
   }
   const endConcentration = model?.groups.flatMap(group => group.actions).find(def => def.id === 'situational:endConcentration')
   // Targeting keys: one listener, reading the latest state through a ref (AGENTS rule for window keys).
@@ -141,10 +235,14 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   latest.current = {
     aim,
     confirm: () => { if (aim) { setAim(undefined); send(aim.actorId, aim.def, aim.options, aim.picked) } },
-    cancel: () => setAim(undefined)
+    cancel: cancelAim
   }
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      // The click already sent the action: an Enter pressed from habit to confirm it must not end the turn.
+      if (!latest.current.aim && event.key === 'Enter' && Date.now() - sent.current.at < 1500 && !(event.target as HTMLElement | null)?.closest?.('input,select,textarea,button,a')) {
+        event.preventDefault(); event.stopImmediatePropagation(); return
+      }
       if (!latest.current.aim || event.defaultPrevented || document.querySelector('.scrim')) return
       const field = (event.target as HTMLElement | null)?.closest?.('input,select,textarea')
       if (field) return
@@ -156,7 +254,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   }, [])
 
   return <>
-    {actor && model && !aim && <ActionBar key={actor.id} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose} spells={spells}
+    {actor && model && !aim && <ActionBar key={actor.id + ':' + folds} actor={actor} model={model} scene={scene} dm={dm} phone={phone} choose={choose} spells={spells}
       unfold={unfold === actor.id} unfolded={() => setUnfold(undefined)}
       endConcentration={() => endConcentration ? send(actor.id, endConcentration, {}, [actor.id])
         : model.header.concentration && void sendCommand({ type: 'removeEffect', actorId: actor.id, effectId: model.header.concentration.effectId })}
@@ -166,7 +264,7 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       close={() => setEditing(undefined)} save={action => sendCustom({ action })}
       remove={editing.action === 'new' ? undefined : () => sendCustom({ deleteId: (editing.action as CustomAction).id })} />}
     {aim && <TargetingHud room={room} scene={scene} aim={aim} dm={dm} encumbrance={encumbrance}
-      confirm={() => latest.current.confirm()} cancel={() => setAim(undefined)}
+      confirm={() => latest.current.confirm()} cancel={cancelAim}
       unpick={id => { const at = aim.picked.lastIndexOf(id); setAim({ ...aim, picked: aim.picked.filter((_, index) => index !== at) }) }}
       noTarget={() => { setAim(undefined); send(aim.actorId, aim.def, aim.options, []) }} />}
     {asking && (() => {
@@ -174,7 +272,8 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
       return who && <ActionOptions key={asking.def.id} floating def={asking.def} actor={who} fighting={inFight(scene, who.id)} spells={spells}
         initial={asking.options} confirm={answer} cancel={() => setAsking(undefined)} />
     })()}
-    {result && !aim && <ResultCard room={room} result={result} dm={dm} close={() => setResult(undefined)} />}
+    {result && !aim && <ResultCard room={room} result={result} lost={lost} dm={dm} close={() => setResult(undefined)} />}
+    {!result && !aim && lost.length > 0 && <LostCard lost={lost} close={() => setLost([])} />}
   </>
 }
 
@@ -208,7 +307,8 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
 }) {
   const max = maxTargets(aim.def)
   const actor = room.actors.find(item => item.id === aim.actorId)
-  const warnings = actor ? actionWarnings(aim.def, { actor, scene, encumbrance, actors: room.publicActors }, aim.picked) : []
+  const state = actor && { actor, scene, encumbrance, actors: room.publicActors }
+  const warnings = state ? [...new Set([...actionWarnings(aim.def, state, aim.picked).map(item => item.text), ...pickWarnings(aim, state)])] : []
   const name = (id: string) => room.publicActors.find(item => item.id === id)?.name ?? '?'
   // 0.32: darts and strikes are counted per creature ("Goblin ×2"); the X takes one away.
   const repeat = Boolean(aim.def.repeatTargets)
@@ -219,21 +319,41 @@ function TargetingHud({ room, scene, aim, dm, encumbrance, confirm, cancel, unpi
       <span className="aim-count" aria-live="polite">{repeat ? unit + ' ' : 'เป้า '}{aim.picked.length}/{max}</span></p>
     <p className="aim-hud-help">{repeat
       ? 'คลิก Token เพื่อส่ง 1 ' + unit + ' · คลิกตัวเดิมซ้ำเพื่อเพิ่ม' + unit + 'ที่ตัวนั้น · Enter ยืนยัน · Esc ยกเลิก'
-      : 'คลิก Token บนกระดานเพื่อเลือกเป้า · Enter ยืนยัน · Esc ยกเลิก'}</p>
+      : max > 1 ? 'คลิก Token บนกระดานเพื่อเลือกเป้า · Enter ยืนยัน · Esc ยกเลิก'
+      : aim.picked.length ? 'ดูคำเตือนก่อน · Enter ยืนยัน · Esc ยกเลิก' : 'คลิก Token เป้าหมายเพื่อใช้ทันที · Esc ยกเลิก'}</p>
     {chips.length > 0 && <ul className="aim-picked">{chips.map(({ id, count }) => <li key={id}>
       <span>{name(id)}{count > 1 && <b className="aim-times"> ×{count}</b>}{dm && aimNote(room, scene, aim, id)?.includes('%') ? ' · ' + aimNote(room, scene, aim, id)!.split(' · ')[0] : ''}</span>
       <button type="button" aria-label={(count > 1 ? 'เอา 1 ' + unit + 'ออกจาก ' : 'เอา ') + name(id) + (count > 1 ? '' : ' ออก')} onClick={() => unpick(id)}><X size={12} aria-hidden="true" /></button></li>)}</ul>}
-    {warnings.length > 0 && <p className="aim-warn" role="status">{warnings.map(item => item.text).join(' · ')}</p>}
+    {warnings.length > 0 && <p className="aim-warn" role="status">{warnings.join(' · ')}</p>}
     <div className="aim-actions">
-      <button type="button" className={'primary' + (warnings.length ? ' bh-warn' : '')} onClick={confirm} disabled={!aim.picked.length}><Check size={14} aria-hidden="true" /> ยืนยัน</button>
+      {(max > 1 || aim.picked.length > 0) && <button type="button" className={'primary' + (warnings.length ? ' bh-warn' : '')} onClick={confirm} disabled={!aim.picked.length}><Check size={14} aria-hidden="true" /> ยืนยัน</button>}
       <button type="button" onClick={noTarget} title="ทอยโดยไม่มีเป้า ให้ DM ตัดสินผลเอง">ใช้โดยไม่เลือกเป้า</button>
       <button type="button" onClick={cancel}>ยกเลิก</button>
     </div>
   </section>
 }
 
+/** Presses that did not go through, each with what is known of it. */
+function LostPresses({ lost }: { lost: Lost[] }) {
+  return <div role="alert">{lost.map(item => <div key={item.at} className="action-result-warn action-lost">
+    <p><b>{item.name} {item.unsure ? 'ยังไม่ได้รับคำตอบ' : 'ยังไม่ได้ทำ'}</b></p>
+    <p className="action-result-label">{item.message}{item.unsure && ' · ส่งซ้ำได้ ไม่นับสองครั้ง'}</p>
+    {item.retry && <button type="button" onClick={item.retry}>ส่งอีกครั้ง</button>}
+  </div>)}</div>
+}
+
+/** In the result card's place when there is no result to show. Stays until dealt with. */
+function LostCard({ lost, close }: { lost: Lost[]; close: () => void }) {
+  const ref = useHudHeight<HTMLElement>('--result-height')
+  return <section ref={ref} className="action-result" role="region" aria-label="กดแล้วยังไม่ผ่าน">
+    <header><b>กดแล้วยังไม่ผ่าน</b>
+      <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
+    <LostPresses lost={lost} />
+  </section>
+}
+
 /** One card for any action's result: what happened, the dice behind it on one click, and warnings. */
-function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Result; dm: boolean; close: () => void }) {
+function ResultCard({ room, result, lost, dm, close }: { room: Snapshot; result: Result; lost: Lost[]; dm: boolean; close: () => void }) {
   const [open, setOpen] = useState(false)
   // 0.32.2: the DM queue (desktop, little room) and the phone sheet keep clear of the card by its height (actions.css).
   const ref = useHudHeight<HTMLElement>('--result-height')
@@ -245,14 +365,21 @@ function ResultCard({ room, result, dm, close }: { room: Snapshot; result: Resul
   const rolls = found.filter(roll => !waiting.has(roll.id))
   const rolling = found.length > rolls.length
   useEffect(() => {
+    // An action still to be sent, or not, waits for the player; one on its way stays until it is known what became of it.
+    if (result.extra || !result.answered) return
     const timer = setTimeout(close, found.length || result.warnings.length ? 20000 : 6000)
     return () => clearTimeout(timer)
-  }, [result.at, found.length])
+  }, [result.at, found.length, Boolean(result.extra), result.answered])
   const name = (id?: string) => id ? room.publicActors.find(item => item.id === id)?.name : undefined
   return <section ref={ref} className="action-result" role="region" aria-label={'ผล ' + result.name}>
     <header><b>{result.name}</b>
       <button type="button" className="bh-icon-button" aria-label="ปิดการ์ดผล" onClick={close}><X size={14} aria-hidden="true" /></button></header>
-    {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : 'ส่งแล้ว'}</p>}
+    {lost.length > 0 && <LostPresses lost={lost} />}
+    {result.extra && <div className="action-result-warn action-extra" role="status">
+      <p><b>ครั้งนี้ยังไม่ได้ส่ง</b><span className="action-result-label">ครั้งก่อนทำไปแล้ว นี่คือผล</span></p>
+      <button type="button" onClick={result.extra}>ใช้อีกครั้ง</button>
+    </div>}
+    {!rolls.length && !result.warnings.length && !rolling && <p className="action-result-wait">{result.rollIds.length ? '' : result.answered ? 'ส่งแล้ว' : 'กำลังส่ง…'}</p>}
     {rolls.map(roll => <div key={roll.id} className="action-result-roll">
       <p><b className="action-result-total">{roll.total}</b>{roll.outcome && <span className="action-result-outcome"> · {roll.outcome}</span>}
         {roll.critical && <span> · คริติคัล</span>}{name(roll.targetId) && <span> → {name(roll.targetId)}</span>}</p>
