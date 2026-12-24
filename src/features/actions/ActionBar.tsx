@@ -32,6 +32,8 @@ const spendText = (def: BarAction) => def.consumes.map(item => item.kind === 're
 const detailText = (def: BarAction) => [def.recharge, def.label, def.text && def.text !== def.label ? def.text : '',
   def.spell?.description ? (def.spell.description.length > 280 ? def.spell.description.slice(0, 280) + '…' : def.spell.description) : ''].filter(Boolean).join('\n')
 const rolls = (def: BarAction) => def.steps.some(step => step.kind === 'attack' || step.kind === 'check' || step.kind === 'save')
+/** On a phone the open sheet makes way for these: the board to pick on, and the result. */
+export const foldsSheet = (def: BarAction) => Boolean(needsTarget(def) || def.spell?.area || rolls(def))
 
 /**
  * The Action Bar (0.31): one place for a creature's turn. The header gathers what it can spend
@@ -71,7 +73,7 @@ export function ActionBar({ actor, model, scene, dm, spells, choose, endConcentr
   function go(def: BarAction, options: UseActionOptions) {
     setPicking(undefined)
     // Kept, as the bar is drawn anew after the aiming: open again, it would lie over the result.
-    if (phone && (needsTarget(def) || def.spell?.area || rolls(def))) { setCollapsed(true); writePref('collapsed', true) }
+    if (phone && foldsSheet(def)) { setCollapsed(true); writePref('collapsed', true) }
     choose(def, options)
   }
 
