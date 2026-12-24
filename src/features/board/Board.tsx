@@ -38,6 +38,7 @@ import { isMonsterArt, sceneArtByImage } from '../../../shared/catalogArt.ts'
 import { boardTransform, bounds, pieceAt, piecesIn, rulerFeet } from './geometry.ts'
 import { VisionToolbar } from './VisionToolbar.tsx'
 import { ActionWheel, clearSpace, wheelOrder } from './ActionWheel.tsx'
+import { clearSpot, freePoints, shows } from './clearSpot.ts'
 import type { WheelAction } from './ActionWheel.tsx'
 import { doorAt, knownDoor, lightAt, snapCorner, strokeCells, wallAt, wallEdit, wallEndAt, wallsIn } from './visionTools.ts'
 import type { VisionTool, WallGrab } from './visionTools.ts'
@@ -292,6 +293,19 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
       const { camera, zoom } = transform.current
       const reach = half * scene.cell * zoom
       const x = camera.x + (scene.originX + (token.x + half) * scene.cell) * zoom, y = camera.y + (scene.originY + (token.y + half) * scene.cell) * zoom
+      // No open sheet (a phone held sideways): the HUD stands in pieces with map between them, so ask what lies over a spot.
+      if (!board.closest('.table')?.querySelector('.action-bar.sheet:not(.collapsed)')) {
+        const frame = canvas.current!.getBoundingClientRect()
+        // Looked through: the token's own wheel, which goes where the token goes, and menus and dialogs, which close again.
+        const isFree = (at: Point) => document.elementsFromPoint(frame.left + at.x, frame.top + at.y).find(item => !item.closest('.action-wheel, [role=dialog]')) === canvas.current
+        const now = freePoints({ x, y }, reach - 3, isFree)
+        if (shows(now)) return
+        const spot = clearSpot(size, reach - 3, isFree)
+        if (spot && freePoints(spot, reach - 3, isFree) > now) centre(spot)
+        // Nowhere to show it: only one that is off the board is worth moving the map for.
+        else if (!spot && (x < 0 || y < 0 || x > size.x || y > size.y)) centre({ x: size.x / 2, y: size.y / 2 })
+        return
+      }
       const free = clearSpace(board)
       if (x - reach >= free.left && x + reach <= free.right && y - reach >= free.top && y + reach <= free.bottom) return
       // As near the middle as the HUD leaves room for: the sheet folds and the banner grows once an action is picked.

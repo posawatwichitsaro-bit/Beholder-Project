@@ -6762,6 +6762,41 @@ test('loop r8: on a phone your turn shows your own token, and the sheet stays fo
   assert.equal(await camera(), before)
 })
 
+test('loop r8: on a phone held sideways your turn never puts your own token under the turn banner', { timeout: 60000 }, async t => {
+  const browser = await edge()
+  t.after(() => browser.close())
+  for (const [width, height] of [[667, 375], [844, 390]]) {
+    const table = await sheetTable(browser, 'Sideways turn ' + width, { ...phoneSeat, viewport: { width, height }, reducedMotion: 'reduce' }), { dm, mira, command, state, sceneId, actorId } = table
+    await mira.getByRole('button', exact('ปิด ชีตตัวละคร')).tap()
+    const list = mira.getByRole('button', exact('ปิด ชีตในห้อง'))
+    if (await list.count()) await list.tap()
+    const galen = await actorId('Galen'), token = async () => (await state()).scenes[0].tokens.find(item => item.actorId === galen)!
+    const go = async (x: number, y: number) => command(dm, { type: 'move', sceneId, tokenId: (await token()).id, x, y })
+    await command(dm, { type: 'combat', sceneId, participants: [galen, await actorId('Ghoul')] })
+    await turnTo(table, 'Ghoul')
+    const seen = async () => { const { x, y } = await token(), at = await squareAt(mira, x, y); return mira.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('board-canvas') ?? false, [at.x, at.y]) }
+    const camera = () => mira.locator(boardCanvas).getAttribute('data-camera')
+    // Out of view: the turn brings it, to a spot no HUD covers.
+    await go(19, 13)
+    await mira.waitForTimeout(400)
+    assert.equal(await seen(), false, width + ': out of view before the turn')
+    await turnTo(table, 'Galen')
+    await mira.waitForTimeout(900)
+    assert.equal(await seen(), true, width + ': the turn brings it into view')
+    await shotOf(mira)('sideways-turn-' + width)
+    // In view: the map stays as it was.
+    await turnTo(table, 'Ghoul')
+    await mira.waitForTimeout(400)
+    assert.equal(await seen(), true, width + ': still in view on the turn after')
+    const before = await camera()
+    await turnTo(table, 'Galen')
+    await mira.waitForTimeout(900)
+    assert.deepEqual([await camera(), await seen()], [before, true], width + ': in view, it is left alone')
+    await mira.context().close()
+    await dm.context().close()
+  }
+})
+
 test('loop r8: a line that goes silent is said and replaced, and the action pressed on it is done once', { timeout: 60000 }, async t => {
   const browser = await edge()
   t.after(() => browser.close())
