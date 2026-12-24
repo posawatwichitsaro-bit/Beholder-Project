@@ -216,3 +216,42 @@ test('loop r3: an action pressed again names the press that got no answer: done 
   }
   for (const replaces of ['x', [1], ['x'], Array.from({ length: 21 }, () => randomUUID())]) assert.equal((await send(await attack({ replaces }))).status, 400)
 })
+
+test('loop r5: a spell cast from the sheet again after a lost answer spends one slot; another cast is another cast', { timeout: 30000 }, async t => {
+  const base = await server(t)
+  const opened = await fetch(base + '/api/rooms', post({ member: 'DM', name: 'Lost cast' }))
+  const dm = opened.headers.get('set-cookie')!.split(';')[0]
+  const room: Snapshot = await opened.json()
+  const path = base + '/api/rooms/' + room.id
+  const state = async () => (await fetch(path, { headers: { Cookie: dm } })).json() as Promise<Snapshot>
+  const send = (body: object) => fetch(path + '/commands', post(body, dm))
+  const run = async (body: object) => { const reply = await send({ commandId: randomUUID(), ...body, revision: (await state()).revision }); assert.equal(reply.status, 200, await reply.text()) }
+  const spellId = 'srd-5.2.1:spell:cure-wounds'
+  await run({ type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Lyra', hp: 1, maxHp: 99, slots: 'L1 9/9, L2 3/3', spellbook: [{ id: spellId, prepared: true }] } })
+  const lyra = (await state()).actors[0].id
+  const cast = async (extra: object = {}) => ({ type: 'cast', actorId: lyra, spellId, slotLevel: 1, targetIds: [lyra], commandId: randomUUID(), revision: (await state()).revision, ...extra })
+  const spent = async () => { const now = await state(); return [now.actors[0].slots, now.rolls.length] }
+
+  // Done, but the answer was lost: named by the next press, it answers with its receipt and nothing more is spent.
+  const first = await cast()
+  const made = await (await send(first)).json()
+  assert.deepEqual(await spent(), ['L1 8/9, L2 3/3', 1])
+  assert.deepEqual(await (await send(await cast({ replaces: [first.commandId] }))).json(), { ...made, already: true })
+  assert.deepEqual(await spent(), ['L1 8/9, L2 3/3', 1])
+  // Never arrived: the new press is the one cast, and the old one coming in late does nothing.
+  const late = await cast()
+  assert.equal((await send(await cast({ replaces: [late.commandId] }))).status, 200)
+  assert.equal((await send(late)).status, 409)
+  assert.deepEqual(await spent(), ['L1 7/9, L2 3/3', 2])
+  // Both at once, in whichever order they get there: one cast.
+  for (let i = 0; i < 4; i++) {
+    const old = await cast(), next = await cast({ replaces: [old.commandId] })
+    await Promise.all(i % 2 ? [send(old), send(next)] : [send(next), send(old)])
+    assert.deepEqual(await spent(), ['L1 ' + (6 - i) + '/9, L2 3/3', 3 + i])
+  }
+  // A cast that was wanted names nothing.
+  assert.equal((await send(await cast())).status, 200)
+  assert.equal((await send(await cast({ slotLevel: 2 }))).status, 200)
+  assert.deepEqual(await spent(), ['L1 2/9, L2 2/3', 8])
+  assert.equal((await send(await cast({ replaces: 'x' }))).status, 400)
+})

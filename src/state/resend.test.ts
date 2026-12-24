@@ -301,3 +301,87 @@ test('loop r4: a sheet attack answered with the earlier one says this press was 
   await settle()
   assert.equal(later.length, left)
 })
+
+const cast = { type: 'cast', sceneId: 's', actorId: 'hero', spellId: 'srd:bless', slotLevel: 1, targetIds: ['hero', 'goblin'] }
+const area = { kind: 'circle', from: { x: 1, y: 1 }, to: { x: 2, y: 1 } }
+
+test('loop r5: a cast from the sheet names the lost one only when it is the same cast', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const named = async (lost: Record<string, unknown>, next: Record<string, unknown>) => {
+    useRoomStore.getState().enterRoom(room(5))
+    serve(room(5), 'gateway')
+    await press(lost)
+    const { commandId } = sent[0]
+    serve(room(5), 'ok')
+    await press(next)
+    const found = Boolean(sent[0].replaces?.includes(commandId))
+    // Forgotten before the next pair: the same press again, answered.
+    await press(lost)
+    await press(lost)
+    assert.equal(sent.at(-1)!.replaces, undefined)
+    return found
+  }
+  const bar = { type: 'useAction', sceneId: 's', actorId: 'hero', actionId: 'spell:srd:bless', targetIds: ['goblin', 'hero'], options: { slotLevel: 1 } }
+  const placed = { ...cast, targetIds: undefined, area }
+  for (const [why, lost, next, same] of [
+    ['pressed again', cast, cast, true],
+    ['its targets ticked in another order', cast, { ...cast, targetIds: ['goblin', 'hero'] }, true],
+    ['an area is drawn anew by hand', placed, { ...placed, area: { ...area, to: { x: 2, y: 2 } } }, true],
+    ['from the sheet, then the Action Bar', cast, bar, true],
+    ['from the Action Bar, then the sheet', bar, cast, true],
+    ['another target', cast, { ...cast, targetIds: ['hero'] }, false],
+    ['another level', cast, { ...cast, slotLevel: 2 }, false],
+    ['a Pact slot', cast, { ...cast, pact: true }, false],
+    ['a ritual', cast, { ...cast, slotLevel: undefined, ritual: true }, false],
+    ['another spell', cast, { ...cast, spellId: 'srd:bane' }, false],
+    ['another caster', cast, { ...cast, actorId: 'goblin' }, false],
+    ['an area, not targets', cast, placed, false],
+    ['the Action Bar, another target', cast, { ...bar, targetIds: ['hero'] }, false],
+    ['the Action Bar, another level', cast, { ...bar, options: { slotLevel: 2 } }, false]
+  ] as const) assert.equal(await named(lost, next), same, why)
+  // A new turn starts clean.
+  serve(room(5), 'gateway')
+  await press(cast)
+  useRoomStore.getState().enterRoom(room(6, { turn: 1 }))
+  serve(room(6, { turn: 1 }), 'ok')
+  await press(cast)
+  assert.equal(sent[0].replaces, undefined)
+  t.mock.timers.runAll()
+  await settle()
+})
+
+test('loop r5: the page finds out about each lost cast by itself; told, the next press is a new cast', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const store = useRoomStore.getState
+  serve(room(5), 'ok')
+  await press(cast) // nothing left over from the test before
+  serve(room(5), 'gateway')
+  let made: Record<string, unknown>[] = []
+  answerDrops(() => made)
+  const other = { ...cast, targetIds: ['hero'] }
+  await press(cast)
+  await press(other)
+  const [first, second] = sent.map(item => item.commandId)
+  assert.equal(sent[1].replaces, undefined)
+  await settle()
+  assert.equal(store().notice, '', 'nothing known, nothing claimed')
+  // One of the two was done: only that one is settled.
+  made = [{ id: second, revision: 5, result: { rollIds: ['r2'] } }]
+  t.mock.timers.tick(4000)
+  await settle()
+  assert.match(store().notice, /ทำไปแล้ว 1 ครั้ง/)
+  assert.equal(sent.length, 2, 'asking casts nothing')
+  serve(room(5), 'ok')
+  await press(other)
+  assert.equal(sent[0].replaces, undefined)
+  globalThis.fetch = (async (url: string, options?: RequestInit) => {
+    if (!String(url).endsWith('/commands')) return new Response(JSON.stringify(room(5)))
+    sent.push(JSON.parse(String(options!.body)))
+    return new Response(JSON.stringify({ rollIds: ['r1'], already: true }))
+  }) as typeof fetch
+  await press(cast)
+  assert.deepEqual(sent.at(-1)!.replaces, [first])
+  assert.match(store().notice, /ครั้งนี้ยังไม่ได้ส่ง/)
+  t.mock.timers.runAll()
+  await settle()
+})

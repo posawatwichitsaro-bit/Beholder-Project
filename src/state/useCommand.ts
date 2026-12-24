@@ -5,7 +5,7 @@ import { placingCommands, useBoardLayer } from './boardLayer.ts'
 import { hpHolds, rebaseCommand, writtenOn } from './pacing.ts'
 import type { Snapshot } from '../../shared/model.ts'
 import type { Written } from './pacing.ts'
-import { mayResend, pressKey, resendable } from './resend.ts'
+import { mayResend, pressKeys, resendable } from './resend.ts'
 
 export type Command = Record<string, unknown>
 export type Send = (command: Command) => Promise<boolean>
@@ -27,17 +27,22 @@ type Refused = (refusal: Refusal) => void
 const noAnswer = 0
 const privateRollTypes = new Set(['roll', 'sheetRoll', 'attackObject'])
 /**
- * Actions that got no answer, by what was pressed (`pressKey`): their command ids. The same action pressed again names
+ * Actions that got no answer, by what was pressed (`pressKeys`): their command ids. The same action pressed again names
  * them, so the server answers with the one it did instead of doing it twice (receipt `already`). An id is forgotten once
  * its fate is known.
  */
 const unanswered = new Map<string, string[]>()
-const forget = (key: string, ids: string[]) => {
-  const left = (unanswered.get(key) ?? []).filter(id => !ids.includes(id))
-  if (left.length) unanswered.set(key, left)
-  else unanswered.delete(key)
+const doubtsOf = (keys: string[]) => keys.flatMap(key => unanswered.get(key) ?? [])
+const forget = (ids: string[]) => {
+  for (const [key, all] of [...unanswered]) {
+    const left = all.filter(id => !ids.includes(id))
+    if (left.length) unanswered.set(key, left)
+    else unanswered.delete(key)
+  }
 }
-type Press = { key: string; doubts: string[] }
+type Press = { keys: string[]; doubts: string[] }
+/** Pressed on the sheet, with a key or by a drop: no result card tells what became of these. */
+const cardless = new Set(['sheetRoll', 'cast'])
 /** The receipt of the one of these presses the server did, if any. The first id is the press being asked about. */
 async function doneOf(roomId: string, ids: string[]) {
   const found = await api<{ id: string; result: Record<string, unknown> }[]>(roomPath(roomId) + '/drops?ids=' + ids.join(','))
@@ -51,8 +56,8 @@ export const checkMs = 4000
 const checkTries = 30
 const asking = new Set<string>()
 /**
- * An attack or damage rolled from the sheet, with a key or by a drop has no result card to wait on (loop r4), so the page asks for it: once it is known to be done the
- * player is told, its dice come with the snapshot, and the next press is a new attack. Nothing is sent again here.
+ * An attack, damage or cast from the sheet, with a key or by a drop has no result card to wait on (loop r4), so the page asks for it: once it is known to be done the
+ * player is told, its dice come with the snapshot, and the next press is a new one. Nothing is sent again here.
  */
 async function askAbout(key: string, roomId: string, message: string) {
   if (asking.has(key)) return
@@ -64,7 +69,7 @@ async function askAbout(key: string, roomId: string, message: string) {
     if (done && useRoomStore.getState().room?.id === roomId) {
       // Answered meanwhile by the next press: that one has told it.
       if (!ids.some(id => unanswered.get(key)?.includes(id))) continue
-      forget(key, ids)
+      forget(ids)
       const store = useRoomStore.getState()
       if (store.error === message) store.setError('')
       store.setNotice('ที่กดไปและยังไม่ได้รับคำตอบ ทำไปแล้ว 1 ครั้ง · ดูผลในบันทึก')
@@ -108,8 +113,8 @@ export function sendCommand(command: Command, created?: (sceneId: string) => voi
   const { room } = useRoomStore.getState()
   const { command: bare, written } = writtenOn(command, room)
   // What had no answer when this was pressed: it counts even if the answer is found before this goes out.
-  const key = room && pressKey(bare, room)
-  const press = key ? { key, doubts: unanswered.get(key) ?? [] } : undefined
+  const keys = room ? pressKeys(bare, room) : []
+  const press = keys.length ? { keys, doubts: doubtsOf(keys) } : undefined
   return enqueue(() => deliver(bare, written, press, created, answered, refused))
 }
 
@@ -133,7 +138,7 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
   let payload: RequestInit | undefined
   let sentId = ''
   // Those pressed before this one, never this one itself (sent again, it is the same request).
-  const earlier = press ? [...new Set([...press.doubts, ...(unanswered.get(press.key) ?? [])])].filter(id => id !== lost?.key).slice(-20) : []
+  const earlier = press ? [...new Set([...press.doubts, ...doubtsOf(press.keys)])].filter(id => id !== lost?.key).slice(-20) : []
   try {
     const silent = room.me.role === 'dm' && store.privateRoll && privateRollTypes.has(String(command.type))
     // 0.21: the DM's new pieces go to "Layers ที่เลือกอยู่".
@@ -165,7 +170,7 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
       }
     }
     // Whichever of them was done, the others never will be.
-    if (press) forget(press.key, [...earlier, sentId, ...(lost ? [lost.key] : [])])
+    if (press) forget([...earlier, sentId, ...(lost ? [lost.key] : [])])
     // Accepted: the sender's own change shows at once, even on a creature whose hit is still held.
     if (written) hpHolds.accept(command, written)
     await refreshRoom(room.id).catch(() => {})
@@ -174,7 +179,7 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
     // Some commands answer with a short message for this seat only (undo says what it took back).
     if (receipt.notice) useRoomStore.getState().setNotice(receipt.notice)
     // An action's card tells this itself; a sheet, a key or a drop has none.
-    if (receipt.already && command.type === 'sheetRoll') useRoomStore.getState().setNotice('ครั้งก่อนทำไปแล้ว ครั้งนี้ยังไม่ได้ส่ง · ถ้าตั้งใจทำเพิ่ม กดอีกครั้ง')
+    if (receipt.already && cardless.has(String(command.type))) useRoomStore.getState().setNotice('ครั้งก่อนทำไปแล้ว ครั้งนี้ยังไม่ได้ส่ง · ถ้าตั้งใจทำเพิ่ม กดอีกครั้ง')
     return true
   } catch (error) {
     const { message } = error as Error
@@ -182,8 +187,8 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
     useRoomStore.getState().setError(message)
     // No answer, or one from in between (a proxy's 502): it may have been done.
     const unsure = payload && (status === noAnswer || status >= 500) ? { payload, key: sentId, room } : undefined
-    if (press && unsure) unanswered.set(press.key, [...new Set([...(unanswered.get(press.key) ?? []), sentId])])
-    else if (press) forget(press.key, [sentId])
+    if (press && unsure) for (const key of press.keys) unanswered.set(key, [...new Set([...(unanswered.get(key) ?? []), sentId])])
+    else if (press) forget([sentId])
     refused?.({ message, status, ...(unsure ? {
       again: () => enqueue(() => deliver(command, written, press, created, answered, refused, unsure)),
       made: async () => {
@@ -192,10 +197,10 @@ async function deliver(command: Command, written: Written | undefined, press: Pr
         const receipt = await doneOf(room.id, ids)
         if (!receipt) return undefined
         await refreshRoom(room.id)
-        return { receipt, seen: () => { if (press) forget(press.key, ids) } }
+        return { receipt, seen: () => { if (press) forget(ids) } }
       }
     } : {}) })
-    if (press && unsure && command.type === 'sheetRoll') void askAbout(press.key, room.id, message)
+    if (press && unsure && cardless.has(String(command.type))) void askAbout(press.keys[0], room.id, message)
     await refreshRoom(room.id).catch(() => {})
     return false
   }

@@ -330,9 +330,9 @@ export async function createApp(database: Database, assetDirectory: string, dist
         if (!rows[0].matches) throw new Conflict('รหัสคำสั่งนี้ถูกใช้แล้ว')
         return { receipt: rows[0].result }
       }
-      // An action or a sheet's attack pressed again while an earlier press of it got no answer names that one (loop r3). If it was done after
+      // An action, or an attack or a cast from the sheet, pressed again while an earlier press of it got no answer names that one (loop r3). If it was done after
       // all, its receipt answers and this press does nothing. If not, it never will be: its revision passes with this one.
-      const earlier = command.type === 'useAction' || command.type === 'sheetRoll' ? earlierPresses(command.replaces) : []
+      const earlier = ['useAction', 'sheetRoll', 'cast'].includes(String(command.type)) ? earlierPresses(command.replaces) : []
       if (earlier.length) {
         const { rows } = await query<{ result: object }>('SELECT result FROM command_receipts WHERE room_id=$1 AND member_id=$2 AND command_id = ANY($3::uuid[])', [roomId, id, earlier])
         if (rows[0]) return { receipt: { ...rows[0].result, already: true } }
