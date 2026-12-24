@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { landedKept } from '../../shared/model.ts'
 import type { Snapshot } from '../../shared/model.ts'
-import { dropObject, dropTokens, useDrops, withDrops } from './drops.ts'
+import { dropObject, dropTokens, stepLimit, stepToken, useDrops, withDrops } from './drops.ts'
 import { useRoomStore } from './roomStore.ts'
 import { queueLimit, sendCommand } from './useCommand.ts'
 
@@ -171,4 +171,48 @@ test('an object stays where it was dropped, and goes back when refused', async (
   assert.equal(x(), 5)
   await held[3].answer(chest(8, 5))
   assert.equal(await second, false)
+})
+
+const onScene = (revision: number, x: number) => ({ ...room(revision, { t1: [x, 1] }), activeSceneId: 's1' }) as Snapshot
+const right = () => stepToken('s1', 't1', { x: 1, y: 0 })
+
+test('arrow steps show at once, go out one square each, and nothing pressed past the limit is walked later', async () => {
+  useRoomStore.getState().accept(onScene(6, 1))
+  const steps = Array.from({ length: stepLimit + 10 }, right)
+  const end = 1 + stepLimit
+  assert.deepEqual(shown(), [end, 1], 'before anything was answered')
+  await tick()
+  for (let index = 0; index < stepLimit; index++) {
+    const { body, answer } = held[index * 2]
+    assert.deepEqual([body?.type, body?.dx, body?.dy], ['stepCharacter', 1, 0])
+    assert.equal(held.length, index * 2 + 1, 'one at a time')
+    await answer({ revision: 7 + index })
+    await held[index * 2 + 1].answer(onScene(7 + index, 2 + index))
+    assert.deepEqual(shown(), [end, 1], 'an update from the middle of the walk does not pull it back')
+  }
+  assert.equal((await Promise.all(steps)).filter(Boolean).length, stepLimit)
+  assert.equal(held.length, stepLimit * 2)
+  useRoomStore.getState().accept(onScene(20, 9))
+  assert.deepEqual(shown(), [9, 1], 'answered: later moves by others show')
+})
+
+test('a refused arrow step takes those after it back, unsent, and the next press starts from there', async () => {
+  useRoomStore.getState().accept(onScene(6, 1))
+  const steps = [right(), right(), right()]
+  await tick()
+  await held[0].answer({ revision: 7 })
+  await held[1].answer(onScene(7, 2))
+  assert.deepEqual(shown(), [4, 1])
+  await held[2].answer({ error: 'ไม่ได้' }, 400)
+  assert.deepEqual(shown(), [2, 1], 'back on the last square the server gave it')
+  const next = right()
+  assert.deepEqual(shown(), [3, 1])
+  await held[3].answer(onScene(7, 2))
+  assert.deepEqual(await Promise.all(steps), [true, false, false])
+  assert.equal(held.length, 5, 'the third step never went out')
+  assert.equal(held[4].body?.type, 'stepCharacter')
+  await held[4].answer({ revision: 8 })
+  await held[5].answer(onScene(8, 3))
+  assert.equal(await next, true)
+  assert.deepEqual(shown(), [3, 1])
 })

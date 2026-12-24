@@ -168,8 +168,9 @@ const acts = new Set([...resendable, 'cast', 'castSave', 'spellSave', 'attackObj
  * An action pressed while an earlier press of it has no answer is not done twice: see `unanswered`.
  *
  * `refused` runs the moment the server says no (or cannot be reached), before the refresh that follows.
+ * `wanted` is asked when its turn comes: with false it is never sent, and the answer is false without a message.
  */
-export function sendCommand(command: Command, created?: (sceneId: string) => void, answered?: Answered, refused?: Refused): Promise<boolean> {
+export function sendCommand(command: Command, created?: (sceneId: string) => void, answered?: Answered, refused?: Refused, wanted?: () => boolean): Promise<boolean> {
   if (queued > queueLimit) {
     const message = 'ส่งคำสั่งถี่เกินไป รอสักครู่แล้วลองอีกครั้ง'
     useRoomStore.getState().setError(message)
@@ -189,7 +190,7 @@ export function sendCommand(command: Command, created?: (sceneId: string) => voi
   if (action) tell({ actorId: bare.actorId, action })
   const out = room && spends && { ...spends, left: slotsLeft(bare.actorId, spends.slot, room) }
   if (out) slotsOut.add(out)
-  return enqueue(bare, () => deliver(bare, written, press, created, answered, refused).finally(() => { if (out) slotsOut.delete(out) }))
+  return enqueue(bare, () => (wanted && !wanted() ? Promise.resolve(false) : deliver(bare, written, press, created, answered, refused)).finally(() => { if (out) slotsOut.delete(out) }))
 }
 
 function enqueue(command: Command, work: () => Promise<boolean>): Promise<boolean> {
