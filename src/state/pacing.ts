@@ -17,8 +17,9 @@ import { blindedOn } from '../../shared/vision.ts'
  * 0.32.1 (owner's rule): with auto damage, nothing derived from the new HP shows to a viewer before that viewer's own
  * damage dice are done. Rather than each panel holding its own number, the table holds a creature's whole "vitals"
  * (below) once, per viewer, and every panel reads the held room (`useHeldRoom`, used by Table): board, Initiative, token
- * card, sheet, combat panel and target picker, Death Saves, pending saves, loot. HP changed by hand or applied from the
- * DM queue keeps the paced moment; with reduced motion there is nothing to wait for and it all shows at once.
+ * card, sheet, combat panel and target picker, Death Saves, pending saves, loot. A hit the DM applies from the queue
+ * waits for the same dice and nothing else (loop r3): where they rest already, it shows at once. HP changed by hand
+ * keeps the paced moment; with reduced motion there is nothing to wait for and dice results show at once.
  */
 export const paceTimes: Record<AttackPace, { strike: number; damage: number }> = {
   normal: { strike: 1100, damage: 2300 },
@@ -123,6 +124,13 @@ export function autoDamageFor(rolls: Roll[], event: Pick<DamageEvent, 'actorId' 
   return undefined
 }
 
+/** Hits seen waiting in the DM queue in `before` that `now` has settled: their damage dice were thrown earlier. */
+export function settledHits(before: Pick<Snapshot, 'rolls' | 'combatQueue'>, now: Pick<Snapshot, 'rolls' | 'combatQueue'>): Roll[] {
+  const waiting = new Map([...before.rolls, ...before.combatQueue ?? []].filter(roll => roll.applied === false && roll.targetId).map(roll => [roll.id, roll]))
+  for (const roll of [...now.rolls, ...now.combatQueue ?? []]) if (roll.applied === false || roll.rejected || roll.undone) waiting.delete(roll.id)
+  return [...waiting.values()]
+}
+
 const motion = () => !usePrefs.getState().reduceMotion && !(typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 const viewedOf = (room: Snapshot, id: string): Viewed => {
   const sheet = room.actors.find(actor => actor.id === id)
@@ -156,6 +164,8 @@ export function useHeldRoom(room: Snapshot): Snapshot {
     const hits = freshRolls.filter(roll => landsWithHp(roll) && !mind.queued.has(roll.id))
     // A Death Save changes its creature in the same command too: a pass, a failure, 1 HP or death waits for the d20.
     const deathSaves = freshRolls.filter(roll => roll.label.startsWith(deathSaveLabel('')))
+    // Hits the DM just took from the queue: they wait for their own dice too, which mostly rest already.
+    const settled = freshEvents.length && mind.raw ? settledHits(mind.raw, room).filter(roll => freshEvents.some(event => event.actorId === roll.targetId)) : []
     if (hits.length || freshEvents.length || deathSaves.length) {
       const before = mind.shown ?? room
       const previous = mind.raw ?? room
@@ -175,10 +185,20 @@ export function useHeldRoom(room: Snapshot): Snapshot {
       if (!reduced) for (const roll of deathSaves) for (const id of changed) {
         if (room.publicActors.some(actor => actor.id === id && deathSaveLabel(actor.name) === roll.label)) mind.dice.push({ rollId: roll.id, done: hpHolds.holdForDice(id, viewedOf(before, id), true, true) })
       }
-      // HP changed by hand, or applied from the queue: the paced moment, as before.
-      const byHand = freshEvents.filter(event => !hits.some(roll => autoDamageFor([roll], event, mind.queued)))
+      const others = freshEvents.filter(event => !hits.some(roll => autoDamageFor([roll], event, mind.queued)))
+      // Taken from the queue: once the dice of every hit settled together are done here, which is mostly now.
+      const taken = others.filter(event => settled.some(roll => roll.targetId === event.actorId))
+      if (reduced) mind.landed.push(...taken.map(event => event.id))
+      else for (const roll of settled) for (const id of new Set([roll.targetId!, ...changed])) mind.dice.push({ rollId: roll.id, done: hpHolds.holdForDice(id, viewedOf(before, id), true, true) })
+      if (!reduced) for (const event of taken) {
+        const own = settled.filter(roll => roll.targetId === event.actorId)
+        let left = own.length
+        for (const roll of own) mind.dice.push({ rollId: roll.id, done: () => { if (!--left) landNow(event.id) } })
+      }
+      // HP changed by hand: the paced moment, as before.
+      const byHand = others.filter(event => !taken.includes(event))
       const { damage: wait } = currentPace()
-      if (byHand.length && wait && !hits.length) for (const id of new Set([...byHand.map(event => event.actorId), ...changed])) hpHolds.hold(id, viewedOf(before, id), Date.now() + wait, true)
+      if (byHand.length && wait && !hits.length && !settled.length) for (const id of new Set([...byHand.map(event => event.actorId), ...changed])) hpHolds.hold(id, viewedOf(before, id), Date.now() + wait, true)
       for (const event of byHand) setTimeout(() => landNow(event.id), wait)
     }
   }
