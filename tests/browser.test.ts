@@ -801,7 +801,7 @@ test('a player clicks a monster to target it and attacks from the token bar; the
   await player.getByLabel('ชื่อที่ใช้บนโต๊ะ').fill('Vex player')
   await player.getByRole('button', exact('เข้าร่วม')).click()
   await player.getByRole('button', exact('เมนูโต๊ะ')).waitFor()
-  await command(player, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Vex', attack: 5, damage: '1d8+3',
+  await command(player, { type: 'sheet', kind: 'pc', sheet: { ...blankSheet(), name: 'Vex', attack: 4, damage: '1d6+2',
     attacks: [{ name: 'Shortbow', bonus: 4, damage: '1d6+2', damageKind: 'piercing' }] } })
   await openPanel(player, 'ชีตในห้อง')
   await player.getByRole('button', exact('วาง Vex')).click()
@@ -834,6 +834,61 @@ test('a player clicks a monster to target it and attacks from the token bar; the
     roll.label.startsWith('attack · Vex') && roll.targetId === target), [path, bandit] as const)
   await bar.getByRole('button', { name: /^(⚠ )?Shortbow · / }).waitFor()
   assert.equal(await picker.inputValue(), bandit, 'the sheet follows the board target')
+
+  // To Hit on the sheet is the Action Bar's attack on the target it shows; right-click picks Advantage. One press, one command.
+  const sent: Record<string, any>[] = []
+  player.on('request', request => { if (request.url().endsWith('/commands')) sent.push(request.postDataJSON()) })
+  const next = async (press: () => Promise<unknown>) => {
+    const from = sent.length
+    const answered = player.waitForResponse(response => response.url().endsWith('/commands'))
+    await press()
+    assert.equal((await answered).status(), 200)
+    await player.waitForTimeout(200)
+    assert.equal(sent.length, from + 1)
+    return sent[from]
+  }
+  const toHit = sheet.getByRole('button', exact('To Hit Shortbow')), damage = sheet.getByRole('button', exact('Damage Shortbow'))
+  assert.equal(await toHit.innerText(), 'To Hit +4')
+  let body = await next(() => toHit.click())
+  assert.deepEqual([body.type, body.actionId, body.targetIds], ['useAction', 'weapon:0', [bandit]])
+  const card = (await player.locator('.action-result').boundingBox())!, dock = (await player.locator('.hud-dock').boundingBox())!
+  assert.ok(card.x >= 0 && card.x + card.width <= dock.x, JSON.stringify({ card, dock }))
+  await toHit.click({ button: 'right' })
+  body = await next(() => player.getByRole('menuitem', { name: /^Advantage/ }).click())
+  assert.deepEqual([body.targetIds, body.options], [[bandit], { rollMode: 'advantage' }])
+
+  // Damage: a click is normal; right-click offers Normal and Crit and rolls nothing by itself.
+  body = await next(() => damage.click())
+  assert.deepEqual([body.rollType, body.critical], ['damage', undefined])
+  const menu = player.getByRole('menu', exact('เลือกความเสียหาย · Shortbow')), before = sent.length
+  await damage.click({ button: 'right' })
+  assert.deepEqual((await menu.getByRole('menuitem').allInnerTexts()).map(text => text.split('\n')[0]), ['Normal', 'Crit'])
+  assert.equal(sent.length, before)
+  body = await next(() => menu.getByRole('menuitem', { name: /^Crit/ }).click())
+  assert.deepEqual([body.weaponIndex, body.critical], [0, true])
+  const crit = (await state(player)).rolls.at(-1)!
+  assert.deepEqual([crit.critical, crit.faces.length, crit.modifier], [true, 2, 2])
+
+  // No target: To Hit asks on the board, and can go out on no one. The same on a phone, where the sheet steps aside for it.
+  const hud = player.getByRole('region', exact('เลือกเป้า · Shortbow'))
+  await picker.selectOption('none')
+  await toHit.click()
+  body = await next(() => hud.getByRole('button', exact('ใช้โดยไม่เลือกเป้า')).click())
+  assert.deepEqual([body.actionId, body.targetIds], ['weapon:0', undefined])
+  await player.setViewportSize({ width: 390, height: 844 })
+  if (!await toHit.isVisible()) await player.locator('.sheet-tab').click()
+  for (const button of [toHit, damage]) {
+    await button.scrollIntoViewIfNeeded()
+    const box = (await button.boundingBox())!
+    assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.height >= 30, JSON.stringify(box))
+  }
+  await damage.click({ button: 'right' })
+  if (process.env.BEHOLDER_SHOTS) await player.screenshot({ path: process.env.BEHOLDER_SHOTS + '/phone-crit-menu.png' })
+  await player.keyboard.press('Escape')
+  await toHit.click()
+  await hud.waitFor()
+  await player.keyboard.press('Escape')
+  await hud.waitFor({ state: 'detached' })
 })
 
 test('0.06: dice pool, signed quick HP, box selection, encounter end, and a movable UI that resets', { timeout: 60000 }, async t => {

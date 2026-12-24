@@ -8,7 +8,10 @@ import type { Odds, RollMode } from '../../shared/advantage.ts'
  * pick Normal, Advantage or Disadvantage. A plain click still rolls the way
  * the conditions say. The suggestion from the conditions is marked with why.
  */
-type Open = { x: number; y: number; run: (mode: RollMode, inspired?: boolean) => void; odds?: Odds; title?: string; inspiration?: number }
+type D20 = { run: (mode: RollMode, inspired?: boolean) => void; odds?: Odds; title?: string; inspiration?: number }
+/** A damage button's menu instead: its dice, or twice as many. */
+type Damage = { damage: (critical: boolean) => void; title?: string }
+type Open = { x: number; y: number } & (D20 | Damage)
 
 let show: ((state: Open | undefined) => void) | undefined
 /** Long-press opened the menu: the click that follows the finger lifting must not also roll. */
@@ -20,9 +23,16 @@ export type RollMenuOptions = { odds?: () => Odds | undefined; title?: string; i
 
 /** Props to spread on a roll button: `run(mode)` rolls with that mode chosen by the player. */
 export function rollMenuProps(run: (mode: RollMode, inspired?: boolean) => void, options: RollMenuOptions = {}) {
+  return menuProps(() => ({ run, odds: options.odds?.(), title: options.title, inspiration: options.inspiration?.() }))
+}
+
+/** Props to spread on a damage button: right-click or press and hold picks Normal or Crit. A plain click stays normal. */
+export const damageMenuProps = (damage: (critical: boolean) => void, title?: string) => menuProps(() => ({ damage, title }))
+
+function menuProps(content: () => D20 | Damage) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let start: { x: number; y: number } | undefined
-  const open = (x: number, y: number) => show?.({ x, y, run, odds: options.odds?.(), title: options.title, inspiration: options.inspiration?.() })
+  const open = (x: number, y: number) => show?.({ x, y, ...content() })
   const cancel = () => { if (timer) clearTimeout(timer); timer = undefined }
   return {
     onContextMenu: (event: ReactMouseEvent) => {
@@ -70,10 +80,14 @@ export function RollMenuHost() {
     return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', key, true) }
   }, [state])
   if (!state) return null
-  const suggestion = state.odds ? chooseMode(state.odds) : undefined
-  const reason = suggestion?.note.replace(/^(Advantage|Disadvantage) · /, '')
   const left = Math.max(8, Math.min(state.x, window.innerWidth - 228))
   const top = Math.max(8, Math.min(state.y, window.innerHeight - 170))
+  if ('damage' in state) return <div ref={menu} className="roll-menu" role="menu" aria-label={'เลือกความเสียหาย' + (state.title ? ' · ' + state.title : '')} style={{ left, top }}>
+    <button type="button" role="menuitem" onClick={() => { setState(undefined); state.damage(false) }}><b>Normal</b></button>
+    <button type="button" role="menuitem" onClick={() => { setState(undefined); state.damage(true) }}><b>Crit</b><small>ลูกเต๋าสองเท่า · ค่าบวกเท่าเดิม</small></button>
+  </div>
+  const suggestion = state.odds ? chooseMode(state.odds) : undefined
+  const reason = suggestion?.note.replace(/^(Advantage|Disadvantage) · /, '')
   return <div ref={menu} className="roll-menu" role="menu" aria-label={'เลือกการทอย' + (state.title ? ' · ' + state.title : '')} style={{ left, top }}>
     {(['normal', 'advantage', 'disadvantage'] as const).map(mode => {
       const suggested = suggestion?.mode === mode && Boolean(suggestion.note)

@@ -44,13 +44,16 @@ type Lost = { at: number; id?: string; actorId: string; actionId: string; name: 
   /** Asks whether it was done after all, and turns this into its result if so. */
   check?: () => Promise<void> }
 
+/** To Hit on a sheet: whose, which attack (`weapon:…`), how, and on whom; with no target it is picked on the board. */
+export type SheetAttack = (actorId: string, actionId: string, options: UseActionOptions, targetId?: string) => void
+
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
 /**
  * The 0.31 Action flow around the board: the Action Bar for the creature you run, the targeting
  * HUD while you pick, and one result card afterwards. Everything goes out as one `useAction`.
  */
-export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, showToken, aim, setAim, openSpells, fireRef, pickRef, drawArea }: {
+export function ActionHost({ room, scene, selectedId, barPick, clearSelected, unfold, setUnfold, showToken, aim, setAim, openSpells, fireRef, attackRef, showBoard, pickRef, drawArea }: {
   room: Snapshot; scene?: Scene; selectedId?: string; clearSelected: () => void
   /** The creature the sheet's button brought here; it goes before the token picked on the board, until the next pick. */
   barPick?: string
@@ -61,6 +64,10 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
   aim?: Aim; setAim: (aim: Aim | undefined) => void
   /** Filled in here: the token menu fires an action at a token through it. */
   fireRef: { current?: (aim: Aim) => void }
+  /** Filled in here: the sheet's To Hit uses one of the creature's attacks through it, on the target the sheet shows. */
+  attackRef: { current?: SheetAttack }
+  /** That attack has something to pick or confirm on the board: make room for it (phones). */
+  showBoard: () => void
   /** Filled in here: a click on a token while an action waits for its targets. */
   pickRef: { current?: (actorId: string) => void }
   /** basic:magic: open the acting creature's spells. */
@@ -212,6 +219,18 @@ export function ActionHost({ room, scene, selectedId, barPick, clearSelected, un
     const unsure = next.def.spell && unsureSlot(next.actorId, next.def.spell.id)
     if (asksOptions(next.def, inFight(scene, next.actorId), unsure) && !next.asked) { setAsking(next); return }
     proceed({ ...next, options: { ...onlySlot(next.def, unsure), ...next.options } }, true)
+  }
+  attackRef.current = (actorId, actionId, options, targetId) => {
+    const who = room.actors.find(item => item.id === actorId)
+    const def = who && actionBar(who, { scene, encumbrance, actors: knownCreatures(room) }).groups.flatMap(group => group.actions).find(item => item.id === actionId)
+    if (!who || !def) return
+    fromBar.current = false
+    // No token here: nobody to aim from, so it is a plain roll the DM rules on.
+    if (!barActor(room, scene, actorId)) { setAim(undefined); send(actorId, def, options, []); return }
+    const next: Aim = { actorId, def, options, picked: targetId ? [targetId] : [] }
+    if (!targetId || pickWarnings(next, { actor: who, scene, encumbrance, actors: room.publicActors }).length) showBoard()
+    else setAim(undefined)
+    proceed(next, Boolean(targetId))
   }
   const answer = (options: UseActionOptions) => {
     if (!asking) return

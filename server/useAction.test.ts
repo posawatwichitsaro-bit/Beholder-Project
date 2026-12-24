@@ -107,6 +107,18 @@ test('0.31: no target picked is always allowed — the attack and its damage are
   assert.equal(room.scenes[0].combat, undefined)
 })
 
+test('a bow without a range in its notes has its SRD range, and so does the main attack when it is that bow', () => {
+  const { room } = table()
+  const vex = { ...room.actors[0], attack: 4, damage: '1d8+2', attacks: [{ name: 'Longbow', bonus: 4, damage: '1d8+2', damageKind: 'piercing' as const }] }
+  const far = { ...room.scenes[0], tokens: [room.scenes[0].tokens[0], { ...room.scenes[0].tokens[2], x: 12, y: 0 }] }
+  for (const key of ['weapon:0', 'weapon:main']) {
+    const def = findAction(vex, key)!
+    assert.deepEqual(def.range, { normal: 150, long: 600 })
+    assert.ok(!actionWarnings(def, { actor: vex, scene: far, actors: room.actors }, ['orc']).some(warning => warning.code === 'range'), key)
+  }
+  assert.deepEqual(findAction({ ...vex, attacks: [] }, 'weapon:main')!.range, { reach: 5 }, 'no weapon listed: melee as before')
+})
+
 test('0.31: warnings never block — a second Action still runs, the receipt says why', () => {
   const { room, use, fight } = table()
   const combat = fight()
@@ -308,4 +320,33 @@ test('0.31 QA round 2: undoing a player action takes back what it did to creatur
   use({ actionId: mend, targetIds: ['npc'] })
   run(dm, { type: 'adjustHp', actorId: 'npc', amount: 2, mode: 'damage' })
   assert.match((run(mira, { type: 'undo' }) as { notice: string }).notice, /ไม่ได้/)
+})
+
+test('damage from the sheet called a Crit by hand: twice the dice, the same modifier, and a critical hit downstream', () => {
+  const { room, run, fight, mira, dm } = table()
+  const damage = (extra: object) => {
+    run(mira, { type: 'sheetRoll', rollType: 'damage', actorId: 'vex', weaponIndex: 0, ...extra })
+    return room.rolls.at(-1)!
+  }
+  const plain = damage({}), loose = damage({ critical: true })
+  assert.deepEqual([plain.faces.length, plain.modifier, plain.critical], [1, 3, undefined])
+  assert.deepEqual([loose.faces.length, loose.modifier, loose.critical, loose.formula], [2, 3, true, '1d6+3'])
+  assert.equal(loose.total, loose.faces[0] + loose.faces[1] + 3)
+  assert.equal(damage({ critical: 'yes' }).critical, undefined)
+  // In a fight it waits as Pending Damage on the target; on someone at 0 HP a Crit is two failed Death Saves.
+  fight()
+  const tor = room.actors.find(actor => actor.id === 'tor')!
+  Object.assign(tor, { hp: 0, life: 'dying', successes: 0, failures: 0 })
+  const count = room.rolls.length
+  const hit = damage({ critical: true, targetId: 'tor' })
+  assert.equal(room.rolls.length, count + 1)
+  assert.deepEqual([hit.targetId, hit.critical, hit.applied, hit.faces.length], ['tor', true, false, 2])
+  run(dm, { type: 'damage', actorId: 'tor', rollId: hit.id, amount: 1, damageKind: 'piercing' })
+  assert.equal(tor.failures, 2)
+})
+
+test('an attack on no one by a creature with no token is still rolled', () => {
+  const { room, use } = table()
+  room.scenes[0].tokens = room.scenes[0].tokens.filter(token => token.actorId !== 'vex')
+  assert.ok(use({ actionId: 'weapon:0' }).rollIds.length >= 1)
 })
