@@ -79,8 +79,14 @@ test('0.20 storage: WebP at the chosen size, a quota per person, the disk floor,
   const big = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#888', noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).png().toBuffer()
   await fetch(path + '/scenes/' + sceneId + '/map', { method: 'PUT', headers: { Cookie: dm, 'Content-Type': 'image/png' }, body: big })
   mine = await report()
+  const replaced = mine.files.find(file => file.id === map.id)!
+  assert.deepEqual([replaced.inUse, replaced.undoable], [true, true], 'Ctrl+Z can still bring the replaced map back')
+  // Opening another scene to the players ends everyone's undo: then it is unused until deleted.
+  await command({ type: 'scene', name: 'Hall', cell: 50, originX: 0, originY: 0 })
+  await command({ type: 'activate', sceneId: (await state()).scenes[1].id })
+  mine = await report()
   const full = mine.files.find(file => file.inUse)!
-  assert.equal(mine.files.filter(file => !file.inUse).length, 1, 'the replaced map stays listed as unused until deleted')
+  assert.deepEqual(mine.files.filter(file => !file.inUse).map(file => file.id), [map.id], 'the replaced map stays listed as unused until deleted')
   const compressed = await fetch(base + '/api/files/compress', json({ ids: [full.id], scale: 25 }, account))
   assert.ok((await compressed.json()).freed > 0)
   const swapped = (await state()).scenes[0].map!.id
@@ -131,4 +137,91 @@ test('0.20 storage: WebP at the chosen size, a quota per person, the disk floor,
   storageLimits.diskFloor = saved.diskFloor
   // Someone else's storage is not reachable.
   assert.equal((await fetch(base + '/api/files', { headers: { Cookie: mira } })).status, 403)
+})
+
+test('Ctrl+Z after a map upload puts the map before it back, and leaves a scene just made alone', { timeout: 60000 }, async t => {
+  const db = new PGlite()
+  const database = {
+    query: db.query.bind(db),
+    transaction: <T>(work: (query: typeof db.query) => Promise<T>) => db.transaction(transaction => work(transaction.query.bind(transaction)))
+  }
+  await migrate(database)
+  const assets = await mkdtemp(join(tmpdir(), 'beholder-'))
+  const server = await createApp(database, assets)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  t.after(async () => {
+    await new Promise<void>(done => server.close(() => done()))
+    await db.close()
+    await rm(assets, { recursive: true, force: true })
+  })
+  const post = (url: string, body: object, cookie = '') => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) })
+  const cookie = (await post('/api/account/session', { mode: 'register', email: 'undo@example.test', password: 'correct horse 1', name: 'Dee' })).headers.get('set-cookie')!.split(';')[0]
+  const room = await (await post('/api/rooms', { member: 'Dee', name: 'Undo' }, cookie)).json() as Snapshot
+  const player = (await post('/api/join', { invite: room.invite, name: 'Mira' })).headers.get('set-cookie')!.split(';')[0]
+  const path = base + '/api/rooms/' + room.id
+  const state = async (): Promise<Snapshot> => (await fetch(path, { headers: { Cookie: cookie } })).json()
+  const command = async (body: object) => {
+    const response = await fetch(path + '/commands', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ revision: (await state()).revision, commandId: randomUUID(), ...body }) })
+    assert.equal(response.status, 200, await response.clone().text())
+    return response.json() as Promise<{ sceneId?: string; notice?: string }>
+  }
+  const picture = await sharp({ create: { width: 80, height: 60, channels: 3, background: '#556' } }).png().toBuffer()
+  const upload = async (sceneId: string) => {
+    const response = await fetch(path + '/scenes/' + sceneId + '/map', { method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'image/png' }, body: picture })
+    assert.equal(response.status, 204, await response.clone().text())
+    return (await state()).scenes.find(scene => scene.id === sceneId)!.map!.id
+  }
+  const mapOf = async (sceneId: string) => (await state()).scenes.find(scene => scene.id === sceneId)?.map?.id
+  const grid = { cell: 50, originX: 0, originY: 0 }
+
+  const tavern = (await command({ type: 'scene', name: 'Tavern', ...grid })).sceneId!
+  assert.ok(tavern, 'the answer names the new scene, so the DM can be taken to it')
+  assert.equal((await command({ type: 'scene', sceneId: tavern, name: 'Tavern', ...grid })).sceneId, undefined, 'saving a grid moves nobody')
+  const first = await upload(tavern)
+  const cave = (await command({ type: 'scene', name: 'Cave', ...grid })).sceneId!
+  const second = await upload(tavern)
+  assert.notEqual(second, first)
+
+  // QA, 25 Dec 2026: cleaning up the replaced map here let Ctrl+Z "restore" a deleted file (players got 404).
+  const clean = async (ids: string[]) => fetch(base + '/api/files/delete', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ ids }) })
+  const unused = async () => (await (await fetch(base + '/api/files', { headers: { Cookie: cookie } })).json() as StorageReport).files.filter(file => !file.inUse).map(file => file.id)
+  assert.deepEqual(await unused(), [], 'the cleanup button finds nothing')
+  const refused = await clean([first])
+  assert.equal(refused.status, 409, 'nor can it be picked by hand')
+  assert.match((await refused.json()).error, /Ctrl\+Z/)
+  assert.match((await command({ type: 'undo' })).notice!, /แผนที่/)
+  assert.equal(await mapOf(tavern), first, 'the old map is back')
+  assert.equal((await fetch(path + '/maps/' + first, { headers: { Cookie: player } })).status, 200, 'for the players too')
+  assert.deepEqual(await unused(), [], 'and Ctrl+Y can bring the other one back')
+  assert.equal((await clean([second])).status, 409)
+  assert.equal((await state()).scenes.length, 2, 'the new scene is still there')
+  assert.equal((await fetch(path + '/maps/' + first, { headers: { Cookie: cookie } })).status, 200, 'and its file can be opened')
+  await command({ type: 'redo' })
+  assert.equal(await mapOf(tavern), second)
+
+  assert.equal((await fetch(path + '/maps/' + second, { headers: { Cookie: player } })).status, 200)
+
+  // The first map of a scene, then its grid: one step each.
+  await upload(cave)
+  await command({ type: 'scene', sceneId: cave, name: 'Cave', ...grid, cell: 70 })
+  await command({ type: 'undo' })
+  assert.ok(await mapOf(cave), 'the grid goes back first')
+  await command({ type: 'undo' })
+  assert.equal(await mapOf(cave), undefined)
+  assert.equal((await state()).scenes.length, 2)
+
+  // Another scene opened: undo is over, and what is left behind can go. All or none.
+  await command({ type: 'activate', sceneId: cave })
+  assert.equal((await unused()).length, 2)
+  assert.equal((await clean([first, randomUUID()])).status, 400)
+  assert.equal((await unused()).length, 2)
+  assert.equal((await clean(await unused())).status, 200)
+  assert.equal((await fetch(path + '/maps/' + second, { headers: { Cookie: cookie } })).status, 200, 'the map in use stays')
+
+  // A library map stored by a newer version, seen after rolling back to this one: never offered as unused.
+  await database.query("INSERT INTO stored_files (id, owner_key, kind, mime, bytes, name) SELECT 'lib', owner_key, 'mapLibrary', mime, bytes, 'Tavern' FROM stored_files LIMIT 1")
+  assert.deepEqual(await unused(), [])
 })

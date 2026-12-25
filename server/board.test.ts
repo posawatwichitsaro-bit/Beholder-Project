@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blankSheet } from '../shared/model.ts'
+import { blankSheet, objectDefinition } from '../shared/model.ts'
 import type { Actor, Member, Room, Scene, SceneObject } from '../shared/model.ts'
 import { applyCommand, copyBoardSelection, snapshot } from './commands.ts'
 import { structureCover } from './cover.ts'
@@ -464,4 +464,26 @@ test('0.28: a player adjusts HP of their own Character and Companion only; monst
   assert.throws(() => applyCommand(room, player, { type: 'adjustHp', sceneId: scene.id, actorId: 'scout', amount: 5, mode: 'heal' }), /DM/)
   applyCommand(room, dm, { type: 'adjustHp', sceneId: scene.id, actorId: 'scout', amount: 5, mode: 'heal' })
   assert.equal(scout.life, 'active')
+})
+
+test('an object keeps its hidden name through the library, a scene copy and undo; objects from before show theirs', () => {
+  const { room, dm, player, scene } = table()
+  const place = (definition: object) => {
+    applyCommand(room, dm, { type: 'importObject', sceneId: scene.id, x: 1, y: 1, definition })
+    return scene.objects!.at(-1)!
+  }
+  const wagon = place({ kind: 'prop', name: 'Wagon', description: '', width: 2, height: 1 })
+  assert.ok(!('nameHidden' in wagon))
+  const crate = place({ kind: 'prop', name: 'Crate', description: '', width: 1, height: 1, nameHidden: true })
+  assert.equal(crate.nameHidden, true)
+  assert.equal(objectDefinition(crate).nameHidden, true)
+
+  const both = { type: 'objectNames', sceneId: scene.id, objectIds: [wagon.id, crate.id] }
+  assert.throws(() => applyCommand(room, player, { ...both, hidden: true }), /DM/)
+  applyCommand(room, dm, { ...both, hidden: true })
+  assert.deepEqual(scene.objects!.map(object => object.nameHidden), [true, true])
+  applyCommand(room, dm, { type: 'undo', sceneId: scene.id })
+  assert.deepEqual(scene.objects!.map(object => object.nameHidden), [undefined, true])
+  applyCommand(room, dm, { ...both, hidden: false })
+  assert.deepEqual(scene.objects!.map(object => object.nameHidden), [undefined, undefined])
 })

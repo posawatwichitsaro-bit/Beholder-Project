@@ -433,11 +433,13 @@ test('DM reorders scene cards, lines the grid up on the map and tidies up in the
   })
   await confirmImageScale(page)
   assert.equal((await upload).status(), 204)
-  // The panel folds away after an upload so the new map is in view.
+  // The panel folds away after an upload so the new map is in view, and lining the grid up comes next; it can be skipped.
   await page.locator('.scene-panel').waitFor({ state: 'detached' })
+  const calibrator = page.getByRole('region', exact('ปรับ Grid บนภาพ'))
+  await calibrator.getByRole('button', exact('ข้าม')).click()
+  await calibrator.waitFor({ state: 'detached' })
   await openPanel(page, 'ฉากและแผนที่')
   await page.getByRole('button', exact('ปรับ Grid บนภาพ')).click()
-  const calibrator = page.getByRole('region', exact('ปรับ Grid บนภาพ'))
   await calibrator.waitFor()
   const box = (await page.locator(boardCanvas).boundingBox())!
   await page.mouse.move(box.x + 500, box.y + 300)
@@ -4036,6 +4038,8 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   }
   await createScene(dm, 'Gate')
   await createScene(dm, 'Vault')
+  // A new scene takes the DM to it; the rest of this test happens in the first one.
+  await dm.locator('.scene-item').filter({ hasText: 'Gate' }).click()
   await one.getByRole('heading', exact('Gate')).waitFor()
   assert.equal(await one.locator('#table-drawer').isVisible(), false, 'no panel covers the map when a player arrives')
   // Since 0.07 players may place Manual monsters too (as temp tokens); saving templates stays with the DM.
@@ -4059,6 +4063,7 @@ test('three browser seats can place tokens, roll, take a turn and switch scenes'
   })
   await confirmImageScale(dm)
   assert.equal((await upload).status(), 204)
+  await dm.getByRole('region', exact('ปรับ Grid บนภาพ')).getByRole('button', exact('ข้าม')).click()
   await openPanel(one, 'ชีตในห้อง')
   await openPanel(two, 'ชีตในห้อง')
   await openPanel(dm, 'ชีตในห้อง')

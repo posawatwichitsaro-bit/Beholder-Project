@@ -58,6 +58,8 @@ export type MarkLook = { text: string; image?: HTMLImageElement; alert?: boolean
 export type ObjectLook = {
   id: string; x: number; y: number; width: number; height: number; name: string
   color: string; picture?: HTMLImageElement; contained: boolean; faded: boolean; selected: boolean; hp?: HpLook
+  /** The DM hid the name bar; one on a hidden layer still says "DM". */
+  nameHidden?: boolean
   /** 0.21: drawn above the tokens (the background lifted for roofs and canopies). */
   top?: boolean
   /** 0.22: picture rotation in degrees and mirroring. */
@@ -286,17 +288,19 @@ export class PixiBoard {
     view.addChild(body)
     if (item.contained && item.picture) body.addChild(contain(new Sprite(this.texture(item.picture)), item.picture, 2, 2, Math.max(1, w - 4), Math.max(1, h - 4)))
     else {
-      body.addChild(new Graphics().rect(2, 2, w - 4, h - 4).fill(item.color))
-      if (item.picture) {
+      // A picture stands on its own (its see-through parts show the map); the solid box is for objects without one.
+      if (!item.picture) body.addChild(new Graphics().rect(2, 2, w - 4, h - 4).fill(item.color))
+      else {
         const sprite = new Sprite(this.texture(item.picture))
         sprite.position.set(2, 2)
         sprite.setSize(Math.max(1, w - 4), Math.max(1, h - 4))
         body.addChild(sprite)
       }
     }
-    if (h * this.detail >= 18 && w * this.detail >= 18) {
+    const name = [item.hiddenTag && 'DM', !item.nameHidden && item.name].filter(Boolean).join(' · ')
+    if (name && h * this.detail >= 18 && w * this.detail >= 18) {
       body.addChild(new Graphics().rect(2, Math.max(2, h - 16), w - 4, Math.min(h - 4, 14)).fill({ color: '#150e0b', alpha: .93 }))
-      const label = new Text({ text: (item.hiddenTag ? 'DM · ' : '') + item.name, style: { fontFamily: sans, fontSize: 11, fill: ink }, resolution: this.textResolution })
+      const label = new Text({ text: name, style: { fontFamily: sans, fontSize: 11, fill: ink }, resolution: this.textResolution })
       label.anchor.set(.5)
       label.position.set(w / 2, h - 9)
       if (label.width > w - 7) label.scale.set((w - 7) / label.width)

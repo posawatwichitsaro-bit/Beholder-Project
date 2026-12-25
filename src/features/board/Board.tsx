@@ -476,7 +476,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
         rotation: shapeDraft?.id === object.id && shapeDraft.rotation !== undefined ? shapeDraft.rotation : object.rotation, flip: object.flip,
         ...(shapeDraft?.id === object.id && shapeDraft.feet ? { width: shapeDraft.feet.width / 5, height: shapeDraft.feet.height / 5,
           x: at.x + (shapeDraft.anchor?.dx ?? 0) / 5, y: at.y + (shapeDraft.anchor?.dy ?? 0) / 5 } : {}),
-        hiddenTag: dm && hiddenLayer(settings, layerOf(object))
+        hiddenTag: dm && hiddenLayer(settings, layerOf(object)), nameHidden: object.nameHidden
       }
     })
     const tokens: TokenLook[] = sortByLayer(scene.tokens).map(token => {
@@ -955,6 +955,8 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
   }
   const moveLayer = (layer: Layer, tokenIds: string[], objectIds: string[]) =>
     command && void command({ type: 'setLayer', layer, ...(tokenIds.length ? { tokenIds } : {}), ...(objectIds.length ? { objectIds } : {}) })
+  const hideNames = (objectIds: string[], hidden: boolean) => command && void command({ type: 'objectNames', objectIds, hidden })
+  const groupNamed = scene.objects?.some(object => objectGroup.includes(object.id) && !object.nameHidden) ?? false
   useEffect(() => { setConditionsOpen(false); setAcOpen(false) }, [selected])
   // 0.20: the owner (or the DM) changes AC for a while from the wheel.
   const canAc = Boolean(command && barSheet && (dm || controlsActor(barSheet, room.me.id)))
@@ -1137,6 +1139,7 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
         ...(canAc ? [{ label: 'AC', pressed: acOpen, run: () => setAcOpen(open => !open) }] : []),
         ...(dm && command && selectedToken && layerOf(selectedToken) === 'dm' ? [{ label: 'เผยตัว', run: () => moveLayer('board', [selectedToken.id], []) }] : []),
         ...(dm && command && barPiece ? [{ label: 'ย้ายชั้น', pressed: layerOpen, run: () => setLayerOpen(open => !open) }] : []),
+        ...(dm && command && barObject ? [{ label: barObject.nameHidden ? 'แสดงชื่อ' : 'ซ่อนชื่อ', run: () => hideNames([barObject.id], !barObject.nameHidden) }] : []),
         ...(canShape ? [{ label: 'ปรับรูป', pressed: shapeOpen, run: () => setShapeOpen(open => !open) }] : []),
         ...(canCondition ? [{ label: 'สภาพ', pressed: conditionsOpen, run: () => setConditionsOpen(open => !open) }] : [])
       ] as WheelAction[])
@@ -1213,7 +1216,8 @@ export function Board({ room, scene: served, selected, targetId, select, move, c
     {dragBudget && <div className={'move-budget' + (dragBudget.used > dragBudget.speed ? ' over' : '')} role="status">
       เดิน {dragBudget.used}/{dragBudget.speed} ฟุต{dragBudget.used > dragBudget.speed ? ' · เกิน Speed' : ''}</div>}
     {selectionCount > 1 && <div className="selection-count" role="status">เลือก {selectionCount} {objectGroup.length ? 'ชิ้น' : 'Token'}</div>}
-    {dm && command && selectionCount > 1 && !draft && <div className="group-layer"><MoveToLayer move={layer => moveLayer(layer, group, objectGroup)} /></div>}
+    {dm && command && selectionCount > 1 && !draft && <div className="group-layer"><MoveToLayer move={layer => moveLayer(layer, group, objectGroup)} />
+      {objectGroup.length > 0 && <button type="button" onClick={() => hideNames(objectGroup, groupNamed)}>{groupNamed ? 'ซ่อนชื่อ' : 'แสดงชื่อ'}</button>}</div>}
     {dm && command && group.length > 1 && !objectGroup.length && !draft && <GroupHp actorIds={group.map(id => scene.tokens.find(token => token.id === id)?.actorId).filter((id): id is string => Boolean(id))} command={command} />}
     {hoverToken && (() => {
       const view = room.publicActors.find(actor => actor.id === hoverToken.actorId)

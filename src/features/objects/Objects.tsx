@@ -37,7 +37,7 @@ export function ObjectEditor({ initial, point, save, close, error }: {
     const form = new FormData(event.currentTarget)
     const value = (name: string) => Number(form.get(name))
     const fields = { name: String(form.get('name')), description: String(form.get('description')), image,
-      width: value('width'), height: value('height') }
+      width: value('width'), height: value('height'), ...(form.get('nameHidden') ? { nameHidden: true as const } : {}) }
     let definition: ObjectDefinition
     if (kind === 'container') {
       const originalItems = [...(container?.items.filter(item => !item.ref) ?? [])]
@@ -83,6 +83,7 @@ export function ObjectEditor({ initial, point, save, close, error }: {
       <label>กว้าง (ช่อง)<input required name="width" type="number" step=".5" min={.5} max={50} defaultValue={initial?.width ?? 1} /></label>
       <label>สูง (ช่อง)<input required name="height" type="number" step=".5" min={.5} max={50} defaultValue={initial?.height ?? 1} /></label>
     </div>
+    <label className="inline"><input type="checkbox" name="nameHidden" defaultChecked={initial?.nameHidden} />ซ่อนชื่อบนกระดาน</label>
     {kind === 'container' && <>
       <label>ของเริ่มต้นในกล่อง (บรรทัดละหนึ่งชิ้น)<textarea name="items" rows={3} defaultValue={container?.items.filter(item => !item.ref).map(item => item.name).join('\n')} /></label>
       {catalogItems.length > 0 && <ul className="catalog-chosen" aria-label="ของจากคลัง SRD ในกล่อง">{catalogItems.map((entry, index) => <li key={index}>

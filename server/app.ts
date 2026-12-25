@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { landedKept } from '../shared/model.ts'
+import { afterCommand, beforeCommand } from './undo.ts'
 import type { Member, Room, TableSummary } from '../shared/model.ts'
 import { addLog, applyCommand, Conflict, copyBoardSelection, Forbidden, snapshot, text } from './commands.ts'
 import type { BoardPiece, Command } from './commands.ts'
@@ -362,7 +363,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
    * 0.20: a DM picture upload. Re-encoded as WebP at the ?scale chosen (100 by default), counted against the
    * uploader's quota, then put in the room by `apply`; the file goes away again if that fails.
    */
-  async function uploadImage(req: Request, kind: FileKind, apply: (room: Room, file: { id: string; mime: string }) => void) {
+  async function uploadImage(req: Request, kind: FileKind, apply: (room: Room, file: { id: string; mime: string }, member: Member) => void) {
     const id = await memberId(database.query, String(req.params.id), req.headers.cookie)
     const member = memberOf(await roomBy(database.query, String(req.params.id)), id)
     if (member.role !== 'dm') throw new Forbidden('สงวนให้ DM')
@@ -375,7 +376,7 @@ export async function createApp(database: Database, assetDirectory: string, dist
       const room = await database.transaction(async query => {
         const room = await roomBy(query, String(req.params.id), true)
         stored = await saveFile(query, assets, { owner: ownerKey(member), kind, roomId: room.id, name: String(req.headers['x-file-name'] ?? ''), ...image })
-        apply(room, { id: stored.id, mime: stored.mime })
+        apply(room, { id: stored.id, mime: stored.mime }, member)
         await save(query, room)
         return room
       })
@@ -387,10 +388,13 @@ export async function createApp(database: Database, assetDirectory: string, dist
     }
   }
   app.put('/api/rooms/:id/scenes/:sceneId/map', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
-    await uploadImage(req, 'map', (room, file) => {
+    await uploadImage(req, 'map', (room, file, member) => {
         const scene = room.scenes.find(item => item.id === req.params.sceneId)
         if (!scene) throw new Invalid('ไม่พบฉาก')
+        // An upload is not a command, so it keeps its own undo step: Ctrl+Z puts the map before it back.
+        const before = beforeCommand(room)
         scene.map = file
+        afterCommand(room, member, 'map', before)
     })
     res.status(204).end()
   })
