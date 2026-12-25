@@ -27,8 +27,10 @@ export type FileKind = keyof typeof fileKinds
 export type StoredFile = {
   id: string; kind: FileKind; mime: string; bytes: number; name: string; createdAt: string
   roomId?: string; roomName?: string
-  /** Still shown in its room (or kept in the account's library). */
+  /** Still shown in its room, kept for Ctrl+Z there, or kept with the account in no room (a library). */
   inUse: boolean
+  /** An undo or redo step of its room can bring it back, so it cannot be deleted yet. */
+  undoable?: true
 }
 export type StorageReport = { used: number; quota: number; diskFree: number; diskFloor: number; files: StoredFile[] }
 

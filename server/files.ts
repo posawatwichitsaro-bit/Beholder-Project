@@ -9,7 +9,7 @@ import type { MapGrid, Member, Room } from '../shared/model.ts'
 import { fileKinds, imageScales, quotaFullText, storageLimits } from '../shared/storage.ts'
 import type { FileKind, LibraryMap, StorageReport } from '../shared/storage.ts'
 import { Invalid } from './rules.ts'
-import { Forbidden } from './commands.ts'
+import { Conflict, Forbidden } from './commands.ts'
 import { number, record } from './commandKit.ts'
 import type { Database, Query } from './store.ts'
 import { accountCookie, activeProfile } from './profiles.ts'
@@ -119,6 +119,15 @@ export function roomFiles(room: Room) {
 }
 
 /**
+ * Whether an undo or redo step of the room can bring this file back. Steps hold whole old values (a scene, a handout,
+ * a world map), so any mention of the id counts, whatever kind of file it is.
+ */
+export function historyFiles(room: Room) {
+  const steps = JSON.stringify([room.undoSteps, room.redoSteps])
+  return (id: string) => steps.includes(id)
+}
+
+/**
  * Files stored before 0.20 have no row: give each one to the room's first DM (or the first member) so it counts
  * somewhere and shows on that person's storage page. Safe to run on every start.
  */
@@ -172,26 +181,40 @@ export function fileRoutes(database: Database, directory: string, rewrite: (room
     const roomIds = [...new Set(rows.flatMap(row => row.room_id ? [row.room_id] : []))]
     const rooms = roomIds.length ? (await database.query<{ id: string; state: Room }>('SELECT id, state FROM rooms WHERE id::text = ANY($1::text[])', [roomIds])).rows : []
     const used = new Map(rooms.map(room => [room.id, new Set(roomFiles(room.state).map(file => file.id))]))
+    const history = new Map(rooms.map(room => [room.id, historyFiles(room.state)]))
     const names = new Map(rooms.map(room => [room.id, room.state.name]))
     const report: StorageReport = {
       used: rows.reduce((sum, row) => sum + Number(row.bytes), 0), quota: quotaOf(me), diskFree: await diskFree(directory), diskFloor: storageLimits.diskFloor,
-      files: rows.map(row => ({
-        id: row.id, kind: row.kind, mime: row.mime, bytes: Number(row.bytes), name: row.name, createdAt: new Date(row.created_at).toISOString(),
-        roomId: row.room_id ?? undefined, roomName: row.room_id ? names.get(row.room_id) : undefined,
-        inUse: row.kind === 'token' || row.kind === 'mapLibrary' || Boolean(row.room_id && used.get(row.room_id)?.has(row.id))
-      }))
+      files: rows.map(row => {
+        const undoable = Boolean(row.room_id && history.get(row.room_id)?.(row.id))
+        return {
+          id: row.id, kind: row.kind, mime: row.mime, bytes: Number(row.bytes), name: row.name, createdAt: new Date(row.created_at).toISOString(),
+          roomId: row.room_id ?? undefined, roomName: row.room_id ? names.get(row.room_id) : undefined,
+          // A file of no room is kept with the account (the Token library, and kinds a newer version may add).
+          inUse: !row.room_id || undoable || Boolean(used.get(row.room_id)?.has(row.id)), ...(undoable ? { undoable } : {})
+        }
+      })
     }
     res.json(report)
   })
   router.post('/delete', async (req, res) => {
     const me = await owner(req.headers.cookie)
-    let freed = 0
-    for (const id of ids(req.body?.ids)) {
-      const row = await owned(id, me)
-      await database.query('DELETE FROM stored_files WHERE id = $1', [id])
-      await unlink(resolve(directory, id)).catch(() => {})
-      freed += Number(row.bytes)
-    }
+    const chosen = ids(req.body?.ids)
+    // All or none, with their rooms locked: no command can add an undo step between the check and the delete.
+    const freed = await database.transaction(async query => {
+      const { rows } = await query<Row>('SELECT * FROM stored_files WHERE id = ANY($1::text[]) AND owner_key = $2', [chosen, me])
+      if (rows.length !== chosen.length) throw new Invalid('ไม่พบไฟล์นี้ในพื้นที่ของคุณ')
+      const roomIds = [...new Set(rows.flatMap(row => row.room_id ? [row.room_id] : []))]
+      const rooms = roomIds.length ? (await query<{ id: string; state: Room }>('SELECT id, state FROM rooms WHERE id::text = ANY($1::text[]) ORDER BY id FOR UPDATE', [roomIds])).rows : []
+      for (const { id, state } of rooms) {
+        const kept = historyFiles(state)
+        const held = rows.filter(row => row.room_id === id && kept(row.id)).length
+        if (held) throw new Conflict('ยังไม่ได้ลบ: ' + held + ' ไฟล์ในห้อง "' + state.name + '" ยังเรียกคืนด้วย Ctrl+Z ได้ · เปิดฉากอื่นให้ผู้เล่นในห้องนั้นก่อน หรือไม่เลือกไฟล์เหล่านี้')
+      }
+      await query('DELETE FROM stored_files WHERE id = ANY($1::text[])', [chosen])
+      return rows.reduce((sum, row) => sum + Number(row.bytes), 0)
+    })
+    for (const id of chosen) await unlink(resolve(directory, id)).catch(() => {})
     res.json({ freed })
   })
   // Re-encode pictures smaller: a new file replaces the old one in its room (cached copies of the old id stay valid).

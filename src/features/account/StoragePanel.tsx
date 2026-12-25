@@ -37,7 +37,7 @@ export function StoragePanel() {
   }
   function remove() {
     const used = chosen.filter(file => file.inUse)
-    if (used.length && !window.confirm(used.length + ' ไฟล์ยังใช้อยู่ในห้อง (' + [...new Set(used.map(file => file.roomName ?? 'คลัง Token'))].join(', ') + ')\nลบแล้วห้องจะเห็นกรอบว่างแทน ลบต่อไหม?')) return
+    if (used.length && !window.confirm(used.length + ' ไฟล์ยังใช้อยู่ในห้อง (' + [...new Set(used.map(file => file.roomName ?? 'คลังส่วนตัว'))].join(', ') + ')\nลบแล้วห้องจะเห็นกรอบว่างแทน ลบต่อไหม?')) return
     void act(() => api('/api/files/delete', json({ ids: chosen.map(file => file.id) })), 'ลบ ' + chosen.length + ' ไฟล์แล้ว')
   }
   const compress = (scale: number) => void act(() => api('/api/files/compress', json({ ids: chosen.map(file => file.id), scale })), 'บีบอัดเหลือ ' + scale + '% แล้ว')
@@ -62,7 +62,7 @@ export function StoragePanel() {
     <ul className="storage-list">{shown.map(file => <li key={file.id} data-unused={!file.inUse || undefined}>
       <label><input type="checkbox" checked={picked.has(file.id)} onChange={() => toggle(file.id)} aria-label={'เลือก ' + (file.name || fileKinds[file.kind])} />
         <span className="storage-name"><b>{file.name || fileKinds[file.kind]}</b>
-          <small>{fileKinds[file.kind]}{file.roomName ? ' · ' + file.roomName : ''}{file.inUse ? '' : ' · ไม่ได้ใช้แล้ว'}</small></span>
+          <small>{fileKinds[file.kind]}{file.roomName ? ' · ' + file.roomName : ''}{file.undoable ? ' · เก็บไว้ให้ Ctrl+Z' : file.inUse ? '' : ' · ไม่ได้ใช้แล้ว'}</small></span>
         <span className="storage-size">{sizeText(file.bytes)}</span></label>
     </li>)}</ul>
     {chosen.length > 0 && <div className="storage-actions" role="group" aria-label="จัดการไฟล์ที่เลือก">
