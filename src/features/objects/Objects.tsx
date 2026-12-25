@@ -80,8 +80,8 @@ export function ObjectEditor({ initial, point, save, close, error }: {
     <div className="form-grid">
       {point && <><label>ช่อง X<input required name="x" type="number" step=".5" min={-1000} max={1000} defaultValue={point.x} /></label>
         <label>ช่อง Y<input required name="y" type="number" step=".5" min={-1000} max={1000} defaultValue={point.y} /></label></>}
-      <label>กว้าง (ช่อง)<input required name="width" type="number" step=".5" min={.5} max={50} defaultValue={initial?.width ?? 1} /></label>
-      <label>สูง (ช่อง)<input required name="height" type="number" step=".5" min={.5} max={50} defaultValue={initial?.height ?? 1} /></label>
+      <label>กว้าง (ช่อง)<input required name="width" type="number" step="any" min={.4} max={50} defaultValue={initial?.width ?? 1} /></label>
+      <label>สูง (ช่อง)<input required name="height" type="number" step="any" min={.4} max={50} defaultValue={initial?.height ?? 1} /></label>
     </div>
     <label className="inline"><input type="checkbox" name="nameHidden" defaultChecked={initial?.nameHidden} />ซ่อนชื่อบนกระดาน</label>
     {kind === 'container' && <>

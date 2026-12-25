@@ -1,3 +1,8 @@
+import type { MapGrid } from './model.ts'
+
+/** A map kept in an account's library; `grid` once someone lined it up. */
+export type LibraryMap = { id: string; name: string; bytes: number; grid?: MapGrid }
+
 /** Storage per person (0.20): see server/files.ts. */
 export const storageLimits = {
   account: 5 * 1024 ** 3,
@@ -15,14 +20,14 @@ export const imageScales = [100, 75, 50, 25] as const
 export type ImageScale = typeof imageScales[number]
 
 export const fileKinds = {
-  map: 'แผนที่ฉาก', world: 'แผนที่โลก', handout: 'ภาพ Cutscene', slide: 'สไลด์', token: 'Token', music: 'เพลง'
+  map: 'แผนที่ฉาก', world: 'แผนที่โลก', handout: 'ภาพ Cutscene', slide: 'สไลด์', token: 'Token', music: 'เพลง', mapLibrary: 'แผนที่ในคลัง'
 } as const
 export type FileKind = keyof typeof fileKinds
 
 export type StoredFile = {
   id: string; kind: FileKind; mime: string; bytes: number; name: string; createdAt: string
   roomId?: string; roomName?: string
-  /** Still shown in its room (or in the Token library). */
+  /** Still shown in its room (or kept in the account's library). */
   inUse: boolean
 }
 export type StorageReport = { used: number; quota: number; diskFree: number; diskFloor: number; files: StoredFile[] }

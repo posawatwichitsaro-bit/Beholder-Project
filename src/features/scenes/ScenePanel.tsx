@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { CSSProperties, DragEvent } from 'react'
-import { Copy, Crosshair, Eye, GripVertical, Grid3x3, ImageUp, Plus, Trash2 } from 'lucide-react'
+import { Copy, Crosshair, Eye, GripVertical, Grid3x3, ImageUp, LibraryBig, Plus, Trash2 } from 'lucide-react'
 import type { Scene, Snapshot } from '../../../shared/model.ts'
 import type { Command, Send } from '../../state/useCommand.ts'
 import { DmNotes } from '../table/DmNotes.tsx'
@@ -13,10 +13,12 @@ const dragType = 'application/x-beholder-scene'
  * drags cards to reorder (↑/↓ stay for keyboard use), opens a prepared scene
  * to the table from its card, and manages the selected scene below the list.
  */
-export function ScenePanel({ room, scene, send, commandHere, switchView, createScene, editGrid, calibrateGrid, copyScene, deleteScene, uploadMap, inviteLink, dmInviteLink, copyInvite }: {
+export function ScenePanel({ room, scene, send, commandHere, switchView, createScene, editGrid, calibrateGrid, copyScene, deleteScene, uploadMap, keepMap, inviteLink, dmInviteLink, copyInvite }: {
   room: Snapshot; scene?: Scene; send: Send; commandHere: (command: Command) => Promise<boolean>
   switchView: (id: string) => void; createScene: () => void; editGrid: (scene: Scene) => void; calibrateGrid: (scene: Scene) => void
   copyScene: (scene: Scene) => void; deleteScene: (scene: Scene) => void; uploadMap: (scene: Scene, file: File) => void
+  /** Put the scene's map and grid in the account's library (signed-in DMs). */
+  keepMap?: (scene: Scene) => void
   inviteLink?: string; dmInviteLink?: string; copyInvite: () => void
 }) {
   const dm = room.me.role === 'dm'
@@ -78,6 +80,7 @@ export function ScenePanel({ room, scene, send, commandHere, switchView, createS
         }} /></label>
         <button onClick={() => calibrateGrid(scene)} disabled={!scene.map} title={scene.map ? 'ลากกรอบทับช่องบนแผนที่' : 'อัปโหลดแผนที่ก่อน'}><Crosshair size={15} aria-hidden="true" /> ปรับ Grid บนภาพ</button>
         <button onClick={() => editGrid(scene)}><Grid3x3 size={15} aria-hidden="true" /> ตั้งค่า Grid</button>
+        {keepMap && <button onClick={() => keepMap(scene)} disabled={!scene.map} title={scene.map ? 'เก็บแผนที่พร้อมค่า Grid ไว้ใช้ที่โต๊ะอื่น' : 'อัปโหลดแผนที่ก่อน'}><LibraryBig size={15} aria-hidden="true" /> เก็บเข้าคลัง</button>}
         <button onClick={() => copyScene(scene)}><Copy size={15} aria-hidden="true" /> คัดลอกฉาก</button>
         <button className="danger" onClick={() => deleteScene(scene)}><Trash2 size={15} aria-hidden="true" /> ลบฉาก</button>
       </div>

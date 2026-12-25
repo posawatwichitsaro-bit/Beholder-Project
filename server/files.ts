@@ -5,11 +5,12 @@ import { Router } from 'express'
 import type { Request } from 'express'
 import express from 'express'
 import sharp from 'sharp'
-import type { Member, Room } from '../shared/model.ts'
+import type { MapGrid, Member, Room } from '../shared/model.ts'
 import { fileKinds, imageScales, quotaFullText, storageLimits } from '../shared/storage.ts'
-import type { FileKind, StorageReport } from '../shared/storage.ts'
+import type { FileKind, LibraryMap, StorageReport } from '../shared/storage.ts'
 import { Invalid } from './rules.ts'
 import { Forbidden } from './commands.ts'
+import { number, record } from './commandKit.ts'
 import type { Database, Query } from './store.ts'
 import { accountCookie, activeProfile } from './profiles.ts'
 
@@ -68,13 +69,40 @@ export async function encodeImage(bytes: Buffer, scale = 100, maxEdge?: number) 
 }
 
 /** Write a new file and its row (inside the caller's transaction). The caller removes the file if the transaction fails. */
-export async function saveFile(query: Query, directory: string, file: { owner: string; kind: FileKind; roomId?: string; name?: string; bytes: Buffer; mime: string }) {
+export async function saveFile(query: Query, directory: string, file: { owner: string; kind: FileKind; roomId?: string; name?: string; bytes: Buffer; mime: string; grid?: MapGrid }) {
   await checkSpace(query, directory, file.owner, file.bytes.length)
   const id = randomUUID()
   await writeFile(resolve(directory, id), file.bytes, { flag: 'wx' })
-  await query('INSERT INTO stored_files (id, owner_key, kind, mime, bytes, room_id, name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [id, file.owner, file.kind, file.mime, file.bytes.length, file.roomId ?? null, (file.name ?? '').slice(0, 120)])
+  await query('INSERT INTO stored_files (id, owner_key, kind, mime, bytes, room_id, name, grid) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+    [id, file.owner, file.kind, file.mime, file.bytes.length, file.roomId ?? null, (file.name ?? '').slice(0, 120), file.grid ? JSON.stringify(file.grid) : null])
   return { id, mime: file.mime, remove: () => unlink(resolve(directory, id)).catch(() => {}) }
+}
+
+/**
+ * The map library: pictures of kind 'mapLibrary', kept with the account and in no room, each with the grid it was
+ * lined up to (`grid`, null until then). A scene made from one gets its own copy of the file, so deleting or
+ * compressing either never touches the other.
+ */
+export async function libraryMap(query: Query, directory: string, owner: string, id: string) {
+  const { rows } = await query<Row>("SELECT * FROM stored_files WHERE id = $1 AND owner_key = $2 AND kind = 'mapLibrary'", [id, owner])
+  const bytes = rows[0] && await readFile(resolve(directory, rows[0].id)).catch(() => undefined)
+  if (!bytes) throw new Invalid('ไม่พบแผนที่นี้ในคลังของคุณ')
+  return { name: rows[0].name, mime: rows[0].mime, grid: rows[0].grid ?? undefined, bytes }
+}
+/** Keep a scene's map. The same picture again only updates its grid (no `remove`: nothing was written). */
+export async function keepMap(query: Query, directory: string, owner: string, map: { name: string; mime: string; bytes: Buffer; grid?: MapGrid }): Promise<{ id: string; remove?: () => Promise<void> }> {
+  const { rows } = await query<Row>("SELECT * FROM stored_files WHERE owner_key = $1 AND kind = 'mapLibrary' AND bytes = $2", [owner, map.bytes.length])
+  for (const row of rows) {
+    if (!(await readFile(resolve(directory, row.id)).catch(() => undefined))?.equals(map.bytes)) continue
+    if (map.grid) await query('UPDATE stored_files SET grid = $1 WHERE id = $2', [JSON.stringify(map.grid), row.id])
+    return { id: row.id }
+  }
+  return saveFile(query, directory, { owner, kind: 'mapLibrary', ...map })
+}
+/** The grid of a map made smaller by `scale` %; unset when its squares are no longer whole pixels, so it is lined up again. */
+function scaledGrid(grid: MapGrid, scale: number): MapGrid | undefined {
+  const cell = grid.cell * scale / 100
+  return Number.isInteger(cell) && cell >= 12 ? { cell, originX: Math.round(grid.originX * scale / 100), originY: Math.round(grid.originY * scale / 100) } : undefined
 }
 
 /** Every file a room points to, with its kind (scene maps, Cutscene pictures and slides, world maps, songs). */
@@ -115,7 +143,7 @@ function mimeIn(room: Room, id: string) {
   return match?.[1] ?? 'application/octet-stream'
 }
 
-type Row = { id: string; kind: FileKind; mime: string; bytes: string; room_id: string | null; name: string; created_at: Date }
+type Row = { id: string; kind: FileKind; mime: string; bytes: string; room_id: string | null; name: string; created_at: Date; grid: MapGrid | null }
 
 /**
  * /api/files: "พื้นที่ของฉัน" for a signed-in account, and the personal Token library.
@@ -150,7 +178,7 @@ export function fileRoutes(database: Database, directory: string, rewrite: (room
       files: rows.map(row => ({
         id: row.id, kind: row.kind, mime: row.mime, bytes: Number(row.bytes), name: row.name, createdAt: new Date(row.created_at).toISOString(),
         roomId: row.room_id ?? undefined, roomName: row.room_id ? names.get(row.room_id) : undefined,
-        inUse: row.kind === 'token' || Boolean(row.room_id && used.get(row.room_id)?.has(row.id))
+        inUse: row.kind === 'token' || row.kind === 'mapLibrary' || Boolean(row.room_id && used.get(row.room_id)?.has(row.id))
       }))
     }
     res.json(report)
@@ -180,7 +208,8 @@ export function fileRoutes(database: Database, directory: string, rewrite: (room
       const next = randomUUID()
       await writeFile(resolve(directory, next), image.bytes, { flag: 'wx' })
       try {
-        await database.query('UPDATE stored_files SET id = $1, mime = $2, bytes = $3 WHERE id = $4', [next, image.mime, image.bytes.length, id])
+        const grid = row.grid && scaledGrid(row.grid, scale)
+        await database.query('UPDATE stored_files SET id = $1, mime = $2, bytes = $3, grid = $4 WHERE id = $5', [next, image.mime, image.bytes.length, grid ? JSON.stringify(grid) : null, id])
         if (row.room_id) await rewrite(row.room_id, id, next)
       } catch (error) {
         await unlink(resolve(directory, next)).catch(() => {})
@@ -212,6 +241,36 @@ export function fileRoutes(database: Database, directory: string, rewrite: (room
     const me = await owner(req.headers.cookie)
     const row = await owned(req.params.id, me)
     if (row.kind !== 'token') throw new Forbidden('ไม่ใช่รูปในคลัง Token')
+    res.type(row.mime).set('Cache-Control', 'private, max-age=86400').sendFile(row.id, { root: directory })
+  })
+
+  // The map library: one collection for every table of the account. Making a scene from one is in app.ts.
+  router.get('/maps', async (req, res) => {
+    const me = await owner(req.headers.cookie)
+    const { rows } = await database.query<Row>("SELECT * FROM stored_files WHERE owner_key = $1 AND kind = 'mapLibrary' ORDER BY lower(name), id", [me])
+    res.json(rows.map((row): LibraryMap => ({ id: row.id, name: row.name, bytes: Number(row.bytes), grid: row.grid ?? undefined })))
+  })
+  router.post('/maps', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '15mb' }), async (req, res) => {
+    const me = await owner(req.headers.cookie)
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Invalid('ใช้ไฟล์ PNG, JPEG หรือ WebP ไม่เกิน 15 MB')
+    const image = await encodeImage(req.body, req.query.scale === undefined ? 100 : Number(req.query.scale))
+    const name = uploadName(req).replace(/\.[a-z0-9]+$/i, '')
+    const file = await database.transaction(query => saveFile(query, directory, { owner: me, kind: 'mapLibrary', name, bytes: image.bytes, mime: image.mime }))
+    res.status(201).json({ id: file.id })
+  })
+  router.put('/maps/:id/grid', async (req, res) => {
+    const me = await owner(req.headers.cookie)
+    const row = await owned(req.params.id, me)
+    if (row.kind !== 'mapLibrary') throw new Forbidden('ไม่ใช่แผนที่ในคลัง')
+    const { cell, originX, originY } = record(req.body)
+    const grid: MapGrid = { cell: number(cell, 12, 300), originX: number(originX, -4000, 4000), originY: number(originY, -4000, 4000) }
+    await database.query('UPDATE stored_files SET grid = $1 WHERE id = $2', [JSON.stringify(grid), row.id])
+    res.status(204).end()
+  })
+  router.get('/maps/:id', async (req, res) => {
+    const me = await owner(req.headers.cookie)
+    const row = await owned(req.params.id, me)
+    if (row.kind !== 'mapLibrary') throw new Forbidden('ไม่ใช่แผนที่ในคลัง')
     res.type(row.mime).set('Cache-Control', 'private, max-age=86400').sendFile(row.id, { root: directory })
   })
   return router
