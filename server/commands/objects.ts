@@ -19,7 +19,8 @@ export function parseObjectDefinition(value: unknown): ObjectDefinition {
   const kind = input.kind
   const fields = {
     name: text(input.name), description: description(input.description), image: image(input.image),
-    width: squares(input.width ?? 1), height: squares(input.height ?? 1)
+    width: squares(input.width ?? 1), height: squares(input.height ?? 1),
+    ...(input.nameHidden === true ? { nameHidden: true as const } : {})
   }
   if (kind === 'container') {
     const items = input.items ?? []
@@ -48,8 +49,8 @@ export function parseObjectDefinition(value: unknown): ObjectDefinition {
 }
 
 export function placeObject(definition: ObjectDefinition, position: Command): SceneObject {
-  const { kind, name, description, image, width, height } = definition
-  const fields = { id: id(), name, description, image, width, height,
+  const { kind, name, description, image, width, height, nameHidden } = definition
+  const fields = { id: id(), name, description, image, width, height, ...(nameHidden ? { nameHidden } : {}),
     x: number(position.x, -1000, 1000, .5), y: number(position.y, -1000, 1000, .5) }
   if (kind === 'container') return { ...fields, kind, open: false, items: definition.items.map(item => ({ ...item, id: id() })),
     lock: definition.lockDc === undefined ? undefined : { dc: definition.lockDc, locked: true, tried: [] } }
@@ -71,6 +72,17 @@ export function objectCommand(ctx: CommandContext): unknown {
       imported.ownerId = member.id
       Object.assign(imported, dmLayer())
       ;(target.objects ??= []).push(imported)
+      return {}
+    }
+    case 'objectNames': {
+      // DM: show or hide the name bar of one or several objects. Only the look: the name stays in lists and dialogs.
+      requireDM(member)
+      const target = scene()
+      if (!Array.isArray(command.objectIds) || !command.objectIds.length || command.objectIds.length > 300) throw new Invalid('เลือก Object')
+      for (const piece of command.objectIds.map(key => get(target.objects ?? [], key))) {
+        if (command.hidden === true) piece.nameHidden = true
+        else delete piece.nameHidden
+      }
       return {}
     }
     case 'placeItem': {

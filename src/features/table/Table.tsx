@@ -225,7 +225,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [older, setOlder] = useState<Roll[]>([])
   const [historyEnded, setHistoryEnded] = useState(false)
   const [saveProficiency, setSaveProficiency] = useState<Record<string, boolean>>({})
-  const [calibrating, setCalibrating] = useState<{ sceneId: string; rect?: MapRect }>()
+  const [calibrating, setCalibrating] = useState<{ sceneId: string; opened: number; uploaded?: boolean; rect?: MapRect }>()
   const [gridPreview, setGridPreview] = useState<GridFit>()
   const [manageOpen, setManageOpen] = useState(false)
   const [touring, setTouring] = useState(false)
@@ -402,6 +402,8 @@ export function Table({ account, changeAccount }: AccountProps) {
   // Escape cancels what is in progress first; the sheet closes when there is nothing else to close.
   const escaping = Boolean(combatOpen || placing || placingObject || placingItem || spellArea || areaKind || areaPreview || calibrating)
   const escapePanels = () => {
+    // Placing with the library still open: the key takes back the placing, not the library.
+    if ((placing || placingObject) && isOpen(dock, 'library')) return
     const focused = (document.activeElement?.closest('[data-window]') as HTMLElement | null)?.dataset.window as PanelId | undefined
     const front = escapeWindow(dock, escaping, focused)
     if (front) closePanel(front)
@@ -535,15 +537,17 @@ export function Table({ account, changeAccount }: AccountProps) {
     return Boolean(scene?.tokens.some(token => token.role === 'character' &&
       room.actors.some(actor => actor.id === token.actorId && actor.ownerId === ownerId)))
   }
-  function beginPlace(value: TokenPlacement) {
+  /** `stay`: the panel it came from stays open for the next one (a phone has no room for both). */
+  function beginPlace(value: TokenPlacement, stay = false) {
     setObjectPlacement(undefined)
+    const makeRoom = () => { if (!stay || phone) closePanels() }
     if (placementPoint) {
       void placeToken(value, placementPoint).then(ok => {
-        if (ok) { setPlacementPoint(undefined); closePanels() }
+        if (ok) { setPlacementPoint(undefined); makeRoom() }
       })
     } else {
       setPlacing(value)
-      closePanels()
+      makeRoom()
     }
   }
   const placeToken = async (value: TokenPlacement, point: Point) => {
@@ -556,10 +560,11 @@ export function Table({ account, changeAccount }: AccountProps) {
     if (!scene) return undefined
     return { sceneId: scene.id, source, role: name !== undefined ? hasMain(ownerId) ? 'companion' : 'character' : undefined }
   }
-  function chooseToken(source: TokenSource, name?: string, ownerId = room.me.id) {
+  function chooseToken(source: TokenSource, name?: string, ownerId = room.me.id, stay = false) {
     const placement = placementFor(source, name, ownerId)
-    if (placement) beginPlace(placement)
+    if (placement) beginPlace(placement, stay)
   }
+  const placeFromLibrary = (sheet: Sheet) => chooseToken({ sheet }, sheet.kind === 'pc' ? sheet.name : undefined, undefined, true)
   function dropToken(payload: TokenDragPayload, point: Point) {
     const placement = placementFor(payload.source, payload.name, payload.ownerId)
     if (!placement) return
@@ -617,16 +622,17 @@ export function Table({ account, changeAccount }: AccountProps) {
     try {
       await api(base + '/scenes/' + target.id + '/map?scale=' + scale, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
       await refresh()
-      closePanels()
+      // Lining the grid up comes next, on the map just uploaded; "ข้าม" or Esc skips it.
+      beginCalibration(target, true)
     } catch (error) { setError((error as Error).message) }
   }
   /** Line the grid up on the map: show the scene, close panels so the map is free, and wait for a drag. */
-  function beginCalibration(target: Scene) {
+  function beginCalibration(target: Scene, uploaded = false) {
     switchView(target.id)
     closePanels()
     setManageOpen(false)
     setGridPreview(undefined)
-    setCalibrating({ sceneId: target.id })
+    setCalibrating({ sceneId: target.id, opened: Date.now(), uploaded })
   }
   function endCalibration() { setCalibrating(undefined); setGridPreview(undefined) }
   const calibratingScene = dm && calibrating?.sceneId === scene?.id ? scene : undefined
@@ -697,15 +703,15 @@ export function Table({ account, changeAccount }: AccountProps) {
       dragMonster={scene ? sheet => tokenDragProps({ source: { sheet } }) : undefined} />,
     library: () => <PersonalLibrary key={account?.email} useAccount={Boolean(account)} roomName={room.me.name} dm={dm} draft={libraryDraft} clearDraft={() => setLibraryDraft(undefined)}
       accountForm={<AccountPanel account={account} change={changeAccount} initialMode="register" />}
-      placeMonster={scene ? value => chooseToken({ sheet: value }) : undefined}
+      placeMonster={scene ? placeFromLibrary : undefined}
       dragMonster={scene ? value => tokenDragProps({ source: { sheet: value } }) : undefined}
       section={librarySection} selectSection={setLibrarySection} objectDraft={objectDraft} clearObjectDraft={() => setObjectDraft(undefined)}
-      placeCharacter={scene ? value => chooseToken({ sheet: value }, value.name) : undefined}
+      placeCharacter={scene ? placeFromLibrary : undefined}
       dragCharacter={scene ? value => tokenDragProps({ source: { sheet: value }, name: value.name }) : undefined}
       placeObject={dm && scene ? definition => {
         setPlacing(undefined)
         setObjectPlacement({ sceneId: scene.id, definition })
-        closePanels()
+        if (phone) closePanels()
       } : undefined}
       importSheet={value => send({ type: value.kind === 'monster' ? 'template' : 'sheet', kind: value.kind, sheet: value })} />,
     account: () => <div className="account-settings"><AccountPanel account={account} change={changeAccount} />{account && <StoragePanel />}</div>,
@@ -810,7 +816,7 @@ export function Table({ account, changeAccount }: AccountProps) {
           if (!change) { setError('ใส่ตัวเลข เช่น 8 เพื่อรักษา หรือ -15 เพื่อลด HP'); return false }
           return commandHere({ type: 'adjustHp', actorId, ...change })
         }}
-        calibrate={calibratingScene ? rect => setCalibrating({ sceneId: calibratingScene.id, rect }) : undefined}
+        calibrate={calibratingScene ? rect => setCalibrating(current => current && { ...current, rect }) : undefined}
         gridOverride={calibratingScene ? gridPreview : undefined}
         focus={cameraFocus} areaKind={spellArea?.kind ?? (combatOpen ? areaKind : undefined)} preview={!spellArea && combatOpen ? areaPreview : undefined}
         targeting={aim ? { actorId: aim.actorId, ...aim.def.range, picked: aim.picked,
@@ -941,7 +947,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       <EncounterEnd scene={scene} />
       <PendingSaves room={room} send={commandHere} />
       <OpportunityCards room={room} scene={scene} send={commandHere} />
-      {calibratingScene && <GridCalibrator key={calibratingScene.id} scene={calibratingScene} rect={calibrating?.rect} preview={setGridPreview} cancel={endCalibration}
+      {calibratingScene && <GridCalibrator key={calibrating!.opened} scene={calibratingScene} rect={calibrating!.rect} uploaded={calibrating!.uploaded} preview={setGridPreview} cancel={endCalibration}
         save={async fit => {
           const ok = await send({ type: 'scene', sceneId: calibratingScene.id, name: calibratingScene.name, ...fit })
           if (ok) { endCalibration(); setNotice('บันทึก Grid ของ ' + calibratingScene.name + ' แล้ว') }
@@ -989,7 +995,7 @@ export function Table({ account, changeAccount }: AccountProps) {
     {conditionCreature && <EffectsPanel key={conditionCreature.id} room={room} creature={conditionCreature} send={commandHere} close={() => setConditionTarget(undefined)}
       sources={(dm ? room.publicActors : room.actors).filter(item => scene?.tokens.some(token => token.actorId === item.id)).map(item => ({ id: item.id, name: item.name }))} />}
     {paletteOpen && <CommandPalette commands={paletteCommands} close={() => setPaletteOpen(false)} />}
-    {(modal === 'createScene' || editingScene) && <SceneForm scene={editingScene} save={send} cancel={() => setModal(undefined)} />}
+    {(modal === 'createScene' || editingScene) && <SceneForm scene={editingScene} save={command => send(command, switchView)} cancel={() => setModal(undefined)} />}
     {sceneOperation && <SceneOperationForm key={sceneOperation.mode + sceneOperation.scene.id} operation={sceneOperation}
       save={async command => {
         const ok = await send(command, switchView)

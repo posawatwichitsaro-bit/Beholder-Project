@@ -10,8 +10,10 @@ import type { GridFit, MapRect } from './gridFit.ts'
  * square (or several, and say how many), watch the grid follow live, nudge it
  * a pixel at a time, then save. Typing numbers stays available in "ตั้งค่า Grid".
  */
-export function GridCalibrator({ scene, rect, preview, save, cancel }: {
+export function GridCalibrator({ scene, rect, uploaded, preview, save, cancel }: {
   scene: Scene; rect?: MapRect; preview: (fit: GridFit) => void
+  /** Opened by itself after a map upload: closing it is a skip, not a cancel. */
+  uploaded?: boolean
   save: (fit: GridFit) => Promise<boolean>; cancel: () => void
 }) {
   const [across, setAcross] = useState(1)
@@ -33,7 +35,7 @@ export function GridCalibrator({ scene, rect, preview, save, cancel }: {
     {stepper('originX', 'จุดกำเนิด X')}
     {stepper('originY', 'จุดกำเนิด Y')}
     <div className="grid-calibrator-actions">
-      <Button onClick={cancel}>ยกเลิก</Button>
+      <Button onClick={cancel}>{uploaded ? 'ข้าม' : 'ยกเลิก'}</Button>
       <Button variant="primary" onClick={() => void save(fit)}>บันทึก Grid</Button>
     </div>
   </section>

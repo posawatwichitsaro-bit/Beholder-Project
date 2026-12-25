@@ -47,6 +47,7 @@ export const undoLabels: Record<string, string> = {
   template: 'การแก้ต้นแบบ', pasteBoard: 'การวาง', opportunity: 'Opportunity Attack', applyOffer: 'การใส่ Condition', useAction: 'การใช้ Action', customAction: 'การแก้ Custom Action', rider: 'ผลเสริม', weaponMastery: 'Weapon Mastery',
   unarmed: 'Grapple หรือ Shove', dodge: 'Dodge', help: 'Help', moveMark: 'การย้าย Hunter’s Mark',
   encounter: 'การแก้ Encounter', placeEncounter: 'การวาง Encounter', shop: 'การแก้ร้านค้า', buy: 'การซื้อของ', coins: 'การแก้ถุงเงิน',
+  map: 'การเปลี่ยนแผนที่', reuseMap: 'การเปลี่ยนแผนที่', objectNames: 'การซ่อนหรือแสดงชื่อ Object',
   worldMap: 'การแก้แผนที่โลก', pin: 'การแก้หมุด', partyMarker: 'การย้ายตำแหน่งปาร์ตี้'
 }
 export const isUndoable = (type: string) => !skip.has(type)

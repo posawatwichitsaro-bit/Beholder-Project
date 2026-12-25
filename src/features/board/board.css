@@ -157,6 +157,7 @@
   position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%); z-index: 6;
   padding: 6px 10px; border-radius: var(--bh-radius-pill); background: var(--bh-surface); border: 1px solid var(--bh-line-strong); color: var(--bh-text);
 }
+.group-layer > button { margin-left: 12px; }
 
 /* 0.22: Canva-style handles around the picked piece */
 .transform-handles { position: absolute; inset: 0; pointer-events: none; z-index: 4; }

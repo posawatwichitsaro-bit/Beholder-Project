@@ -547,6 +547,7 @@ function runCommand(room: Room, member: Member, command: Command, clipboard: Boa
         const sceneId = id()
         room.scenes.push({ id: sceneId, ...fields, tokens: [] })
         room.activeSceneId ??= sceneId
+        return { sceneId }
       }
       return {}
     }

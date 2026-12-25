@@ -20,7 +20,7 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
   /** Sign-in form shown to guests, since the library belongs to an account. */
   accountForm?: ReactNode
   section: LibrarySection; selectSection: (section: LibrarySection) => void
-  /** 0.20: a new monster from a Token library picture (click, or drag onto the board). */
+  /** A saved monster, or (0.20) a new one from a Token library picture: click, or drag onto the board. */
   placeMonster?: (sheet: Sheet) => void
   dragMonster?: (sheet: Sheet) => TokenDragProps
   objectDraft?: ObjectDefinition; clearObjectDraft: () => void; placeObject?: (value: ObjectDefinition) => void
@@ -150,6 +150,7 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
             if (await importSheet(item.sheet)) setMessage('คัดลอกชีตเข้าห้องแล้ว')
           })}>ใช้ในห้องนี้</button>}
           {placeCharacter && item.sheet.kind === 'pc' && <button className="primary" {...dragCharacter?.(item.sheet)} onClick={() => placeCharacter(item.sheet)}>วาง Token</button>}
+          {placeMonster && item.sheet.kind === 'monster' && <button className="primary" {...dragMonster?.(item.sheet)} onClick={() => placeMonster(item.sheet)}>วาง Token</button>}
           <button onClick={() => setRemove(item)}>ลบ</button>
         </div>
       </article>)}

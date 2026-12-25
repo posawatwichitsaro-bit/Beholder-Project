@@ -163,6 +163,8 @@ export type SceneObject = {
   id: string; name: string; description: string; image?: string
   /** 0.22: picture rotation in degrees and mirroring (its footprint is width × height). */
   rotation?: number; flip?: boolean
+  /** The name bar is not drawn on the board (the name stays in lists and dialogs). */
+  nameHidden?: true
   /** 0.21: background, board (default) or the DM's hidden layer. */
   layer?: Layer
   ownerId?: string; temp?: true; copyShared?: boolean
@@ -178,7 +180,7 @@ export type SceneObject = {
   | { kind: 'shop'; open: boolean; items: ShopItem[]; markup?: number }
   | { kind: 'item' | 'prop' }
 )
-export type ObjectDefinition = Pick<SceneObject, 'name' | 'description' | 'image' | 'width' | 'height'> & (
+export type ObjectDefinition = Pick<SceneObject, 'name' | 'description' | 'image' | 'width' | 'height' | 'nameHidden'> & (
   { kind: 'container'; items: Omit<InventoryItem, 'id'>[]; lockDc?: number }
   | { kind: 'structure'; hp: number; ac: number; cover: 0 | 2 | 5 | 99 }
   | { kind: 'shop'; items: Omit<ShopItem, 'id'>[]; markup?: number }
@@ -191,8 +193,8 @@ export function objectOwner(object: SceneObject, members: Member[]) {
 }
 
 export function objectDefinition(object: SceneObject): ObjectDefinition {
-  const { kind, name, description, image, width, height } = object
-  const fields = { name, description, image, width, height }
+  const { kind, name, description, image, width, height, nameHidden } = object
+  const fields = { name, description, image, width, height, ...(nameHidden ? { nameHidden } : {}) }
   if (kind === 'container') return {
     ...fields, kind, items: object.items.map(({ id: _id, ...item }) => item), lockDc: object.lock?.locked ? object.lock.dc : undefined
   }
