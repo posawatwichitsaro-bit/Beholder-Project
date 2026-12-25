@@ -25,6 +25,8 @@
 .image-scale-option:has(input:checked) { border-color: var(--bh-brass); }
 
 /* Token library (0.20) */
+.library-tools { flex-wrap: wrap; }
+.library-tools .button.file { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .token-library { display: grid; gap: var(--bh-space-2); }
 .token-upload { justify-self: start; }
 .token-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 420px; overflow: auto; }
@@ -33,6 +35,9 @@
 .token-grid img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: var(--bh-radius-sm); background: color-mix(in srgb, currentColor 6%, transparent); }
 .token-grid figcaption { font-size: var(--bh-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .token-grid .inline { gap: 4px; }
+.map-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.map-grid figure { cursor: default; }
+.map-grid img { aspect-ratio: 3 / 2; }
 .token-pick { display: flex; flex-wrap: wrap; gap: 4px; max-height: 160px; overflow: auto; }
 .token-pick button img { width: 44px; height: 44px; object-fit: contain; display: block; }
 

@@ -10,7 +10,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { createApp } from './app.ts'
 import { migrate } from './store.ts'
 import { storageLimits } from '../shared/storage.ts'
-import type { StorageReport } from '../shared/storage.ts'
+import type { LibraryMap, StorageReport } from '../shared/storage.ts'
 import type { Room, Snapshot } from '../shared/model.ts'
 
 test('0.20 storage: WebP at the chosen size, a quota per person, the disk floor, re-compressing, Token library and songs', { timeout: 60000 }, async t => {
@@ -224,4 +224,114 @@ test('Ctrl+Z after a map upload puts the map before it back, and leaves a scene 
   // A library map stored by a newer version, seen after rolling back to this one: never offered as unused.
   await database.query("INSERT INTO stored_files (id, owner_key, kind, mime, bytes, name) SELECT 'lib', owner_key, 'mapLibrary', mime, bytes, 'Tavern' FROM stored_files LIMIT 1")
   assert.deepEqual(await unused(), [])
+})
+
+test('the map library: kept with its grid, a scene at any table, and files from before the column stay as they were', { timeout: 60000 }, async t => {
+  const db = new PGlite()
+  const database = {
+    query: db.query.bind(db),
+    transaction: <T>(work: (query: typeof db.query) => Promise<T>) => db.transaction(transaction => work(transaction.query.bind(transaction)))
+  }
+  // A database from before migration 009, with a stored file in it.
+  await migrate(database)
+  await db.query('ALTER TABLE stored_files DROP COLUMN grid')
+  await db.query("INSERT INTO stored_files (id, owner_key, kind, mime, bytes, name) VALUES ('old', 'p-old', 'token', 'image/webp', 9, 'Ogre')")
+  await migrate(database)
+  assert.deepEqual((await db.query('SELECT name, bytes::int, grid FROM stored_files')).rows, [{ name: 'Ogre', bytes: 9, grid: null }])
+
+  const assets = await mkdtemp(join(tmpdir(), 'beholder-'))
+  const server = await createApp(database, assets)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  t.after(async () => {
+    await new Promise<void>(done => server.close(() => done()))
+    await db.close()
+    await rm(assets, { recursive: true, force: true })
+  })
+  const send = (url: string, cookie: string, body: object = {}, method = 'POST') =>
+    fetch(base + url, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) })
+  const cookieOf = (response: Response) => response.headers.get('set-cookie')!.split(';')[0]
+  const account = async (name: string) => cookieOf(await send('/api/account/session', '', { mode: 'register', email: name + '@example.test', password: 'correct horse 1', name }))
+  const dee = await account('dee')
+  const table = async (name: string) => {
+    const opened = await send('/api/rooms', dee, { member: 'Dee', name })
+    const cookie = [dee, opened.headers.get('set-cookie')?.split(';')[0]].filter(Boolean).join('; ')
+    const { id, invite } = await opened.json() as Snapshot
+    const path = '/api/rooms/' + id
+    const state = async () => (await fetch(base + path, { headers: { Cookie: cookie } })).json() as Promise<Snapshot>
+    const command = async (body: object) => {
+      const response = await send(path + '/commands', cookie, { revision: (await state()).revision, commandId: randomUUID(), ...body })
+      assert.equal(response.status, 200, await response.clone().text())
+    }
+    return { path, invite, cookie, state, command }
+  }
+  const maps = async (cookie = dee) => (await fetch(base + '/api/files/maps', { headers: { Cookie: cookie } })).json() as Promise<LibraryMap[]>
+  const picture = await sharp({ create: { width: 700, height: 420, channels: 3, background: '#556', noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).png().toBuffer()
+  const added = await fetch(base + '/api/files/maps', { method: 'POST', headers: { Cookie: dee, 'Content-Type': 'image/png', 'X-File-Name': encodeURIComponent('ถ้ำ.png') }, body: picture })
+  assert.equal(added.status, 201, await added.clone().text())
+  const [cave] = await maps()
+  assert.deepEqual([cave.name, cave.grid], ['ถ้ำ', undefined])
+
+  // Table one lines it up; table two gets the scene with that grid.
+  const one = await table('One'), two = await table('Two')
+  const make = async (at: typeof one, id: string) => {
+    const response = await send(at.path + '/library-maps/' + id + '/scene', at.cookie)
+    assert.equal(response.status, 201, await response.clone().text())
+    const { sceneId } = await response.json() as { sceneId: string }
+    return (await at.state()).scenes.find(scene => scene.id === sceneId)!
+  }
+  assert.equal((await make(one, cave.id)).cell, 48)
+  const grid = { cell: 140, originX: 36, originY: -8 }
+  assert.equal((await send('/api/files/maps/' + cave.id + '/grid', dee, grid, 'PUT')).status, 204)
+  assert.equal((await send('/api/files/maps/' + cave.id + '/grid', dee, { ...grid, cell: 5 }, 'PUT')).status, 400)
+  const scene = await make(two, cave.id)
+  assert.deepEqual([scene.name, scene.cell, scene.originX, scene.originY], ['ถ้ำ', 140, 36, -8])
+  const open = () => fetch(base + two.path + '/maps/' + scene.map!.id, { headers: { Cookie: two.cookie } })
+  assert.equal((await open()).status, 200)
+  await make(two, cave.id)
+  await two.command({ type: 'undo' })
+  assert.equal((await two.state()).scenes.length, 1, 'one Ctrl+Z takes the whole scene back')
+
+  // From a scene: the same picture updates the one in the library, another is added; an untouched grid is not kept.
+  await two.command({ type: 'scene', sceneId: scene.id, name: 'Cave 2', ...grid, cell: 70 })
+  assert.equal((await send(two.path + '/scenes/' + scene.id + '/library', two.cookie)).status, 201)
+  assert.deepEqual((await maps()).map(map => [map.name, map.grid?.cell]), [['ถ้ำ', 70]])
+  await one.command({ type: 'scene', name: 'Attic', cell: 48, originX: 0, originY: 0 })
+  const attic = (await one.state()).scenes.at(-1)!
+  assert.equal((await send(one.path + '/scenes/' + attic.id + '/library', one.cookie)).status, 400, 'no map yet')
+  const other = await sharp({ create: { width: 90, height: 60, channels: 3, background: '#a00' } }).png().toBuffer()
+  await fetch(base + one.path + '/scenes/' + attic.id + '/map', { method: 'PUT', headers: { Cookie: one.cookie, 'Content-Type': 'image/png' }, body: other })
+  assert.equal((await send(one.path + '/scenes/' + attic.id + '/library', one.cookie)).status, 201)
+  assert.deepEqual((await maps()).map(map => [map.name, map.grid?.cell]), [['Attic', undefined], ['ถ้ำ', 70]])
+
+  // Smaller on the storage page: the grid shrinks along. Deleted there or here: scenes keep their own copy.
+  const report = await (await fetch(base + '/api/files', { headers: { Cookie: dee } })).json() as StorageReport
+  assert.ok(report.files.filter(file => file.kind === 'mapLibrary').every(file => file.inUse), 'never offered as unused')
+  assert.ok((await (await send('/api/files/compress', dee, { ids: [cave.id], scale: 50 })).json() as { freed: number }).freed > 0)
+  const smaller = (await maps()).find(map => map.name === 'ถ้ำ')!
+  assert.deepEqual(smaller.grid, { cell: 35, originX: 18, originY: -4 })
+  await send('/api/files/compress', dee, { ids: [smaller.id], scale: 50 })
+  const smallest = (await maps()).find(map => map.name === 'ถ้ำ')!
+  assert.equal(smallest.grid, undefined, '17.5 px squares: line it up again')
+  await send('/api/files/delete', dee, { ids: [smallest.id] })
+  assert.equal((await send(two.path + '/library-maps/' + smallest.id + '/scene', two.cookie)).status, 400)
+  assert.equal((await open()).status, 200)
+
+  // With the original gone, the copy is all there is: replaced by mistake, it waits for Ctrl+Z (QA, 25 Dec 2026).
+  await fetch(base + two.path + '/scenes/' + scene.id + '/map', { method: 'PUT', headers: { Cookie: two.cookie, 'Content-Type': 'image/png' }, body: other })
+  assert.equal((await send('/api/files/delete', dee, { ids: [scene.map!.id] })).status, 409)
+  await two.command({ type: 'undo' })
+  assert.equal((await two.state()).scenes[0].map!.id, scene.map!.id)
+  assert.equal((await open()).status, 200)
+
+  // Only the account itself, and only as DM of the table.
+  const [left] = await maps()
+  const mira = await account('mira')
+  assert.deepEqual(await maps(mira), [])
+  assert.equal((await fetch(base + '/api/files/maps/' + left.id, { headers: { Cookie: mira } })).status, 400)
+  assert.equal((await send('/api/files/maps/' + left.id + '/grid', mira, grid, 'PUT')).status, 400)
+  assert.ok((await send('/api/join', mira, { invite: two.invite, name: 'Mira' })).ok)
+  assert.equal((await send(two.path + '/library-maps/' + left.id + '/scene', mira)).status, 403)
+  assert.equal((await send(two.path + '/scenes/' + scene.id + '/library', mira)).status, 403)
 })

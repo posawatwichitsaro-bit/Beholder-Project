@@ -6,6 +6,7 @@ import { isHuntersMark, markedBy } from '../../../shared/combatActions.ts'
 import { WhatsNew } from '../help/WhatsNew.tsx'
 import { MusicPanel, MusicPlayer } from '../music/Music.tsx'
 import type { LibrarySection } from '../library/PersonalLibrary.tsx'
+import type { LibraryMap } from '../../../shared/storage.ts'
 import { StoragePanel } from '../account/StoragePanel.tsx'
 import { StorageLink, useOpenStorageRequests } from '../account/StorageLink.tsx'
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
@@ -225,7 +226,7 @@ export function Table({ account, changeAccount }: AccountProps) {
   const [older, setOlder] = useState<Roll[]>([])
   const [historyEnded, setHistoryEnded] = useState(false)
   const [saveProficiency, setSaveProficiency] = useState<Record<string, boolean>>({})
-  const [calibrating, setCalibrating] = useState<{ sceneId: string; opened: number; uploaded?: boolean; rect?: MapRect }>()
+  const [calibrating, setCalibrating] = useState<{ sceneId: string; opened: number; uploaded?: boolean; libraryMap?: string; rect?: MapRect }>()
   const [gridPreview, setGridPreview] = useState<GridFit>()
   const [manageOpen, setManageOpen] = useState(false)
   const [touring, setTouring] = useState(false)
@@ -627,12 +628,27 @@ export function Table({ account, changeAccount }: AccountProps) {
     } catch (error) { setError((error as Error).message) }
   }
   /** Line the grid up on the map: show the scene, close panels so the map is free, and wait for a drag. */
-  function beginCalibration(target: Scene, uploaded = false) {
+  function beginCalibration(target: Pick<Scene, 'id'>, uploaded = false, libraryMap?: string) {
     switchView(target.id)
     closePanels()
     setManageOpen(false)
     setGridPreview(undefined)
-    setCalibrating({ sceneId: target.id, opened: Date.now(), uploaded })
+    setCalibrating({ sceneId: target.id, opened: Date.now(), uploaded, libraryMap })
+  }
+  /** A map from the library as a new scene here. One never lined up goes on to the grid tool, which then tells the library. */
+  async function sceneFromMap(map: LibraryMap) {
+    const { sceneId } = await api<{ sceneId: string }>(base + '/library-maps/' + map.id + '/scene', { method: 'POST' })
+    await refresh()
+    if (!map.grid) { beginCalibration({ id: sceneId }, true, map.id); return }
+    switchView(sceneId)
+    if (phone) closePanels()
+    setNotice('สร้างฉาก ' + map.name + ' แล้ว')
+  }
+  async function keepMap(target: Scene) {
+    try {
+      await api(base + '/scenes/' + target.id + '/library', { method: 'POST' })
+      setNotice('เก็บแผนที่ของ ' + target.name + ' เข้าคลังแล้ว')
+    } catch (error) { setError((error as Error).message) }
   }
   function endCalibration() { setCalibrating(undefined); setGridPreview(undefined) }
   const calibratingScene = dm && calibrating?.sceneId === scene?.id ? scene : undefined
@@ -649,6 +665,7 @@ export function Table({ account, changeAccount }: AccountProps) {
  createScene={() => setModal('createScene')} editGrid={item => setModal({ sceneId: item.id })}
       calibrateGrid={beginCalibration} copyScene={item => setSceneOperation({ mode: 'copy', scene: item })}
       deleteScene={item => setSceneOperation({ mode: 'delete', scene: item })} uploadMap={uploadMap}
+      keepMap={account ? target => void keepMap(target) : undefined}
       inviteLink={inviteLink} dmInviteLink={dmInviteLink} copyInvite={() => void copyInvite()} />,
     objects: () => <>
       <div className="section-head"><h2>Object ในฉาก</h2>{dm && scene && <button onClick={() => setObjectImport({ sceneId: scene.id, point: { x: 2, y: 2 } })}>นำเข้า Object</button>}</div>
@@ -706,6 +723,7 @@ export function Table({ account, changeAccount }: AccountProps) {
       placeMonster={scene ? placeFromLibrary : undefined}
       dragMonster={scene ? value => tokenDragProps({ source: { sheet: value } }) : undefined}
       section={librarySection} selectSection={setLibrarySection} objectDraft={objectDraft} clearObjectDraft={() => setObjectDraft(undefined)}
+      makeScene={dm ? sceneFromMap : undefined}
       placeCharacter={scene ? placeFromLibrary : undefined}
       dragCharacter={scene ? value => tokenDragProps({ source: { sheet: value }, name: value.name }) : undefined}
       placeObject={dm && scene ? definition => {
@@ -950,7 +968,11 @@ export function Table({ account, changeAccount }: AccountProps) {
       {calibratingScene && <GridCalibrator key={calibrating!.opened} scene={calibratingScene} rect={calibrating!.rect} uploaded={calibrating!.uploaded} preview={setGridPreview} cancel={endCalibration}
         save={async fit => {
           const ok = await send({ type: 'scene', sceneId: calibratingScene.id, name: calibratingScene.name, ...fit })
-          if (ok) { endCalibration(); setNotice('บันทึก Grid ของ ' + calibratingScene.name + ' แล้ว') }
+          if (ok) {
+            endCalibration()
+            setNotice('บันทึก Grid ของ ' + calibratingScene.name + ' แล้ว')
+            if (calibrating!.libraryMap) await api('/api/files/maps/' + calibrating!.libraryMap + '/grid', json(fit, 'PUT')).catch(error => setError('คลังยังไม่ได้ค่า Grid นี้: ' + (error as Error).message))
+          }
           return ok
         }} />}
     </section>

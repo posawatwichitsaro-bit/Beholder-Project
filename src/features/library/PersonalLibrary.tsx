@@ -1,5 +1,11 @@
 import { TokenLibrary } from './TokenLibrary.tsx'
+import { MapLibrary } from './MapLibrary.tsx'
+import { uploadEach } from './uploadEach.ts'
+import { objectFrom } from '../objects/fromFile.ts'
+import { portraitFrom } from '../sheets/PictureInput.tsx'
+import type { LibraryMap } from '../../../shared/storage.ts'
 import { useEffect, useState } from 'react'
+import { ImagePlus } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { passwordMaxLength, passwordMinLength } from '../../../shared/auth.ts'
 import type { TokenDragProps } from '../board/tokenDrag.ts'
@@ -12,10 +18,10 @@ import { ObjectEditor } from '../objects/Objects.tsx'
 
 const base = '/api/library'
 
-export type LibrarySection = 'sheets' | 'objects' | 'tokens'
+export type LibrarySection = 'sheets' | 'objects' | 'tokens' | 'maps'
 
 export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, useAccount, section, selectSection,
-  objectDraft, clearObjectDraft, placeObject, placeCharacter, dragCharacter, accountForm, placeMonster, dragMonster }: {
+  objectDraft, clearObjectDraft, placeObject, placeCharacter, dragCharacter, accountForm, placeMonster, dragMonster, makeScene }: {
   roomName: string; dm: boolean; draft?: Sheet; clearDraft: () => void; importSheet: (sheet: Sheet) => Promise<boolean>; useAccount: boolean
   /** Sign-in form shown to guests, since the library belongs to an account. */
   accountForm?: ReactNode
@@ -23,6 +29,8 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
   /** A saved monster, or (0.20) a new one from a Token library picture: click, or drag onto the board. */
   placeMonster?: (sheet: Sheet) => void
   dragMonster?: (sheet: Sheet) => TokenDragProps
+  /** DM: a scene at this table from a map in the library. */
+  makeScene?: (map: LibraryMap) => Promise<void>
   objectDraft?: ObjectDefinition; clearObjectDraft: () => void; placeObject?: (value: ObjectDefinition) => void
   placeCharacter?: (sheet: Sheet) => void
   /** Drag props so a saved character can be dropped straight onto the board. */
@@ -38,6 +46,8 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
   const [editingObject, setEditingObject] = useState<{ id: string; definition?: ObjectDefinition; copied?: boolean }>()
   const [removeObject, setRemoveObject] = useState<SavedObject>()
   const [filter, setFilter] = useState('')
+  const [progress, setProgress] = useState('')
+  const [hideNames, setHideNames] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -90,6 +100,23 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
       setMessage('บันทึกชีตแล้ว')
     })
   }
+  /** Several pictures at once, one plain object each: named after its file, sized by its shape. */
+  async function uploadObjects(files: File[]) {
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    setError('')
+    const failed = await uploadEach(files, setProgress, async file => {
+      const image = await portraitFrom(file)
+      const picture = await createImageBitmap(file)
+      const definition = objectFrom(file.name, image, picture, hideNames)
+      picture.close()
+      const saved = await api<SavedObject>(base + '/objects/' + commandId(), json(definition, 'PUT'))
+      setLibrary(current => current && { ...current, objects: [...current.objects, saved] })
+    })
+    setError(failed)
+    setBusy(false)
+  }
   if (loading) return <p className="muted">กำลังเปิดคลัง…</p>
   return <section className="personal-library">
     {error && !editingObject && <p className="feedback" role="alert">{error}</p>}
@@ -128,8 +155,10 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
         <button aria-pressed={section === 'sheets'} onClick={() => { setFilter(''); selectSection('sheets') }}>ตัวละครและมอนสเตอร์</button>
         <button aria-pressed={section === 'objects'} onClick={() => { setFilter(''); selectSection('objects') }}>Object</button>
         {useAccount && <button aria-pressed={section === 'tokens'} onClick={() => { setFilter(''); selectSection('tokens') }}>คลัง Token</button>}
+        {useAccount && dm && <button aria-pressed={section === 'maps'} onClick={() => { setFilter(''); selectSection('maps') }}>คลังแผนที่</button>}
       </div>
-      {section === 'tokens' && useAccount ? <TokenLibrary placeMonster={placeMonster} dragMonster={dragMonster} /> : section !== 'objects' ? <>
+      {section === 'tokens' && useAccount ? <TokenLibrary placeMonster={placeMonster} dragMonster={dragMonster} />
+        : section === 'maps' && useAccount && dm ? <MapLibrary makeScene={makeScene} /> : section !== 'objects' ? <>
       {draft && <div className="library-draft">
         <p>คัดลอก <b>{draft.name}</b> จากห้องมาที่คลัง</p>
         <div className="inline"><button className="primary" onClick={() => openSheet(draft)}>บันทึกเป็นชีตใหม่</button>
@@ -164,7 +193,15 @@ export function PersonalLibrary({ roomName, dm, draft, clearDraft, importSheet, 
         </div>}
         <div className="inline library-tools">
           <button onClick={() => setEditingObject({ id: commandId() })}>+ Object</button>
+          <label className="button file"><ImagePlus size={15} aria-hidden="true" /> อัปโหลดหลายภาพ
+            <input type="file" multiple disabled={busy} accept="image/png,image/jpeg,image/webp" aria-label="อัปโหลดหลายภาพเป็น Object" onChange={event => {
+              const files = [...event.currentTarget.files ?? []]
+              event.currentTarget.value = ''
+              if (files.length) void uploadObjects(files)
+            }} /></label>
+          <label className="inline"><input type="checkbox" checked={hideNames} onChange={event => setHideNames(event.target.checked)} />ซ่อนชื่อของภาพที่อัปโหลด</label>
         </div>
+        {progress && <p role="status" className="feedback">{progress}</p>}
         <label>ค้นหา Object<input value={filter} onChange={event => setFilter(event.target.value)} /></label>
         {library.objects.length === 0 && <p className="muted">ยังไม่มี Object ในคลัง</p>}
         {library.objects.filter(item => item.definition.name.toLowerCase().includes(filter.trim().toLowerCase())).map(item =>

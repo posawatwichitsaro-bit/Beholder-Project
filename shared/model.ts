@@ -186,6 +186,10 @@ export type ObjectDefinition = Pick<SceneObject, 'name' | 'description' | 'image
   | { kind: 'shop'; items: Omit<ShopItem, 'id'>[]; markup?: number }
   | { kind: 'item' | 'prop' }
 )
+/** How a map picture is cut into squares, in its own pixels. */
+export type MapGrid = Pick<Scene, 'cell' | 'originX' | 'originY'>
+/** A new scene's grid, before anyone lined it up. */
+export const defaultGrid: MapGrid = { cell: 48, originX: 0, originY: 0 }
 export type SavedObject = { id: string; definition: ObjectDefinition }
 
 export function objectOwner(object: SceneObject, members: Member[]) {
